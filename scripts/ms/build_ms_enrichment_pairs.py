@@ -3,7 +3,10 @@
 For every admitted-by-search project curated as enrichment_ip, proximity_labelling or crosslinking, with >= 2
 curated conditions: per condition, each gene's mean log2 Top3 over the condition's raw files minus its mean over
 the project's other files (missing = not detected there; genes detected in only one side get the side's 5th
-percentile as floor), z-scored within the condition. The condition's top-enriched gene is its putative bait; genes
+percentile as floor), z-scored within the condition. Control conditions (named control, untagged, parental, mock,
+IgG, empty, beads, no-bait; 2026-11-28 fix: 1,025 of 7,438 pairs had come from controls treated as baits) are
+never baits; where a project has them, each bait condition is compared with its controls only (standard
+AP-MS), otherwise with the project's other files. The condition's top-enriched gene is its putative bait; genes
 with z >= 2 are its prey. Pairs are graded against STRING pairs measured in Toxoplasma and StarPath crosslinks.
 
 Writes mnt2/parascape/ms_enrichment/enrichment.parquet (project, condition, gene, log2 enrichment, z),
@@ -27,6 +30,7 @@ OUT = "/media/carruthers/mnt2/parascape/ms_enrichment"
 LABELS = "/media/carruthers/mnt2/parascape/labels/interaction_2026_11_25"
 KINDS = {"enrichment_ip", "proximity_labelling", "crosslinking"}
 Z_MIN = 2.0
+CONTROL = re.compile(r"control|untagged|parental|mock|\bigg\b|empty|beads only|no[- ]bait|\bwt\b|wild[- ]type", re.I)
 
 
 def stem(c):
@@ -51,8 +55,11 @@ def main() -> int:
             if len(groups) < 2:
                 continue
             floor = np.nanpercentile(G.to_numpy(float), 5)
+            ctrl = [c for k, cols in groups.items() if CONTROL.search(k) for c in cols]
             for k, cols in groups.items():
-                rest = [c for c in G.columns if c not in cols and c in cond]
+                if CONTROL.search(k):
+                    continue
+                rest = ctrl or [c for c in G.columns if c not in cols and c in cond]
                 a = G[cols].mean(axis=1)
                 b = G[rest].mean(axis=1)
                 seen = a.notna() | b.notna()
