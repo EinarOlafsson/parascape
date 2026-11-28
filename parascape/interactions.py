@@ -69,6 +69,49 @@ def load_toxonet(path: str, node_ids, log=print):
     return edges, detail
 
 
+#: Re-processed public pull-downs (instruction 104): every PRIDE project curated as enrichment IP, proximity
+#: labelling or crosslinking, searched uniformly with Sage; per bait condition the top-enriched gene over the
+#: project's controls is the bait and genes at z >= 2 are prey (`scripts/ms/build_ms_enrichment_pairs.py`).
+#: 10x enriched for STRING pairs measured in Toxoplasma and 7x for StarPath crosslinks over the same baits with
+#: random prey (parascape-paper `ms_pairs/`). Weight = the pair's best z. Kept apart from the curated `ip_ms`.
+PULLDOWNS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "ms_uniform",
+                         "ms_pulldown_pairs.parquet")
+
+
+def load_pulldowns(node_ids, path: str = PULLDOWNS, log=print) -> dict:
+    """The re-processed pull-down pairs as the `pulldown_reprocessed` edge layer."""
+    if not os.path.exists(path):
+        log(f"re-processed pull-downs absent ({path}); that layer will be empty")
+        return {}
+    p = pd.read_parquet(path)
+    idx = {g: i for i, g in enumerate(node_ids)}
+    a, b = p["bait"].map(idx), p["prey"].map(idx)
+    ok = a.notna() & b.notna() & (a != b)
+    pair = pd.DataFrame({"a": np.minimum(a[ok], b[ok]).astype(int), "b": np.maximum(a[ok], b[ok]).astype(int),
+                         "w": p.loc[ok, "z"].astype(float).to_numpy()}).groupby(["a", "b"], as_index=False).w.max()
+    if pair.empty:
+        return {}
+    w = pair.w.to_numpy()
+    log(f"pulldown_reprocessed: {len(pair):,} edges over {len(set(pair.a) | set(pair.b)):,} genes "
+        f"from {p['project'].nunique()} PRIDE projects")
+    return {"pulldown_reprocessed": (pair.a.to_numpy(), pair.b.to_numpy(), w, w.copy())}
+
+
+def pulldown_labels(base: str = "", log=print, resolve=None, path: str = PULLDOWNS) -> pd.DataFrame:
+    """Per-gene `n_pulldown_partners` (distinct re-processed pull-down partners), joined by build_graph.load_nodes."""
+    if not os.path.exists(path):
+        log(f"re-processed pull-downs absent ({path}); n_pulldown_partners left out")
+        return pd.DataFrame()
+    p = pd.read_parquet(path, columns=["bait", "prey"]).astype(str)
+    if resolve is not None:
+        p = p.apply(lambda c: c.map(lambda g: resolve(g) or g))
+    p = p[p.bait != p.prey]
+    pairs = pd.DataFrame(np.sort(p[["bait", "prey"]].to_numpy(), axis=1), columns=["a", "b"]).drop_duplicates()
+    deg = pd.concat([pairs.a, pairs.b]).value_counts()
+    log(f"re-processed pull-downs: {len(deg):,} genes with a partner")
+    return pd.DataFrame({"n_pulldown_partners": deg.astype(float)}).rename_axis("gene_id")
+
+
 # --------------------------------------------------------------------------- the binding models
 def crosslink_models(base: str, node_ids, log=print) -> pd.DataFrame:
     """One row per crosslinked gene pair: the residues, the model files, and how well they agree.

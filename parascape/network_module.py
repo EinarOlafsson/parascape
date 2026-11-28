@@ -34,7 +34,7 @@ from . import organisms
 
 #: A colour per measured layer, for links and the legend.
 LAYER_COLOURS = {
-    "xlms": "#ff6b6b", "ip_ms": "#ff9f43", "unwritten_interaction": "#feca57",
+    "xlms": "#ff6b6b", "ip_ms": "#ff9f43", "pulldown_reprocessed": "#f8a5c2", "unwritten_interaction": "#feca57",
     "cofitness": "#48dbfb", "coexpression": "#1dd1a1", "cotranslation": "#10ac84",
     "compartment": "#a29bfe", "domain": "#fd79a8", "struct": "#e17055",
     "orthogroup": "#81ecec", "comention": "#dfe6e9", "comention_ft": "#b2bec3",
@@ -850,7 +850,7 @@ class NetworkModule(QtCore.QObject):
         self.reading.setHtml("".join(html))
 
     #: The kinds of link that are evidence of binding, which the Partners tile reads.
-    BINDING_LAYERS = ("xlms", "ip_ms", "unwritten_interaction")
+    BINDING_LAYERS = ("xlms", "ip_ms", "pulldown_reprocessed", "unwritten_interaction")
 
     def show_partners(self) -> None:
         """The Partners tile: the network read by binding evidence alone."""

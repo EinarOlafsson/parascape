@@ -106,6 +106,9 @@ MEASURES = {
     "proximitylabelling": {"relation", "localization"},
     "crosslinkms": {"relation"},
     "xlms": {"relation"},
+    # Pair databases (STRING modules, CORUM complexes copied by orthology; instruction 103): they record which
+    # genes interact, so they measure relations and nothing else.
+    "interaction": {"relation"},
     "crisprscreen": {"fitness"},
     "insertionscreen": {"fitness"},
     # Clones evolved against a compound and sequenced whole-genome give resistance alleles, which

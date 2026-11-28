@@ -85,7 +85,7 @@ BLOCKS = {
                         r"|tm_kd_|has_domain|has_signal_peptide|is_tm|lineage_specific"
                         r"|protein_ibaq_log2)",
     "literature": r"^(n_publications|n_fulltext|n_papers_)",
-    "interactions": r"^(n_xlink_partners|n_struct_similar|n_ipms_partners|n_holes)",
+    "interactions": r"^(n_xlink_partners|n_struct_similar|n_ipms_partners|n_pulldown_partners|n_holes)",
 }
 # Biological-question slots are the primary blocks for new maps. The regex blocks above remain as
 # recipe compatibility for maps saved before v0.31; they are no longer what the optimiser offers.

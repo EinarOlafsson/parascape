@@ -75,6 +75,7 @@ EDGE_TYPES = [
     ("domain", "shared InterPro domain"),
     ("xlms", "crosslink MS — measured physical proximity"),
     ("ip_ms", "IP-MS — replicated pulldown of a tagged bait"),
+    ("pulldown_reprocessed", "pull-down MS — re-processed public PRIDE pull-downs"),
     ("struct", "structural similarity (Foldseek TM ≥ 0.7)"),
     ("structural_hole", "structural hole (biology links them, literature does not)"),
     ("unwritten_interaction", "measured to bind, never written about"),
@@ -5372,6 +5373,7 @@ class Window(QtWidgets.QMainWindow):
                     if r.get("n_holes", 0) else "")),
                 ("crosslinked partners (XL-MS)", num(r.get("n_xlink_partners"), "{:.0f}")),
                 ("IP-MS partners", num(r.get("n_ipms_partners"), "{:.0f}")),
+                ("pull-down partners (re-processed PRIDE)", num(r.get("n_pulldown_partners"), "{:.0f}")),
                 ("structurally similar (TM ≥ 0.7)", num(r.get("n_struct_similar"), "{:.0f}")),
                 ("curated host targets", num(r.get("n_host_targets"), "{:.0f}"))]
         for column, label in (("expr_tachy", "log2 FPKM tachyzoite"),

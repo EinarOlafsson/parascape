@@ -201,7 +201,7 @@ OOCYST_ITRAQ_COLUMNS = (
 #: next data release. Rewriting `parascape/data/nodes.parquet` between releases broke the frozen
 #: functional benchmarks bound to its bytes and its column manifest (2026-11-25), so the table is
 #: rebuilt at a release and nowhere else. Key -> the release that ships the columns.
-JOINED_AT_NEXT_RELEASE = {"literature_affinage": "0.0.14.0", "ms_uniform_research": "0.0.14.0",
+JOINED_AT_NEXT_RELEASE = {"pulldown_reprocessed": "0.0.14.0", "literature_affinage": "0.0.14.0", "ms_uniform_research": "0.0.14.0",
                           "string_tgon_measured": "0.0.14.0",
                           "string_tgon_transferred": "0.0.14.0", "corum_human_by_orthology": "0.0.14.0"}
 
@@ -758,6 +758,15 @@ REGISTRY = [
             path="starpath_crosslinks.json, starpath_dump/cifs/",
             note="RH88 accessions do NOT map to ME49 by suffix; use the alias column. 60% of predicted "
                  "complexes place no crosslink within reach; only 162 pairs are trustworthy.", organism=organisms.TOXOPLASMA),
+    Dataset("pulldown_reprocessed", "Re-processed public pull-downs (PRIDE)", "post_translation", "IPMS",
+            "Bait conditions vs their project's controls, uniform Sage search", ("n_pulldown_partners",),
+            "6,505 pairs / 245 baits / 67 projects",
+            accession="67 PRIDE projects, see parascape/data/ms_uniform/ms_curated_projects.tsv",
+            url="https://www.ebi.ac.uk/pride/",
+            note="Bait = the top-enriched gene of a bait condition, prey = z >= 2. 10x enriched for STRING "
+                 "pairs measured in Toxoplasma, 7x for StarPath crosslinks over same-bait random prey.",
+            citation="Perez-Riverol Y et al. The PRIDE database at 20 years: 2025 update. Nucleic Acids Res. 2025",
+            organism=organisms.TOXOPLASMA),
     Dataset("ipms_baits", "IP-MS of tagged baits", "post_translation", "IPMS",
             "Replicated pulldown vs untagged control", ("n_ipms_partners",), "64 pairs / 48 genes",
             accession="PXD043808, PXD065585",

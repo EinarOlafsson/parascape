@@ -118,6 +118,7 @@ LAYER_TEXT = {
     "domain": "shared InterPro domain",
     "xlms": "crosslink MS: measured physical proximity",
     "ip_ms": "IP-MS: replicated pulldown of a tagged bait",
+    "pulldown_reprocessed": "pull-down MS: re-processed public PRIDE pull-downs",
     "struct": "structural similarity (Foldseek)",
     "structural_hole": "structural hole (derived: biology links them, literature does not)",
     "unwritten_interaction": "measured to bind, never written about (derived)",

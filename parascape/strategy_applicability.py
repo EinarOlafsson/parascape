@@ -23,7 +23,7 @@ NOT_EVIDENCE = ("gene_id", "product", "description", "name")
 #: the same evidence differently -- `xlms` and `ip_ms` in the shipped tables, `crosslink` elsewhere --
 #: and a check that missed one would report Plasmodium as having no interaction evidence when it has
 #: both crosslinking and IP-MS.
-INTERACTION_LAYERS = ("interaction", "crosslink", "xlms", "ip_ms", "ipms")
+INTERACTION_LAYERS = ("interaction", "crosslink", "xlms", "ip_ms", "ipms", "pulldown_reprocessed")
 
 
 @dataclass(frozen=True)

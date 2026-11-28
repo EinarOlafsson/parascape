@@ -156,6 +156,7 @@ def load_nodes() -> pd.DataFrame:
                   literature_findings.labels(BASE, resolve=resolve, log=log),
                   interaction_labels.labels(BASE, resolve=resolve, log=log),
                   ms_genes.labels(BASE, resolve=resolve, log=log),
+                  interactions.pulldown_labels(BASE, resolve=resolve, log=log),
                   deposits.parasite_columns(BASE, "Tg", n.gene_id.astype(str),
                                             resolve=resolve, log=log)):
         if table.empty:
@@ -381,6 +382,7 @@ def build_edges(nodes: pd.DataFrame):
     # these bypass the identity layer entirely.
     bind, _ = interactions.load_toxonet(TOXONET, nodes.gene_id, log=log)
     edges.update(bind)
+    edges.update(interactions.load_pulldowns(nodes.gene_id, log=log))
     models = interactions.crosslink_models(BASE, set(nodes.gene_id), log=log)
     if not models.empty:
         models.to_parquet(os.path.join(OUT, "crosslink_models.parquet"), index=False)
