@@ -550,6 +550,35 @@ def classification_candidates(codes, truth, gene_ids, classes, validation,
 BENCH_K = 300
 BENCH_SEEDS = 5
 BENCH_KNN = 10
+#: E15 view weights. Each column is scaled by the weight of its information category divided by the square root
+#: of how many columns that category has here, before whitening; weight 0 leaves the category out when others
+#: remain. In E15's unsupervised class recovery, reverting to uniform weights cost 0.06 mean F1. In the app's
+#: naming rule (E13w, 2026-11-28, 41 Infer questions paired) they changed neither precision nor coverage
+#: (Wilcoxon p 0.43-0.89), so they are kept here but OFF by default (None). Set to E15_VIEW_WEIGHTS to use them.
+E15_VIEW_WEIGHTS = {"transcript": 2.0, "translation": 2.0, "interaction": 2.0, "sequence": 1.5,
+                    "structure_computed": 1.5, "conservation": 1.0, "chromatin": 0.0,
+                    "protein_abundance": 0.0, "fitness": 0.0}
+BENCH_VIEW_WEIGHTS = None
+_VIEW_ORDER = ("transcript", "translation", "chromatin", "protein_abundance", "modification", "fitness", "place",
+               "interaction", "sequence", "structure_computed", "conservation", "domain", "host_response",
+               "phenotype")
+
+
+def view_scale(names, weights=None) -> np.ndarray:
+    """Per-column multiplier: category weight / sqrt(columns in that category). Unannotated columns keep 1."""
+    from . import information_categories as IC
+    weights = (BENCH_VIEW_WEIGHTS or E15_VIEW_WEIGHTS) if weights is None else weights
+    cats = []
+    for c in names:
+        own = IC.categories_of(str(c))
+        cats.append(next((v for v in _VIEW_ORDER if v in own), None))
+    counts = pd.Series([c for c in cats if c is not None]).value_counts()
+    w = {c: weights.get(c, 1.0) for c in counts.index}
+    if not any(v > 0 for v in w.values()):
+        # A question built only from left-out views (say, fitness alone) keeps them: weight 0 means "less
+        # useful than the others", and with no others it would leave nothing to cluster.
+        w = {c: 1.0 for c in w}
+    return np.array([1.0 if c is None else w[c] / np.sqrt(counts[c]) for c in cats])
 
 
 def _louvain(graph, resolution: float, seed: int, n: int) -> np.ndarray:
@@ -607,7 +636,7 @@ def naming_f1(partition: np.ndarray, truth, folds: int = 3, seed: int = 42) -> f
 
 
 def benchmarked(X: np.ndarray, seed: int = 42, k_target: int = BENCH_K, seeds: int = BENCH_SEEDS,
-                knn: int = BENCH_KNN, truth=None, k_grid=None) -> dict:
+                knn: int = BENCH_KNN, truth=None, k_grid=None, names=None) -> dict:
     """The benchmarked partition, with how firmly each group and each gene holds together.
 
     The consensus is not only a better partition; it is also its own quality measure, and a free one. Across
@@ -625,7 +654,12 @@ def benchmarked(X: np.ndarray, seed: int = 42, k_target: int = BENCH_K, seeds: i
     n = len(X)
     sd = X.std(axis=0)
     X = (X[:, sd > 0] - X[:, sd > 0].mean(axis=0)) / sd[sd > 0]
+    weighted = names is not None and BENCH_VIEW_WEIGHTS is not None
+    if weighted:
+        w = view_scale([nm for nm, ok in zip(names, sd > 0) if ok])
+        X = X[:, w > 0] * w[w > 0]
     settings = {"method": "benchmarked", "k_target": int(k_target), "seeds": int(seeds), "knn": int(knn),
+                "view_weights": dict(BENCH_VIEW_WEIGHTS) if weighted else None,
                 "source": "Infer benchmark E10 + E15 (parascape-paper infer_benchmark/LOG.md, 2026-11-25, 2026-11-28)"}
     if n < 3 * knn or X.shape[1] < 2:
         return {"partition": np.full(n, -1), "classes": [], "model": None, "unsupervised": True,

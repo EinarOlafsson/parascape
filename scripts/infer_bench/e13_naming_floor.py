@@ -55,8 +55,13 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("out")
     ap.add_argument("--part", default="")
+    ap.add_argument("--only-benchmarked", action="store_true")
+    ap.add_argument("--view-weights", action="store_true", help="E15 view weights on (E13w comparison arm)")
     args = ap.parse_args(argv)
     os.makedirs(args.out, exist_ok=True)
+    if args.view_weights:
+        from parascape import methods as M
+        M.BENCH_VIEW_WEIGHTS = M.E15_VIEW_WEIGHTS
     nodes = H.load()[0]
     qs = Q.load()
     tag = ""
@@ -67,7 +72,7 @@ def main(argv=None) -> int:
     path = os.path.join(args.out, f"naming{tag}.csv")
     for q in qs:
         t = Q.as_template(q)
-        for method in ("umap+hdbscan", "benchmarked"):
+        for method in (("benchmarked",) if args.only_benchmarked else ("umap+hdbscan", "benchmarked")):
             r = QT.run(nodes, replace(t, method=method), log=lambda *a: None)
             if not r.ok or not len(r.truth):
                 continue
