@@ -544,9 +544,12 @@ def classification_candidates(codes, truth, gene_ids, classes, validation,
 #: previous map it kept more held-out CORUM complexes together (+0.07 excess), raised STRING precision and F1,
 #: recovered every planted module, and did not make giant clusters. It is a fine-k recipe: at about 100 groups
 #: the same chain was worse, so the target is fixed rather than tuned per question.
+#: E15 (2026-11-28, 1,200-trial global search over 11 known-biology labels, untouched gene families) changed
+#: the graph to 10 neighbours: reverting the chosen strategy to 15 cost 0.03 mean F1 on the untouched genes
+#: (0.30 -> 0.27), while resolution and the number of consensus seeds made no difference.
 BENCH_K = 300
 BENCH_SEEDS = 5
-BENCH_KNN = 15
+BENCH_KNN = 10
 
 
 def _louvain(graph, resolution: float, seed: int, n: int) -> np.ndarray:
@@ -623,7 +626,7 @@ def benchmarked(X: np.ndarray, seed: int = 42, k_target: int = BENCH_K, seeds: i
     sd = X.std(axis=0)
     X = (X[:, sd > 0] - X[:, sd > 0].mean(axis=0)) / sd[sd > 0]
     settings = {"method": "benchmarked", "k_target": int(k_target), "seeds": int(seeds), "knn": int(knn),
-                "source": "Infer benchmark E10 (parascape-paper infer_benchmark/LOG.md, 2026-11-25)"}
+                "source": "Infer benchmark E10 + E15 (parascape-paper infer_benchmark/LOG.md, 2026-11-25, 2026-11-28)"}
     if n < 3 * knn or X.shape[1] < 2:
         return {"partition": np.full(n, -1), "classes": [], "model": None, "unsupervised": True,
                 "settings": {**settings, "refused": "too few genes or columns"}, "cohesion": {},

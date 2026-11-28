@@ -224,6 +224,86 @@ def finalize(args, ctx):
               open(os.path.join(args.out, "final.json"), "w"), indent=1, default=str)
 
 
+def per_label(args, ctx):
+    """Best strategy for EACH label, against the shared one (Einar 2026-11-28: one strategy may fit one label only).
+
+    Per label: its top 10 search trials by its own fold-0 F1 (largest cluster <= 10 %) are re-scored on all three
+    development folds; two rounds of local refinement on that label's mean F1; the winner is graded ONCE on the
+    untouched genes, beside the shared choice from final.json. With --shuffled the search used shuffled labels, so
+    this is the null: what picking a per-label optimum gains when the labels carry nothing.
+    """
+    nodes, views, extra, labels, D, dev, fin, folds, vn = ctx
+    true_labels = setup(False)[3] if args.shuffled else labels
+    T = pd.concat([pd.read_parquet(f) for f in glob.glob(os.path.join(args.out, "trials_w*.parquet"))])
+    T = T[(T["largest"] <= 0.10) & T["f1_fold0"].notna()]
+    shared = json.load(open(os.path.join(args.out, "final.json")))["results"]["chosen"]["per_label"]
+    path = os.path.join(args.out, "per_label.json")
+    out = json.load(open(path)) if os.path.exists(path) else {}
+    rng = np.random.default_rng(91)
+
+    def cv(cfg, name):
+        full = partition(D, nodes, views, extra, cfg, 0)
+        on = full[full >= 0]
+        if not len(on) or np.bincount(on).max() / len(on) > 0.10:
+            return np.nan
+        y, kind = labels[name]
+        return float(np.nanmean([E11.recovery_f1(full, y, kind, *folds[f])[0] for f in range(3)]))
+
+    for name in LABELS:
+        if name in out:
+            continue
+        top = T.sort_values(f"f1:{name}", ascending=False).head(10)
+        best = [(cv(json.loads(c), name), json.loads(c)) for c in top["cfg"]]
+        best = sorted([b for b in best if b[0] == b[0]], key=lambda x: -x[0])
+        for r in range(2):
+            cand = []
+            for s0, cfg in best[:3]:
+                for _ in range(4):
+                    c = perturb(cfg, rng, vn)
+                    v = cv(c, name)
+                    if v == v:
+                        cand.append((v, c))
+            best = sorted(best + cand, key=lambda x: -x[0])[:10]
+        s0, cfg = best[0]
+        full = partition(D, nodes, views, extra, cfg, 0)
+        y, kind = true_labels[name]
+        unt = float(E11.recovery_f1(full, y, kind, dev, fin)[0])
+        out[name] = {"dev_cv": s0, "untouched_own": unt, "untouched_shared": shared[name], "cfg": cfg,
+                     "groups": int(len(np.unique(full[full >= 0])))}
+        print(name, f"dev {s0:.3f} untouched own {unt:.3f} shared {shared[name]:.3f}", flush=True)
+        json.dump(out, open(path, "w"), indent=1, default=str)
+
+
+def ablate(args, ctx):
+    """Which part of the chosen strategy carries its gain? Each part reverted to the E10 default in turn.
+
+    Scored on the three development folds (mean F1 over labels) and, for the record, on the untouched genes.
+    Decides what the app's "Tested groups" method takes over: only parts whose reversal costs F1.
+    """
+    nodes, views, extra, labels, D, dev, fin, folds, vn = ctx
+    chosen = json.load(open(os.path.join(args.out, "final.json")))["results"]
+    cfg = [f for f in json.load(open(os.path.join(args.out, "final.json")))["finalists"]]
+    cfg = max(cfg, key=lambda d: d["score"])["cfg"]
+    uniform = {v: 1.0 for v in vn}
+    variants = {"chosen": cfg,
+                "uniform view weights": {**cfg, "weights": uniform},
+                "uniform weights, chromatin/abundance/fitness off": {**cfg, "weights": {
+                    **uniform, **{v: 0.0 for v in ("chromatin", "protein_abundance", "fitness")}}},
+                "15 neighbours": {**cfg, "knn": 15},
+                "resolution 4.0": {**cfg, "resolution": 4.0},
+                "no consensus": {**cfg, "consensus": 1},
+                "E10 default": {**cfg, "weights": uniform, "pca": 0, "whiten": True, "metric": "cosine",
+                                "knn": 15, "method": "louvain", "resolution": 4.0, "consensus": 5}}
+    rows = []
+    for name, c in variants.items():
+        res, full = evaluate(ctx, c, [0, 1, 2])
+        m_u, per_u, largest = score(full, labels, dev, fin)
+        rows.append({"variant": name, "dev_cv": float(np.mean([r[0] for r in res])), "untouched": m_u,
+                     "largest": largest, "groups": int(len(np.unique(full[full >= 0])))})
+        print(rows[-1], flush=True)
+        pd.DataFrame(rows).to_csv(os.path.join(args.out, "ablation.csv"), index=False)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", required=True)
@@ -231,10 +311,16 @@ def main(argv=None) -> int:
     ap.add_argument("--trials", type=int, default=80)
     ap.add_argument("--finalize", action="store_true")
     ap.add_argument("--shuffled", action="store_true")
+    ap.add_argument("--per-label", action="store_true")
+    ap.add_argument("--ablate", action="store_true")
     args = ap.parse_args(argv)
     os.makedirs(args.out, exist_ok=True)
     ctx = setup(args.shuffled)
-    if args.finalize:
+    if args.ablate:
+        ablate(args, ctx)
+    elif args.per_label:
+        per_label(args, ctx)
+    elif args.finalize:
         finalize(args, ctx)
     else:
         worker(args, ctx)
