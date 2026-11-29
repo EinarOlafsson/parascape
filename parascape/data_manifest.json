@@ -1,6 +1,6 @@
 {
-  "asset": "parascape-data-0.0.14.0.tar.gz",
-  "fallback_url": "https://github.com/EinarOlafsson/parascape/releases/download/v0.0.14.0/parascape-data-0.0.14.0.tar.gz",
+  "asset": "parascape-data-0.0.14.1.tar.gz",
+  "fallback_url": "https://github.com/EinarOlafsson/parascape/releases/download/v0.0.14.1/parascape-data-0.0.14.1.tar.gz",
   "files": {
     "af3_features.json": {
       "sha256": "f07484a81d3fd720b7ccd984b817f4cdac68ecaf87d5ec46020145a317ad39a7",
@@ -7207,12 +7207,12 @@
       "size": 3185960
     },
     "functional_results.json": {
-      "sha256": "f54948a4e544505d143028ec9783d8471a01bb1441f17df6fa1aa8cf4399fed3",
-      "size": 27058952
+      "sha256": "af5be0fd60439e71a7b42561f4164393a86baeef49f3fe8c711afb95401ff7e6",
+      "size": 27058954
     },
     "graph.npz": {
-      "sha256": "1825a3124ab8136fd9718d8e5b7d3777a3953ccd4b1cd164c5180cc636026811",
-      "size": 1593344
+      "sha256": "469b560547c6a9b8ca5dbd90cc127b2834d7b21536774864a0cd41334aabdac4",
+      "size": 1549398
     },
     "hf_release/README.md": {
       "sha256": "4b0ffa590b6f6ac715e48a22505e21c23ee121a5411cf3244243128610052e74",
@@ -7559,12 +7559,12 @@
       "size": 1074
     },
     "nodes.parquet": {
-      "sha256": "a8e7774d9ded7326784ad0e6ba0646c006707f6484bc2312b9ea1ea64f9a4dad",
-      "size": 20655914
+      "sha256": "135d4084370d80c6e807fd1132cd245aec6328eb1efbbaf9c37eb6c3d7340d25",
+      "size": 20653983
     },
     "omics_catalogue.tsv": {
-      "sha256": "de05eff0bebbae71015c745eefcb87e78ec07807e369ec0028e6d121980eaa5e",
-      "size": 144853
+      "sha256": "c9557db594396251edb774eae91d2acae11e919585a2b01f3b75b65a94997799",
+      "size": 145903
     },
     "pf_graph.npz": {
       "sha256": "5331e5a9ec7b63478a69edff7450a8ee0318703c672c316b3a7dbcc4ba47fed8",
@@ -23268,8 +23268,8 @@
     }
   },
   "schema_version": 1,
-  "sha256": "98cc62876cca2cebd2340596bce9c3e6b17ded2126946d9bed11bcb6143ef1ec",
-  "size": 1566427030,
-  "url": "https://huggingface.co/datasets/einarolafsson/parascape-data/resolve/main/releases/0.0.14.0/parascape-data-0.0.14.0.tar.gz",
-  "version": "0.0.14.0"
+  "sha256": "bb59c1b337f02b77715903502a0c65f85ce9a58d561a9ad7d7306ebf553b363b",
+  "size": 1566389997,
+  "url": "https://huggingface.co/datasets/einarolafsson/parascape-data/resolve/main/releases/0.0.14.1/parascape-data-0.0.14.1.tar.gz",
+  "version": "0.0.14.1"
 }
