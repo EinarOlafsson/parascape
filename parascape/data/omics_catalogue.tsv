@@ -716,3 +716,9 @@ PRIDE	PXD087158	An asymmetrically distributed conoid protein directs polarized m
 PRIDE	PXD085790	CoIP MS interactome of Toxoplasma gondii CDC50.1-guanylate cyclase assembly factor 1 (CGAF1)	proteome		Toxoplasma gondii rh		2026-11-10	True	False	False	False	False	False
 PRIDE	PXD085695	BioID of Toxoplasma gondii guanylate cyclase (GC) protein interactors	proteome		Toxoplasma gondii rh		2026-11-10	True	False	False	False	False	False
 PRIDE	PXD072895	Toxoplasma gondii Proteomic analysis in Paediatric Anterior Uveitis Granulomas in rural areas of Egypt	proteome		Toxoplasma gondii me49		2026-11-12	True	False	False	False	False	True
+SRA	PRJNA390197	RNA stability in Toxoplasma gondii	RNA-seq / sequencing		Toxoplasma gondii		2018/12/13 00:00	True	False	False	False	False	False
+SRA	PRJEB83011	mRNA stability study of Toxoplasma gondii in standard and low iron conditions	RNA-seq / sequencing		Toxoplasma gondii		2025/01/06 00:00	True	False	False	False	False	False
+SRA	PRJEB7873	This is a genome assembly third party annotation of Toxoplasma gondii VEG strain based on strand-specific RNA-sequencing and manual re-annotation iden	RNA-seq / sequencing		Toxoplasma gondii		2015/02/26 00:00	True	False	False	False	False	False
+SRA	PRJNA546244	Toxoplasma gondii ME49 and Neospora caninum Nc-1 Genome sequencing and assembly	RNA-seq / sequencing		Toxoplasma gondii		2020/06/10 00:00	True	False	False	False	False	False
+SRA	PRJNA16727	The causal agent of toxoplasmosis	RNA-seq / sequencing		Toxoplasma gondii		2011/10/13 00:00	True	False	False	False	False	False
+SRA	PRJNA28893	Toxoplasma gondii ME49	RNA-seq / sequencing		Toxoplasma gondii		2011/04/08 00:00	True	False	False	False	False	False
