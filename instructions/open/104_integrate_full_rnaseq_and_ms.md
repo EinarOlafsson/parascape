@@ -35,7 +35,7 @@
 - [x] Snapshot 20261126T133001Z-2129 validated (snapshot_ready, 2026-11-26 ~09:54) and is `app_snapshots/current`:
       2,129 runs, 146 studies, 632 matrices (was 2,002 runs, 135 studies). The timer builds the next batches as
       the queue verifies the remaining quantified runs (2,498 quantified, 2,535 planned).
-- [ ] Release the new snapshot to users (data release 0.0.14.0, with the STRING/CORUM and MS columns).
+- [x] Release the new snapshot to users (data release 0.0.14.0, with the STRING/CORUM and MS columns). Done 2026-11-29: PyPI 0.0.14.0, data on Hugging Face + GitHub release; 2,512 runs / 167 studies.
 - [x] MS admission, per project (Einar 2026-11-26: "per-project now, designs later"): 93 of 158 folders admitted
       (>= 100 genes and Spearman >= 0.15 with the existing proteome; 57 too few genes, 8 enrichment-like), 5,422
       genes. `parascape/data/ms_uniform/` (table + per-folder reasons), registry entry `ms_uniform_research`
@@ -75,3 +75,12 @@ Einar's words: "Check the literature for more rna seq, ms, etc. after the releas
   - add MS projects to pride_ms_uniform_selection.json;
   - register other datasets;
   - one figure of what was found against what was already held, logged in parascape-paper.
+
+### 2026-11-29 progress on the rescan request
+
+- [x] Rescan (read-only): ENA, PRIDE, MassIVE and jPOST; outputs in processing_audit/literature_rescan_2026-11-29; figure in parascape-paper omics_rescan/.
+- [x] RNA-seq: 6 studies, 71 runs of plain bulk mRNA-seq queued (plan sha 61c5a9e2) and in the catalogue.
+- [x] MS jPOST: 6 projects, 72 files, 161 GB, added to the MS queue selection.
+- [ ] MS MassIVE: 17 projects staged, about 288 GB (ms_*_staged.json). Waits on Einar. MassIVE serves files only over FTPS and its certificate chain does not verify; a downloader change that switches off verification was refused by the session's safety check.
+- [ ] Recorded, not queued: 16 RNA-based binding or modification studies; 20 chromatin studies (no raw-chromatin pipeline); 1 single-cell study.
+- [ ] Host references other than human (rat, pig, hamster, cow): 6 verified studies wait, among them GSE168465, withdrawn from 0.0.14.0.
