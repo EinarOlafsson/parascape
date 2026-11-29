@@ -84,3 +84,12 @@ Einar's words: "Check the literature for more rna seq, ms, etc. after the releas
 - [ ] MS MassIVE: 17 projects staged, about 288 GB (ms_*_staged.json). Waits on Einar. MassIVE serves files only over FTPS and its certificate chain does not verify; a downloader change that switches off verification was refused by the session's safety check.
 - [ ] Recorded, not queued: 16 RNA-based binding or modification studies; 20 chromatin studies (no raw-chromatin pipeline); 1 single-cell study.
 - [ ] Host references other than human (rat, pig, hamster, cow): 6 verified studies wait, among them GSE168465, withdrawn from 0.0.14.0.
+
+## 2026-11-29 Einar's decisions (morning)
+
+- MassIVE: "Allow unverified TLS (Recommended)". Done: ms_uniform_search.fetch uses curl --ssl-reqd -k for massive-ftp only, and the declared size still guards each file. 17 projects, 520 files, 270 GB queued; tested on one 731 MB file.
+- Sage upgrade for PXD052656: "Upgrade Sage (Recommended)". Tested: Sage 0.15.0-beta.2 also crashes on the same TIMS run, which 0.14.6 cannot read either, so the environment was not changed. That one run is excluded instead (processing_audit/ms_uniform_file_exclusions.json, new in ms_uniform_search), and the project is un-held so it runs on its other 11 files.
+- Non-human host cells: "Full host support". Add rat, pig, hamster and cow host matrices to the app RNA snapshot, so the six verified studies (103 runs, GSE168465 among them) ship with their own host reference.
+  - [ ] design: snapshot builder, app reader, release
+  - [ ] implement and test
+  - [ ] ship in the next data release
