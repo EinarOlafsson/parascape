@@ -230,7 +230,9 @@ def main():
                 assert not F.lookup(source['source_url'], value, kind='gene').empty
                 reference_choice = source['source_url'], value
                 break
-    projects = json.loads((root / 'processing_audit/pride_projects/coverage.json').read_text())
+    # Audit folders ship packed as one Parquet each (instruction 102); read them through the store, as the app does.
+    from parascape import store
+    projects = json.loads(store.read_text(root / 'processing_audit/pride_projects/coverage.json'))
     designs = {}
     for project in projects:
         report = C.pride_samples(root / 'processing_audit', project['accession'])
@@ -309,12 +311,12 @@ def main():
         assert len(association['filename_stem_primary_candidates']) == 1
         assert len(association['filename_stem_submitted_row_candidates']) == 1
     repeated_root = root / 'processing_audit/rowwise_repeated_key_qc'
-    repeated_pointer = json.loads((repeated_root / 'collection.json').read_text())
+    repeated_pointer = json.loads(store.read_text(repeated_root / 'collection.json'))
     repeated_folder = repeated_root / repeated_pointer['directory']
-    repeated_receipt = json.loads((repeated_folder / 'validation.json').read_text())
+    repeated_receipt = json.loads(store.read_text(repeated_folder / 'validation.json'))
     assert repeated_receipt['measurement_packs'] == 1
     for filename, digest in repeated_receipt['outputs'].items():
-        assert hashlib.sha256((repeated_folder / filename).read_bytes()).hexdigest() == digest
+        assert hashlib.sha256(store.read_bytes(repeated_folder / filename)).hexdigest() == digest
     panel.identifier_kind.setCurrentIndex(0)
     for index in range(panel.pack.count()):
         if Path(panel.pack.itemData(index)['path']) == flag_choice[0]:
