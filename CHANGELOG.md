@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.15.0 — 2026-11-29
+
+### Added
+
+- **RNA-seq from studies in non-human host cells.** Six studies quantified against ME49 competing with their own
+  host now ship: GSE168465 (rat), GSE146715 and GSE153330 (pig), PRJNA394179 (hamster), PRJNA646376 and
+  PRJNA785130 (cow), 103 runs. Their parasite profiles read exactly like every other study's. Their host genes
+  are kept apart, in `host_matrices/`, with the exact Ensembl ids of that one species, and never enter the
+  human/mouse host axes. GSE168465, withdrawn from 0.0.14.0 for its wrong host reference, is back with the
+  right one.
+- **70 more RNA-seq runs** from a repository rescan (ENA by taxon): two mRNA-stability time courses and four
+  small annotation sets. The snapshot holds 2,582 verified runs in 178 studies, 0 excluded.
+
 ## 0.0.14.1 — 2026-11-29
 
 ### Fixed
