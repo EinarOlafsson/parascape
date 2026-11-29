@@ -48,7 +48,9 @@ def catalogue(rna_root=None, deposited_root=None):
     sources = []
     for row in X.available(X.NAS if rna_root is None else str(rna_root)).to_dict('records'):
         sources.append(dict(kind='rna', level='RNA', **row,
-            title=f"{row['study']} · {row['quantifier']} / {row['reference']} · TPM"))
+            title=f"{row['study']} · {row['quantifier']} / {row['reference']}"
+                  + (f" ({row['host_species']} host)" if row.get('host_species') and row['reference'] != X.COMPETITIVE else '')
+                  + " · TPM"))
     packs, errors = D.catalogue(deposited_root)
     for row in packs:
         if row['assay'] in RNA_ASSAYS:
@@ -70,10 +72,11 @@ def load(source, rna_root=None):
     """Load checked original quantities and pin source bytes and sample metadata."""
     if source['kind'] == 'rna':
         root = str(Path(X.NAS if rna_root is None else rna_root).resolve())
-        base = Path(X.matrix_dir(root)) / source['study'] / f"{source['quantifier']}_{source['reference']}"
+        built = X.matrix_reference(source['study'], source['quantifier'], source['reference'], root)
+        base = Path(X.matrix_dir(root)) / source['study'] / f"{source['quantifier']}_{built}"
         files = {str(path): D._sha(path) for path in
                  (base.with_suffix('.parquet'), Path(str(base) + '_samples.tsv'))}
-        _, values, _, samples = X.load(source['study'], source['quantifier'], source['reference'], root)
+        _, values, _, samples = X.load(source['study'], source['quantifier'], built, root)
         if any(D._sha(Path(path)) != digest for path, digest in files.items()):
             raise ValueError('RNA source files changed during loading')
         if 'run_accession' not in samples or samples.run_accession.duplicated().any():

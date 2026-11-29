@@ -46,8 +46,8 @@ class RNAProfilesPanel(QtWidgets.QWidget):
         self.quantifier.addItems(list(X.QUANTIFIERS))
         row.addWidget(self.quantifier)
         self.reference = QtWidgets.QComboBox()
-        self.reference.setToolTip('Reference transcript set. ME49_host allows parasite and human/mouse host transcripts to compete for reads.')
-        for ref in sorted(set(available.reference)):
+        self.reference.setToolTip('Reference transcript set. ME49_host lets parasite transcripts compete for reads with the host of each study: human + mouse, or the study\'s own species (rat, pig, hamster, cow). Parasite genes read the same either way.')
+        for ref in sorted(set(available.convention)):     # an own-species build is the ME49_host convention
             self.reference.addItem(ref)
         self.reference.setCurrentText('ME49_host')
         row.addWidget(self.reference)

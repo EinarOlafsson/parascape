@@ -30,54 +30,86 @@ def sha256(path):
     return h.hexdigest()
 
 
+def competitive_reference(row):
+    """The one competitive ME49 + host build a planned run was quantified against, or None.
+
+    Human/mouse cells use ``ME49_host``; other species their own build (``ME49_rat``, ``ME49_pig``, ...).
+    A run naming two competitive builds is ambiguous and refused rather than guessed.
+    """
+    refs = [r for r in row['references'] if X.is_competitive(r)]
+    if len(refs) > 1:
+        raise ValueError(f"{row['study']}/{row['run_accession']} names more than one competitive host build: {refs}")
+    return refs[0] if refs else None
+
+
 def build(root: Path, verified: Path, plan: Path, out: Path, compact: bool = False):
     """Publish a complete snapshot only after all selected input/output checks pass."""
     evidence = json.loads(verified.read_text())
     planned = [json.loads(line) for line in plan.read_text().splitlines() if line.strip()]
     by_study = defaultdict(list)
+    study_host = {}
     excluded = []
     for row in planned:
         key = row['study'] + '/' + row['run_accession']
         if key not in evidence:
             continue
-        if 'ME49_host' not in row['references']:
-            # Non-human/mouse hosts are quantified against their own competitive reference (ME49_pig, ...);
-            # this snapshot holds the ME49 + human/mouse matrices only, so those runs are listed, not mixed in.
+        ref = competitive_reference(row)
+        if ref is None:
+            # Only a run with no labelled competitive host build is held out: an ``ME49_<x>`` build whose host
+            # species is not in expression_contrast.HOST_REFERENCES, or a parasite-only quantification.
             excluded.append(dict(key=key, references=row['references'],
-                                 reason='no ME49_host quantification; own host reference not yet in app snapshots'))
+                                 reason='no competitive ME49 + labelled host quantification'))
             continue
+        if study_host.setdefault(row['study'], ref) != ref:
+            raise ValueError(f"{row['study']} mixes competitive host builds: {study_host[row['study']]} and {ref}")
         by_study[row['study']].append(row)
     if not by_study or len(evidence) != sum(map(len, by_study.values())) + len(excluded):
         raise ValueError('Verified entries do not reconcile to the frozen plan')
     out.mkdir(parents=True, exist_ok=True)
     if (out / 'snapshot.json').exists():
         raise ValueError('Use an empty output directory; snapshots are immutable')
-    ref = 'ME49_host'
-    mapping = X.tx2gene(ref, str(root))
-    ref_dir = root / 'references' / ref
-    manifest = {'schema_version': 1, 'created_utc': datetime.now(timezone.utc).isoformat(),
-                'scope': 'Partial queue snapshot; competitive ME49 + human/mouse reference',
+    mappings, host_references = {}, {}
+    for ref in sorted(set(study_host.values())):
+        ref_dir = root / 'references' / ref
+        mappings[ref] = X.tx2gene(ref, str(root))
+        host_references[ref] = {'host_species': list(X.HOST_REFERENCES[ref]),
+                                'reference': json.loads((ref_dir / 'reference.json').read_text()),
+                                'tx2gene_sha256': sha256(ref_dir / 'tx2gene.tsv'),
+                                'studies': sorted(s for s, r in study_host.items() if r == ref)}
+    manifest = {'schema_version': 2, 'created_utc': datetime.now(timezone.utc).isoformat(),
+                'scope': 'Partial queue snapshot; competitive ME49 + host reference (human/mouse, or the study host species)',
                 'planned_runs': len(planned), 'verified_runs': len(evidence),
-                'studies': [], 'quantifiers': list(X.QUANTIFIERS), 'references': [ref],
+                'studies': [], 'quantifiers': list(X.QUANTIFIERS), 'references': [X.COMPETITIVE],
                 'excluded_verified_runs': excluded,
                 'plan_sha256': sha256(plan), 'inputs': {}, 'outputs': {},
-                'reference': json.loads((ref_dir / 'reference.json').read_text()),
-                'tx2gene_sha256': sha256(ref_dir / 'tx2gene.tsv'),
+                'host_references': host_references,
+                'study_host_reference': dict(sorted(study_host.items())),
+                'host_matrices': (f'{X.HOST_MATRIX_DIR}/<study>/<quantifier>_<build>.parquet: host genes of studies whose '
+                                  'cells are not human or mouse, exact HOST: Ensembl ids of that one species, TPM closed '
+                                  'to 1e6 over host genes; never merged with the human/mouse host spaces'),
                 'precision': 'Gene count, TPM and effective length stored as float32; full precision inputs retained externally',
                 'normalization': 'Sum transcript counts and TPM by exact tx2gene mapping; drop HOST: genes; reclose parasite TPM to 1e6',
                 'missingness': 'Missing genes remain NaN; measured zeros remain zero',
                 'matrix_fields': ['count', 'tpm'] if compact else ['count', 'tpm', 'length'],
                 'effective_lengths': 'Omitted from compact pack; load returns NaN lengths' if compact else 'Included',
                 'limitations': 'Descriptive expression only. Partial studies may lack controls. Cross-study TPM is not a batch-corrected effect or differential expression. Alternative references remain external.'}
-    gene_ids = set()
+    if X.COMPETITIVE in host_references:          # schema 1 fields, kept for readers of the human/mouse build
+        manifest['reference'] = host_references[X.COMPETITIVE]['reference']
+        manifest['tx2gene_sha256'] = host_references[X.COMPETITIVE]['tx2gene_sha256']
+    gene_ids, host_gene_ids = set(), set()
     for study, runs in sorted(by_study.items()):
+        ref = study_host[study]
+        mapping = mappings[ref]
+        own_species = ref != X.COMPETITIVE
         entry = {'study': study, 'completed_runs': len(runs),
-                 'planned_runs': sum(r['study'] == study for r in planned)}
+                 'planned_runs': sum(r['study'] == study for r in planned),
+                 'host_reference': ref, 'host_species': X.host_label(ref)}
         manifest['studies'].append(entry)
         destination = out / 'matrices' / study
         destination.mkdir(parents=True, exist_ok=True)
         for q in X.QUANTIFIERS:
             counts, tpms, lengths, samples = {}, {}, {}, []
+            host_counts, host_tpms, host_lengths = {}, {}, {}
             for row in runs:
                 run = row['run_accession']
                 key = study + '/' + run
@@ -101,6 +133,14 @@ def build(root: Path, verified: Path, plan: Path, out: Path, compact: bool = Fal
                           / t.replace(0, np.nan)).fillna(g['length'].mean())
                 host = c.index.str.startswith(X.HOST_PREFIX)
                 share = float(c[host].sum() / c.sum()) if c.sum() else None
+                if own_species:
+                    hc, ht, hl = c[host], t[host], length[host]
+                    strays = [gene for gene in hc.index if X.host_species(gene, ref) is None]
+                    if strays:
+                        raise ValueError(f'Host genes outside {X.host_label(ref)} in {table}: {strays[:3]}')
+                    ht = ht / ht.sum() * 1e6 if ht.sum() > 0 else ht * np.nan
+                    host_counts[run], host_tpms[run], host_lengths[run] = hc, ht, hl
+                    host_gene_ids.update(hc.index)
                 c, t, length = c[~host], t[~host], length[~host]
                 if t.sum() > 0:
                     t = t / t.sum() * 1e6
@@ -108,29 +148,38 @@ def build(root: Path, verified: Path, plan: Path, out: Path, compact: bool = Fal
                     t[:] = np.nan
                 counts[run], tpms[run], lengths[run] = c, t, length
                 samples.append({**meta, 'references': ','.join(meta['references']),
-                                'condition': X._condition(meta), 'host_share': share})
+                                'condition': X._condition(meta), 'host_share': share,
+                                'host_reference': ref, 'host_species': X.host_label(ref)})
                 if receipt.read_bytes() != before:
                     raise ValueError(f'Receipt changed during build: {key}')
                 manifest['inputs'][f'{key}/{q}'] = {
                     'quantification_sha256': expected,
                     'receipt_sha256': hashlib.sha256(before).hexdigest(),
-                    'tool_version': meta[q]}
+                    'tool_version': meta[q], 'reference': ref}
                 gene_ids.update(c.index)
-            base = destination / f'{q}_{ref}'
-            fields = {'count': pd.DataFrame(counts), 'tpm': pd.DataFrame(tpms)}
-            if not compact:
-                fields['length'] = pd.DataFrame(lengths)
-            pd.concat(fields, axis=1).astype('float32').to_parquet(
-                str(base) + '.parquet', compression='zstd', compression_level=19,
-                use_dictionary=['gene'], use_byte_stream_split=True)
-            pd.DataFrame(samples).to_csv(str(base) + '_samples.tsv', sep='\t', index=False)
-        print(f'{study}: {len(runs)} runs built', flush=True)
+            outputs = [(destination / f'{q}_{ref}', counts, tpms, lengths)]
+            if own_species:
+                host_destination = out / X.HOST_MATRIX_DIR / study
+                host_destination.mkdir(parents=True, exist_ok=True)
+                outputs.append((host_destination / f'{q}_{ref}', host_counts, host_tpms, host_lengths))
+            for base, cs, ts, ls in outputs:
+                fields = {'count': pd.DataFrame(cs), 'tpm': pd.DataFrame(ts)}
+                if not compact:
+                    fields['length'] = pd.DataFrame(ls)
+                pd.concat(fields, axis=1).astype('float32').to_parquet(
+                    str(base) + '.parquet', compression='zstd', compression_level=19,
+                    use_dictionary=['gene'], use_byte_stream_split=True)
+                pd.DataFrame(samples).to_csv(str(base) + '_samples.tsv', sep='\t', index=False)
+        print(f'{study}: {len(runs)} runs built against {ref}', flush=True)
     manifest['genes'] = len(gene_ids)
-    for path in sorted((out / 'matrices').rglob('*')):
-        if path.is_file():
-            manifest['outputs'][str(path.relative_to(out))] = sha256(path)
+    manifest['host_genes'] = len(host_gene_ids)
+    for folder in ('matrices', X.HOST_MATRIX_DIR):
+        for path in sorted((out / folder).rglob('*')):
+            if path.is_file():
+                manifest['outputs'][str(path.relative_to(out))] = sha256(path)
     (out / 'snapshot.json').write_text(json.dumps(manifest, indent=2) + '\n')
-    print(f'Complete: {len(evidence)} runs, {len(by_study)} studies, {len(gene_ids)} genes', flush=True)
+    print(f'Complete: {len(evidence)} runs, {len(by_study)} studies, {len(gene_ids)} genes, '
+          f'{len(host_gene_ids)} own-species host genes', flush=True)
 
 
 def main():

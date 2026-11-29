@@ -24,6 +24,19 @@ def snapshot(root: str = X.NAS) -> dict:
     return json.loads(p.read_text()) if p.exists() else {'scope': 'external expression matrices'}
 
 
+def _selected(quantifier: str, reference: str, root, convention: bool = True) -> pd.DataFrame:
+    """Matrices of one reference. By convention ``ME49_host`` takes every competitive build, so the parasite
+    genes of a rat or pig study are selected exactly like a human one; ``convention=False`` (QC of the files
+    themselves) and a named build (``ME49_rat``) take only that build."""
+    if quantifier not in X.QUANTIFIERS or not (reference in X.REFERENCES or X.is_competitive(reference)):
+        raise ValueError('Unknown quantifier or reference')
+    available = X.available(str(root))
+    match = available.reference == reference
+    if convention and reference == X.COMPETITIVE:
+        match |= available.convention == reference
+    return available[(available.quantifier == quantifier) & match]
+
+
 def profiles(genes, quantifier: str = 'salmon', reference: str = 'ME49_host',
              root: str = X.NAS, study: str | None = None) -> pd.DataFrame:
     """Return one row per requested gene and measured sample, retaining study identity.
@@ -36,15 +49,12 @@ def profiles(genes, quantifier: str = 'salmon', reference: str = 'ME49_host',
     genes = list(dict.fromkeys(str(g).upper() for g in genes if str(g).strip()))
     if not genes:
         raise ValueError('Enter at least one gene accession')
-    if quantifier not in X.QUANTIFIERS or reference not in X.REFERENCES:
-        raise ValueError('Unknown quantifier or reference')
-    available = X.available(root)
-    have = available[(available.quantifier == quantifier) & (available.reference == reference)]
+    have = _selected(quantifier, reference, root)
     if study:
         have = have[have.study == study]
     rows = []
-    for accession in have.study:
-        counts, tpm, _length, samples = X.load(accession, quantifier, reference, root)
+    for accession, built in zip(have.study, have.reference):
+        counts, tpm, _length, samples = X.load(accession, quantifier, built, root)
         found = tpm.index.intersection(genes)
         if not len(found):
             continue
@@ -56,7 +66,8 @@ def profiles(genes, quantifier: str = 'salmon', reference: str = 'ME49_host',
         measured = measured.merge(samples.drop(columns=['study'], errors='ignore'),
                                   on='run_accession', validate='many_to_one')
         measured['study'] = accession
-        measured['quantifier'], measured['reference'] = quantifier, reference
+        measured['quantifier'], measured['reference'] = quantifier, built
+        measured['convention'] = X.COMPETITIVE if X.is_competitive(built) else built
         rows.append(measured)
     if not rows:
         return pd.DataFrame(columns=['gene', 'study', 'run_accession', 'tpm', 'estimated_count'])
@@ -72,19 +83,16 @@ def technical_qc(quantifier: str = 'salmon', reference: str = 'ME49_host',
     External matrices without declared hashes remain explicitly distinguished.
     """
     from . import measurement_qc as Q
-    if quantifier not in X.QUANTIFIERS or reference not in X.REFERENCES:
-        raise ValueError('Unknown quantifier or reference')
     root = Path(root).resolve()
+    have = _selected(quantifier, reference, str(root), convention=False)
     info = snapshot(root)
     manifest_path = root / 'snapshot.json'
     manifest_hash = hashlib.sha256(manifest_path.read_bytes()).hexdigest() if manifest_path.exists() else None
-    available = X.available(str(root))
-    have = available[(available.quantifier == quantifier) & (available.reference == reference)]
     if study:
         have = have[have.study == study]
     rows = []
-    for accession in have.study:
-        relative = f'matrices/{accession}/{quantifier}_{reference}'
+    for accession, built in zip(have.study, have.reference):
+        relative = f'matrices/{accession}/{quantifier}_{built}'
         hashes = {}
         for suffix in ('.parquet', '_samples.tsv'):
             path = root / (relative + suffix)
@@ -93,7 +101,7 @@ def technical_qc(quantifier: str = 'salmon', reference: str = 'ME49_host',
             if 'outputs' in info and declared != digest:
                 raise ValueError('Snapshot matrix or sample metadata checksum differs: ' + relative + suffix)
             hashes[suffix] = digest
-        counts, tpm, _length, samples = X.load(accession, quantifier, reference, str(root))
+        counts, tpm, _length, samples = X.load(accession, quantifier, built, str(root))
         if (samples.run_accession.isna().any() or samples.run_accession.duplicated().any()
                 or set(samples.run_accession) != set(counts.columns)
                 or set(counts.columns) != set(tpm.columns) or not counts.index.equals(tpm.index)):
@@ -121,7 +129,8 @@ def main(argv=None):
     parser.add_argument('genes', nargs='+', help='Exact Toxoplasma gene accessions')
     parser.add_argument('--study')
     parser.add_argument('--quantifier', choices=X.QUANTIFIERS, default='salmon')
-    parser.add_argument('--reference', choices=X.REFERENCES, default='ME49_host')
+    parser.add_argument('--reference', choices=tuple(dict.fromkeys(X.REFERENCES + tuple(X.HOST_REFERENCES))),
+                        default='ME49_host')
     parser.add_argument('--root', default=X.NAS)
     parser.add_argument('--output', help='CSV destination (default: standard output)')
     args = parser.parse_args(argv)

@@ -25,7 +25,8 @@ TIPS = {
                   "gene is worth a second look.",
     "reference": "ME49+host: parasite and host transcripts compete for each read, so host reads from "
                  "conserved genes are not counted as parasite -- the default for intracellular "
-                 "samples. ME49: parasite only. GT1 / VEG: the strain's own genome, for Type I / III "
+                 "samples. The host is the study's own: human + mouse, or rat, pig, hamster or cow "
+                 "cells against their own species. ME49: parasite only. GT1 / VEG: the strain's own genome, for Type I / III "
                  "reads, which avoids penalising the genes that differ most between strains.",
     "normalisation": "TMM (edgeR) and median-of-ratios (DESeq2) both resist a few very abundant genes "
                      "shifting everything else; upper quartile is older; CPM scales by library size "
@@ -166,8 +167,8 @@ class ComparePanel(QtWidgets.QWidget):
             return
         have = self._conventions(study)
         ref = self.reference.currentData()
-        if ref not in set(have[have["quantifier"] == self.quantifier.currentData()]["reference"]):
-            refs = list(have[have["quantifier"] == self.quantifier.currentData()]["reference"])
+        if ref not in set(have[have["quantifier"] == self.quantifier.currentData()]["convention"]):
+            refs = list(have[have["quantifier"] == self.quantifier.currentData()]["convention"])
             if refs:
                 self.reference.blockSignals(True)
                 self.reference.setCurrentIndex(max(self.reference.findData(

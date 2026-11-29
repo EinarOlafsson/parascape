@@ -59,7 +59,9 @@ def main():
                 values.to_parquet(str(base) + '.parquet', compression='zstd', compression_level=19)
                 samples.to_csv(str(base) + '_samples.tsv', sep='\t', index=False)
             print(f'{reference} / {study}: {len(allowed)} verified runs', flush=True)
-    manifest['references'] = list(X.REFERENCES)
+    # Conventions plus the own-species competitive builds (ME49_rat, ...) this snapshot holds.
+    own = sorted(set(manifest.get('study_host_reference', {}).values()) - set(X.REFERENCES))
+    manifest['references'] = list(X.REFERENCES) + own
     manifest['reference_variants'] = variants
     manifest['scope'] = f"Partial queue snapshot; all already-verified quantifier/reference conventions for its frozen {manifest['verified_runs']} study/run entries"
     manifest['limitations'] = 'Descriptive expression. Partial studies may lack controls. Cross-study TPM is not batch-corrected. Alternative strain references retain their own exact gene identifiers.'

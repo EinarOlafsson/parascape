@@ -39,6 +39,44 @@ QUANTIFIERS = ("salmon", "kallisto")
 REFERENCES = ("ME49", "ME49_host", "GT1", "VEG")
 #: Gene identifiers the competitive reference gives host transcripts (`scripts/omics_quant.py`).
 HOST_PREFIX = "HOST:"
+#: The competitive convention the app offers: parasite transcripts compete for reads with the study's own host.
+COMPETITIVE = "ME49_host"
+#: Competitive builds, ME49 plus one host transcriptome, and the species of their host genes, by the Ensembl
+#: gene-id prefix (``HOST:ENSRNOG...`` is rat). Human and mouse cells use the combined ``ME49_host`` build;
+#: cells of any other species are quantified against ME49 plus their own species. Every one of them is the
+#: ``ME49_host`` convention for parasite genes: the parasite rows of a rat study read exactly like those of a
+#: human study. Their host rows stay apart, labelled with their species (:func:`load_host`), and never join
+#: the human/mouse host axis.
+HOST_REFERENCES = {
+    "ME49_host": {"human": "ENSG", "mouse": "ENSMUSG"},
+    "ME49_mouse": {"mouse": "ENSMUSG"},
+    "ME49_rat": {"rat": "ENSRNOG"},
+    "ME49_pig": {"pig": "ENSSSCG"},
+    "ME49_hamster": {"hamster": "ENSMAUG"},
+    "ME49_cow": {"cow": "ENSBTAG"},
+    "ME49_cat": {"cat": "ENSFCTG"},
+}
+#: Host rows of the own-species builds live beside, never inside, the parasite matrices.
+HOST_MATRIX_DIR = "host_matrices"
+
+
+def is_competitive(reference: str) -> bool:
+    """Whether a reference is ME49 plus a labelled host transcriptome."""
+    return reference in HOST_REFERENCES
+
+
+def host_label(reference: str) -> str:
+    """The host species of a competitive build, as written in sample sheets ("rat", "human + mouse")."""
+    return " + ".join(HOST_REFERENCES[reference])
+
+
+def host_species(gene: str, reference: str) -> str | None:
+    """The species of one ``HOST:`` gene id under a competitive build, or None if it is not one of them."""
+    import re
+    m = re.match(r"^HOST:(ENS[A-Z]*G)\d", str(gene))
+    if not m:
+        return None
+    return {prefix: species for species, prefix in HOST_REFERENCES.get(reference, {}).items()}.get(m.group(1))
 NORMALISATIONS = ("tmm", "median_ratio", "upper_quartile", "cpm", "tpm")
 
 
@@ -157,25 +195,85 @@ def build_matrices(study: str, root: str = NAS) -> list:
 
 
 def available(root: str = NAS) -> pd.DataFrame:
-    """Every study with built matrices, and the conventions each was quantified under."""
+    """Every study with built matrices, and the conventions each was quantified under.
+
+    ``reference`` is the build on disk; ``convention`` is what a person chooses (an own-species build such
+    as ``ME49_rat`` is the ``ME49_host`` convention) and ``host_species`` the host of a competitive build.
+    """
     d = matrix_dir(root)
     rows = []
     for study in sorted(os.listdir(d)) if os.path.isdir(d) else []:
         for f in sorted(os.listdir(os.path.join(d, study))):
             if f.endswith(".parquet"):
                 q, ref = f[:-len(".parquet")].split("_", 1)
-                rows.append({"study": study, "quantifier": q, "reference": ref})
-    return pd.DataFrame(rows, columns=["study", "quantifier", "reference"])
+                rows.append({"study": study, "quantifier": q, "reference": ref,
+                             "convention": COMPETITIVE if is_competitive(ref) else ref,
+                             "host_species": host_label(ref) if is_competitive(ref) else ""})
+    return pd.DataFrame(rows, columns=["study", "quantifier", "reference", "convention", "host_species"])
+
+
+def matrix_reference(study: str, quantifier: str, reference: str, root: str = NAS) -> str:
+    """The build on disk that answers a convention for one study: ``ME49_host`` resolves to the study's
+    own-species competitive build when it has no human/mouse one. Two competing builds are refused."""
+    d = os.path.join(matrix_dir(root), study)
+    if os.path.exists(os.path.join(d, f"{quantifier}_{reference}.parquet")):
+        return reference
+    if reference == COMPETITIVE:
+        own = [r for r in HOST_REFERENCES if r != COMPETITIVE
+               and os.path.exists(os.path.join(d, f"{quantifier}_{r}.parquet"))]
+        if len(own) > 1:
+            raise ValueError(f"{study} has more than one competitive host build: {', '.join(own)}")
+        if own:
+            return own[0]
+    raise FileNotFoundError(f"{study} has no {quantifier}/{reference} matrix in {matrix_dir(root)}")
+
+
+def _host_columns(samples: pd.DataFrame, reference: str) -> pd.DataFrame:
+    """Label each run with the host build and species its competitive matrix was quantified against."""
+    if is_competitive(reference):
+        if "host_reference" not in samples:
+            samples["host_reference"] = reference
+        if "host_species" not in samples:
+            samples["host_species"] = host_label(reference)
+    return samples
 
 
 def load(study: str, quantifier: str = "salmon", reference: str = "ME49_host",
          root: str = NAS) -> tuple:
     """Read counts, TPM, lengths and samples; absent compact-pack lengths remain NaN."""
+    reference = matrix_reference(study, quantifier, reference, root)
     base = os.path.join(matrix_dir(root), study, f"{quantifier}_{reference}")
-    if not os.path.exists(base + ".parquet"):
-        raise FileNotFoundError(f"{study} has no {quantifier}/{reference} matrix in {matrix_dir(root)}")
     m = pd.read_parquet(base + ".parquet")
-    samples = pd.read_csv(base + "_samples.tsv", sep="\t")
+    samples = _host_columns(pd.read_csv(base + "_samples.tsv", sep="\t"), reference)
+    length = m["length"] if "length" in m.columns.get_level_values(0) else m["tpm"] * np.nan
+    return m["count"], m["tpm"], length, samples
+
+
+def host_available(root: str = NAS) -> pd.DataFrame:
+    """Host-gene matrices of own-species competitive builds, by study, quantifier and species."""
+    d = os.path.join(root, HOST_MATRIX_DIR)
+    rows = []
+    for study in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        for f in sorted(os.listdir(os.path.join(d, study))):
+            if f.endswith(".parquet"):
+                q, ref = f[:-len(".parquet")].split("_", 1)
+                rows.append({"study": study, "quantifier": q, "host_reference": ref,
+                             "host_species": host_label(ref) if is_competitive(ref) else ""})
+    return pd.DataFrame(rows, columns=["study", "quantifier", "host_reference", "host_species"])
+
+
+def load_host(study: str, quantifier: str = "salmon", root: str = NAS) -> tuple:
+    """(counts, tpm, lengths, samples) of a study's host genes, exact ``HOST:`` Ensembl ids, with the
+    species in ``samples.host_species``. Host TPM is closed to 1e6 over host genes. Kept out of every
+    parasite matrix and out of the human/mouse host spaces: no gene id is mapped across species here."""
+    have = host_available(root)
+    have = have[(have.study == study) & (have.quantifier == quantifier)]
+    if not len(have):
+        raise FileNotFoundError(f"{study} has no {quantifier} host-gene matrix in {os.path.join(root, HOST_MATRIX_DIR)}")
+    reference = have.host_reference.iloc[0]
+    base = os.path.join(root, HOST_MATRIX_DIR, study, f"{quantifier}_{reference}")
+    m = pd.read_parquet(base + ".parquet")
+    samples = _host_columns(pd.read_csv(base + "_samples.tsv", sep="\t"), reference)
     length = m["length"] if "length" in m.columns.get_level_values(0) else m["tpm"] * np.nan
     return m["count"], m["tpm"], length, samples
 

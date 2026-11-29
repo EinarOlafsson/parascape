@@ -46,7 +46,8 @@ def study_root(tmp_path):
 def test_the_matrices_are_listed_and_loaded(study_root):
     root, _up = study_root
     have = X.available(root)
-    assert list(have.itertuples(index=False, name=None)) == [("GSE_TEST", "salmon", "ME49_host")]
+    assert list(have[["study", "quantifier", "reference"]].itertuples(index=False, name=None)) == [("GSE_TEST", "salmon", "ME49_host")]
+    assert list(have.convention) == ["ME49_host"] and list(have.host_species) == ["human + mouse"]
     counts, tpm, _length, samples = X.load("GSE_TEST", root=root)
     assert counts.shape == (4000, 6) and len(samples) == 6
 
