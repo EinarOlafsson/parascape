@@ -1,0 +1,48 @@
+{
+  "input_sha256": {
+    "/media/carruthers/mnt2/parascape/wt-ui/scripts/package_functional_profile_results.py": "1602b1e7d7359f5ebe0037e3d484868885e6536e99685ee55b8973c8b118598f",
+    "/media/carruthers/mnt2/parascape/wt-ui/parascape/functional_results.py": "9d10384da41b681d5f86abcb1d8b9a3215c2c994a9bc948c2811f8a4c94b986b",
+    "/media/carruthers/mnt2/parascape/wt-ui/scripts/notebook_runner.py": "e319e5a584ad4ce60be32d22818f6f987d9969e743b01acdcb40ea4b173b9e34",
+    "/media/carruthers/mnt2/parascape/wt-ui/results/functional_profile_knn_2026_11_29/held_out/manifest.json": "965e6ea75588df6940798b751d5d4e631d28f07ead93626bd090f348aedf2a81",
+    "/media/carruthers/mnt2/parascape/wt-ui/results/functional_profile_knn_2026_11_29/summary.json": "4af19551a9d0c7e74256aaf68c63c2b5f6037194d4856f981ad1f90d6f4d40ab",
+    "/media/carruthers/mnt2/parascape/wt-ui/results/functional_profile_knn_2026_11_29/split.json": "ba7147c8375379868a607b28463499aad6e3b1dc1841e0fdfdae5849bd017563"
+  },
+  "outputs": {
+    "receipt.json": {
+      "sha256": "b2ecbd1cd53e306ab78e0e864046be6a81e6f3ff476ad8113ad57767c224b02b",
+      "bytes": 972
+    },
+    "packaging.ipynb": {
+      "sha256": "e6e2958fd8eb18541e958ef25c13098fe3ccbf84f90821536230949dbf3cbadb",
+      "bytes": 2268
+    },
+    "functional_results.json": {
+      "sha256": "23cd1afee3cc060d7f96dc91ca564e928ffb485e1b0fb8c02e9cb30156a7f7af",
+      "bytes": 26638995
+    },
+    "scope.json": {
+      "sha256": "4c332ac13d9585f2c1c0e04c81577e03fc70fc7403f2fdcbf48874baa631af44",
+      "bytes": 433
+    },
+    "runtime.json": {
+      "sha256": "e8ad027be6d81378e1b5a9d469b46cb7b89d9777f78d13bc756f44fe98e4ea68",
+      "bytes": 113
+    },
+    "source_receipts.json": {
+      "sha256": "bcf2b874c7131bb7802878fc358526480657e8c55f726f36ff54d5d67185a95d",
+      "bytes": 3211
+    },
+    "code/package_functional_profile_results.py": {
+      "sha256": "1602b1e7d7359f5ebe0037e3d484868885e6536e99685ee55b8973c8b118598f",
+      "bytes": 9677
+    },
+    "code/functional_results.py": {
+      "sha256": "9d10384da41b681d5f86abcb1d8b9a3215c2c994a9bc948c2811f8a4c94b986b",
+      "bytes": 22693
+    },
+    "code/notebook_runner.py": {
+      "sha256": "e319e5a584ad4ce60be32d22818f6f987d9969e743b01acdcb40ea4b173b9e34",
+      "bytes": 4103
+    }
+  }
+}

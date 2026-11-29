@@ -59,7 +59,7 @@ quantity were approximating on 2026-08-13.
 **B** partial (>=20%). **C** thin or indirect (<20%). **-** nothing fills it.
 
 
-**159 slots: 75 covered well, 30 partly, 41 thinly, 13 empty.**
+**162 slots: 75 covered well, 33 partly, 42 thinly, 12 empty.**
 
 `genes` is how many have an ANSWER; `of which yes` appears where that answer is a yes/no and most of them are no. A phosphorylation slot answered for every gene because the flag is completed False is not a phosphoproteome of every gene, and the atlas used to print only the first number.
 
@@ -112,6 +112,7 @@ quantity were approximating on 2026-08-13.
 | slot | context | grade | genes | of which yes | coverage | filled by | policy | candidates to fill or improve it |
 |---|---|---|---|---|---|---|---|---|
 | Tg_protein abundance · tachyzoite | tachyzoite | **B** | 3107 |  | 38.2% | `proteome_log2_normalized_and_imputated_abundances_UT_R1, proteome_log2_normalized_and_imputated_abundances_UT_R2, proteome_log2_normalized_and_imputated_abundances_UT_R3, protein_ibaq_log2` | fill | **Quantitative proteomic analysis of the Toxoplasma gondii cytoskeleton and bioinformatic identification of highly antigenic proteins.** (Journal of proteomics 2025) [40716488](https://pubmed.ncbi.nlm.nih.gov/40716488/) [PXD063409](https://www.ebi.ac.uk/pride/archive/projects/PXD063409)<br>**A large-scale proteogenomics study of apicomplexan pathogens-Toxoplasma gondii and Neospora caninum.** (Proteomics 2015) [25867681](https://pubmed.ncbi.nlm.nih.gov/25867681/) [PXD000297](https://www.ebi.ac.uk/pride/archive/projects/PXD000297) |
+| Tg_protein abundance · uniform PRIDE re-search | PRIDE, uniform Sage search | **B** | 2626 |  | 32.3% | `msu_PXD001042, msu_PXD004895, msu_PXD010622_ftms, msu_PXD024210, msu_PXD044588, msu_PXD068413` | separate | — |
 | Tg_protein abundance · other life stages | stages | **B** | 2079 |  | 25.5% | `oocyst_itraq_115_113, oocyst_itraq_116_113, oocyst_itraq_115_114, oocyst_itraq_116_114, oocyst_itraq_115_113_1, oocyst_itraq_116_113_1, oocyst_itraq_115_114_1, oocyst_itraq_116_114_1` | separate | **Proteomic Differences between Developmental Stages of Toxoplasma gondii Revealed by iTRAQ-Based Quantitative Proteomics.** (Frontiers in microbiology 2017) [28626452](https://pubmed.ncbi.nlm.nih.gov/28626452/) [PXD003765](https://www.ebi.ac.uk/pride/archive/projects/PXD003765) |
 | Tg_thermal stability (melting temperature) | tachyzoite | **B** | 3120 |  | 38.3% | `melting_temperature_tm` | one | **Temporal and thermal profiling of the Toxoplasma proteome implicates parasite Protein Phosphatase 1 in the regulation of Ca2+-responsive pathways.** (eLife 2022) [35976251](https://pubmed.ncbi.nlm.nih.gov/35976251/) `eLife 80336` |
 | Tg_protein turnover | tachyzoite | **-** |  |  |  | `` | one | — |
@@ -219,6 +220,7 @@ quantity were approximating on 2026-08-13.
 | Tg_shared domain | InterPro | **A** | 2235 |  | 27.5% | `domain` | one | — |
 | Tg_interaction degree · crosslink MS | measured contact | **A** | 8140 |  | 100.0% | `n_xlink_partners, best_model_agreement` | separate | — |
 | Tg_interaction degree · IP-MS | curated pulldown | **A** | 8140 |  | 100.0% | `n_ipms_partners` | one | — |
+| Tg_interaction degree · re-processed pull-down | PRIDE pull-downs, uniform Sage search | **B** | 2657 |  | 32.6% | `n_pulldown_partners` | one | — |
 | Tg_interaction degree · structural similarity | Foldseek | **A** | 8140 |  | 100.0% | `n_struct_similar` | one | — |
 | Tg_RNA-binding protein targets | CLIP / RIP | **A** | 7463 |  | 91.7% | `bfd2_rip_log2_ip_over_input` | separate | — |
 | Tg_complex membership | crosslink MS interactome | **C** | 494 |  | 6.1% | `n_crosslink_partners` | separate | **Mapping a Toxoplasma gondii interactome by crosslinking mass spectrometry and machine learning.** (mBio 2025) [40874616](https://pubmed.ncbi.nlm.nih.gov/40874616/) `mBio 02159-25` |
@@ -263,7 +265,8 @@ quantity were approximating on 2026-08-13.
 | Tg_downloaded-study membership | BioID / IP-MS corpus coverage | **A** | 8140 |  | 100.0% | `n_bioid_studies, n_ipms_studies` | separate | — |
 | Tg_analysis-derived structural holes | coexpression + cofitness - literature | **A** | 8140 |  | 100.0% | `n_holes` | one | — |
 | Tg_assay confidence and significance | target evidence metadata | **C** | 252 |  | 3.1% | `hosttx_padj` | one | — |
-| Tg_literature findings | PubMed abstracts, read under fixed rules | **-** |  |  |  | `` | one | — |
+| Tg_literature findings | PubMed abstracts, read under fixed rules | **C** | 751 |  | 9.2% | `lit_compartment, lit_host_facing, lit_n_papers, lit_n_localisation, lit_n_phenotype, lit_n_activity, lit_n_partner, lit_n_complex, lit_n_host_facing, lit_n_structure` | one | — |
+| Tg_interaction module labels | STRING v12 / CORUM via orthology | **B** | 2549 |  | 31.3% | `string_module_measured, string_module_orthology, corum_complex_orthology` | one | — |
 | Tg_literature attention | PubMed / PMC | **A** | 8140 |  | 100.0% | `n_publications, n_fulltext, n_papers_focal, n_papers_substantive, n_papers_incidental, attention_depth, lit_tier` | one | — |
 | Tg_gene identity and annotation | ToxoDB | **A** | 8140 |  | 100.0% | `gene_id, product` | one | — |
 

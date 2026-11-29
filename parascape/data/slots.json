@@ -1315,6 +1315,40 @@
   },
   {
     "organism": "Tg",
+    "name": "protein abundance · uniform PRIDE re-search",
+    "axis": "protein abundance",
+    "context": "PRIDE, uniform Sage search",
+    "unit": "gene",
+    "patterns": [
+      "msu_"
+    ],
+    "policy": "separate",
+    "candidates": [],
+    "evidence_path": [
+      "molecular measurements",
+      "protein",
+      "abundance",
+      "stage-unspecified"
+    ],
+    "biology_path": [
+      "gene expression",
+      "protein abundance",
+      "stage-unspecified",
+      "unperturbed"
+    ],
+    "context_path": [
+      "in vitro or assay-defined",
+      "no host",
+      "tissue-unspecified",
+      "stage-unspecified",
+      "protein abundance"
+    ],
+    "target_family": "protein_abundance_uniform_pride_re_search",
+    "target_columns": [],
+    "role": "feature"
+  },
+  {
+    "organism": "Tg",
     "name": "protein abundance · other life stages",
     "axis": "protein abundance",
     "context": "stages",
@@ -4290,6 +4324,40 @@
   },
   {
     "organism": "Tg",
+    "name": "interaction degree · re-processed pull-down",
+    "axis": "relation",
+    "context": "PRIDE pull-downs, uniform Sage search",
+    "unit": "gene",
+    "patterns": [
+      "n_pulldown_partners"
+    ],
+    "policy": "one",
+    "candidates": [],
+    "evidence_path": [
+      "relational measurements",
+      "gene-gene",
+      "association or interaction",
+      "stage-unspecified"
+    ],
+    "biology_path": [
+      "molecular relationships",
+      "parasite-parasite",
+      "stage-unspecified",
+      "unperturbed"
+    ],
+    "context_path": [
+      "in vitro or assay-defined",
+      "no host",
+      "tissue-unspecified",
+      "stage-unspecified",
+      "relation"
+    ],
+    "target_family": "interaction_degree_re_processed_pull_down",
+    "target_columns": [],
+    "role": "feature"
+  },
+  {
+    "organism": "Tg",
     "name": "interaction degree · structural similarity",
     "axis": "relation",
     "context": "Foldseek",
@@ -4787,6 +4855,43 @@
     "target_columns": [
       "lit_compartment",
       "lit_host_facing"
+    ],
+    "role": "target"
+  },
+  {
+    "organism": "Tg",
+    "name": "interaction module labels",
+    "axis": "NEVER a feature",
+    "context": "STRING v12 / CORUM via orthology",
+    "unit": "gene",
+    "patterns": [
+      "string_module_",
+      "corum_complex_"
+    ],
+    "policy": "one",
+    "candidates": [],
+    "evidence_path": [
+      "metadata and derived outputs",
+      "excluded from embeddings",
+      "stage-unspecified"
+    ],
+    "biology_path": [
+      "provenance and analysis metadata",
+      "stage-unspecified",
+      "unperturbed"
+    ],
+    "context_path": [
+      "in vitro or assay-defined",
+      "no host",
+      "tissue-unspecified",
+      "stage-unspecified",
+      "NEVER a feature"
+    ],
+    "target_family": "interaction module",
+    "target_columns": [
+      "string_module_measured",
+      "string_module_orthology",
+      "corum_complex_orthology"
     ],
     "role": "target"
   },
@@ -7939,6 +8044,38 @@
   },
   {
     "organism": "Pf",
+    "name": "protein abundance · uniform PRIDE re-search",
+    "axis": "protein abundance",
+    "context": "PRIDE, uniform Sage search",
+    "unit": "gene",
+    "patterns": [],
+    "policy": "separate",
+    "candidates": [],
+    "evidence_path": [
+      "molecular measurements",
+      "protein",
+      "abundance",
+      "stage-unspecified"
+    ],
+    "biology_path": [
+      "gene expression",
+      "protein abundance",
+      "stage-unspecified",
+      "unperturbed"
+    ],
+    "context_path": [
+      "in vitro or assay-defined",
+      "no host",
+      "tissue-unspecified",
+      "stage-unspecified",
+      "protein abundance"
+    ],
+    "target_family": "protein_abundance_uniform_pride_re_search",
+    "target_columns": [],
+    "role": "feature"
+  },
+  {
+    "organism": "Pf",
     "name": "protein abundance · other life stages",
     "axis": "protein abundance",
     "context": "stages",
@@ -9863,6 +10000,38 @@
   },
   {
     "organism": "Pf",
+    "name": "interaction degree · re-processed pull-down",
+    "axis": "relation",
+    "context": "PRIDE pull-downs, uniform Sage search",
+    "unit": "gene",
+    "patterns": [],
+    "policy": "one",
+    "candidates": [],
+    "evidence_path": [
+      "relational measurements",
+      "gene-gene",
+      "association or interaction",
+      "stage-unspecified"
+    ],
+    "biology_path": [
+      "molecular relationships",
+      "parasite-parasite",
+      "stage-unspecified",
+      "unperturbed"
+    ],
+    "context_path": [
+      "in vitro or assay-defined",
+      "no host",
+      "tissue-unspecified",
+      "stage-unspecified",
+      "relation"
+    ],
+    "target_family": "interaction_degree_re_processed_pull_down",
+    "target_columns": [],
+    "role": "feature"
+  },
+  {
+    "organism": "Pf",
     "name": "interaction degree · structural similarity",
     "axis": "relation",
     "context": "Foldseek",
@@ -10383,6 +10552,40 @@
     "target_columns": [
       "lit_compartment",
       "lit_host_facing"
+    ],
+    "role": "target"
+  },
+  {
+    "organism": "Pf",
+    "name": "interaction module labels",
+    "axis": "NEVER a feature",
+    "context": "STRING v12 / CORUM via orthology",
+    "unit": "gene",
+    "patterns": [],
+    "policy": "one",
+    "candidates": [],
+    "evidence_path": [
+      "metadata and derived outputs",
+      "excluded from embeddings",
+      "stage-unspecified"
+    ],
+    "biology_path": [
+      "provenance and analysis metadata",
+      "stage-unspecified",
+      "unperturbed"
+    ],
+    "context_path": [
+      "in vitro or assay-defined",
+      "no host",
+      "tissue-unspecified",
+      "stage-unspecified",
+      "NEVER a feature"
+    ],
+    "target_family": "interaction module",
+    "target_columns": [
+      "string_module_measured",
+      "string_module_orthology",
+      "corum_complex_orthology"
     ],
     "role": "target"
   },
@@ -13792,6 +13995,38 @@
   },
   {
     "organism": "Cp",
+    "name": "protein abundance · uniform PRIDE re-search",
+    "axis": "protein abundance",
+    "context": "PRIDE, uniform Sage search",
+    "unit": "gene",
+    "patterns": [],
+    "policy": "separate",
+    "candidates": [],
+    "evidence_path": [
+      "molecular measurements",
+      "protein",
+      "abundance",
+      "stage-unspecified"
+    ],
+    "biology_path": [
+      "gene expression",
+      "protein abundance",
+      "stage-unspecified",
+      "unperturbed"
+    ],
+    "context_path": [
+      "in vitro or assay-defined",
+      "no host",
+      "tissue-unspecified",
+      "stage-unspecified",
+      "protein abundance"
+    ],
+    "target_family": "protein_abundance_uniform_pride_re_search",
+    "target_columns": [],
+    "role": "feature"
+  },
+  {
+    "organism": "Cp",
     "name": "protein abundance · other life stages",
     "axis": "protein abundance",
     "context": "stages",
@@ -14662,6 +14897,38 @@
   },
   {
     "organism": "Cp",
+    "name": "interaction degree · re-processed pull-down",
+    "axis": "relation",
+    "context": "PRIDE pull-downs, uniform Sage search",
+    "unit": "gene",
+    "patterns": [],
+    "policy": "one",
+    "candidates": [],
+    "evidence_path": [
+      "relational measurements",
+      "gene-gene",
+      "association or interaction",
+      "stage-unspecified"
+    ],
+    "biology_path": [
+      "molecular relationships",
+      "parasite-parasite",
+      "stage-unspecified",
+      "unperturbed"
+    ],
+    "context_path": [
+      "in vitro or assay-defined",
+      "no host",
+      "tissue-unspecified",
+      "stage-unspecified",
+      "relation"
+    ],
+    "target_family": "interaction_degree_re_processed_pull_down",
+    "target_columns": [],
+    "role": "feature"
+  },
+  {
+    "organism": "Cp",
     "name": "interaction degree · structural similarity",
     "axis": "relation",
     "context": "Foldseek",
@@ -15074,6 +15341,40 @@
     "target_columns": [
       "lit_compartment",
       "lit_host_facing"
+    ],
+    "role": "target"
+  },
+  {
+    "organism": "Cp",
+    "name": "interaction module labels",
+    "axis": "NEVER a feature",
+    "context": "STRING v12 / CORUM via orthology",
+    "unit": "gene",
+    "patterns": [],
+    "policy": "one",
+    "candidates": [],
+    "evidence_path": [
+      "metadata and derived outputs",
+      "excluded from embeddings",
+      "stage-unspecified"
+    ],
+    "biology_path": [
+      "provenance and analysis metadata",
+      "stage-unspecified",
+      "unperturbed"
+    ],
+    "context_path": [
+      "in vitro or assay-defined",
+      "no host",
+      "tissue-unspecified",
+      "stage-unspecified",
+      "NEVER a feature"
+    ],
+    "target_family": "interaction module",
+    "target_columns": [
+      "string_module_measured",
+      "string_module_orthology",
+      "corum_complex_orthology"
     ],
     "role": "target"
   },

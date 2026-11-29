@@ -59,7 +59,7 @@ quantity were approximating on 2026-08-13.
 **B** partial (>=20%). **C** thin or indirect (<20%). **-** nothing fills it.
 
 
-**142 slots: 47 covered well, 22 partly, 16 thinly, 57 empty.**
+**145 slots: 47 covered well, 22 partly, 16 thinly, 60 empty.**
 
 `genes` is how many have an ANSWER; `of which yes` appears where that answer is a yes/no and most of them are no. A phosphorylation slot answered for every gene because the flag is completed False is not a phosphoproteome of every gene, and the atlas used to print only the first number.
 
@@ -105,6 +105,7 @@ quantity were approximating on 2026-08-13.
 | slot | context | grade | genes | of which yes | coverage | filled by | policy | candidates to fill or improve it |
 |---|---|---|---|---|---|---|---|---|
 | Pf_protein abundance · asexual blood stage | asexual blood stage | **B** | 3049 |  | 53.3% | `proteome_blood_log2` | fill | [PXD075878](https://www.ebi.ac.uk/pride/archive/projects/PXD075878) — from the PRIDE index, verify the modification and the organism<br>[PXD060218](https://www.ebi.ac.uk/pride/archive/projects/PXD060218) — from the PRIDE index, verify the modification and the organism<br>[PXD048354](https://www.ebi.ac.uk/pride/archive/projects/PXD048354) — from the PRIDE index, verify the modification and the organism<br>[PXD046874](https://www.ebi.ac.uk/pride/archive/projects/PXD046874) — from the PRIDE index, verify the modification and the organism<br>[GSE326228](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE326228) — from the GEO index, verify assay and parasite-gene shape<br>**Iron deficiency protects against Plasmodium infection and drives parasite molecular reprofiling.** (GEO 2026) [41758949](https://pubmed.ncbi.nlm.nih.gov/41758949/) [GSE302727](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE302727)<br>[GSE267361](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE267361) — from the GEO index, verify assay and parasite-gene shape<br>**The Plasmodium falciparum Nuclear Protein Phosphatase NIF4 is Required for Efficient Merozoite Invasion and Regulates Artemisinin Sensitivity** (GEO 2022) [35938722](https://pubmed.ncbi.nlm.nih.gov/35938722/) [GSE208865](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE208865)<br>**PfAP2-HC, an unusual, heterochromatin-associated ApiAP2 factor of Plasmodium falciparum** (GEO 2020) [33997710](https://pubmed.ncbi.nlm.nih.gov/33997710/) [GSE154840](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE154840)<br>[GSE152608](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE152608) — from the GEO index, verify assay and parasite-gene shape<br>**A single nucleotide polymorphism in a Plasmodium berghei ApiAP2 transcription factor alters the development of host immunity** (GEO 2020) [32076635](https://pubmed.ncbi.nlm.nih.gov/32076635/) [GSE111333](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE111333)<br>[GSE145378](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE145378) — from the GEO index, verify assay and parasite-gene shape |
+| Pf_protein abundance · uniform PRIDE re-search | PRIDE, uniform Sage search | **-** |  |  |  | `` | separate | — |
 | Pf_protein abundance · other life stages | stages | **-** |  |  |  | `` | separate | [PXD075878](https://www.ebi.ac.uk/pride/archive/projects/PXD075878) — from the PRIDE index, verify the modification and the organism |
 | Pf_protein turnover · asexual blood stage | asexual blood stage | **-** |  |  |  | `` | one | — |
 | Pf_protein abundance · under stress | iron depletion, 24 h | **B** | 3049 |  | 53.3% | `hsp90_inhibition_ga_log2fc, hsp90_inhibition_xl_log2fc` | separate | — |
@@ -202,6 +203,7 @@ quantity were approximating on 2026-08-13.
 | Pf_shared domain | InterPro | **A** | 2667 |  | 46.6% | `domain` | one | — |
 | Pf_interaction degree · crosslink MS | measured contact | **-** |  |  |  | `` | separate | — |
 | Pf_interaction degree · IP-MS | curated pulldown | **C** | 65 |  | 1.1% | `n_ip_ms_partners` | one | [PXD008219](https://www.ebi.ac.uk/pride/archive/projects/PXD008219) — from the PRIDE index, verify the modification and the organism<br>[PXD008208](https://www.ebi.ac.uk/pride/archive/projects/PXD008208) — from the PRIDE index, verify the modification and the organism<br>[PXD006155](https://www.ebi.ac.uk/pride/archive/projects/PXD006155) — from the PRIDE index, verify the modification and the organism |
+| Pf_interaction degree · re-processed pull-down | PRIDE pull-downs, uniform Sage search | **-** |  |  |  | `` | one | — |
 | Pf_interaction degree · structural similarity | Foldseek | **A** | 5108 |  | 89.3% | `n_struct_similar` | one | — |
 | Pf_RNA-binding protein targets | CLIP / RIP | **-** |  |  |  | `` | separate | [GSE267362](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE267362) — from the GEO index, verify assay and parasite-gene shape |
 | Pf_complex membership | crosslink MS interactome | **C** | 128 |  | 2.2% | `complex_id, complex_size, complex_spans_host` | separate | — |
@@ -247,6 +249,7 @@ quantity were approximating on 2026-08-13.
 | Pf_analysis-derived structural holes | coexpression + cofitness - literature | **-** |  |  |  | `` | one | — |
 | Pf_assay confidence and significance | target evidence metadata | **-** |  |  |  | `` | one | — |
 | Pf_literature findings | PubMed abstracts, read under fixed rules | **-** |  |  |  | `` | one | — |
+| Pf_interaction module labels | STRING v12 / CORUM via orthology | **-** |  |  |  | `` | one | — |
 | Pf_literature attention | PubMed / PMC | **A** | 5720 |  | 100.0% | `n_publications, n_papers_focal, n_papers_substantive, attention_depth` | one | — |
 | Pf_gene identity and annotation | ToxoDB | **A** | 5720 |  | 100.0% | `gene_id, product, gene_type, chromosome, alphafold_accession` | one | — |
 

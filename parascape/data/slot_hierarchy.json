@@ -75,6 +75,7 @@
               "Tg_protein_turnover": {}
             },
             "stage-unspecified": {
+              "Tg_protein_abundance_uniform_pride_re_search": {},
               "Tg_protein_abundance_other_life_stages": {},
               "Tg_protein_abundance_under_stress": {}
             },
@@ -155,6 +156,7 @@
             "Tg_analysis_derived_structural_holes": {},
             "Tg_assay_confidence_and_significance": {},
             "Tg_literature_findings": {},
+            "Tg_interaction_module_labels": {},
             "Tg_literature_attention": {},
             "Tg_gene_identity_and_annotation": {}
           }
@@ -258,6 +260,7 @@
               "Tg_shared_domain": {},
               "Tg_interaction_degree_crosslink_ms": {},
               "Tg_interaction_degree_ip_ms": {},
+              "Tg_interaction_degree_re_processed_pull_down": {},
               "Tg_interaction_degree_structural_similarity": {},
               "Tg_rna_binding_protein_targets": {},
               "Tg_complex_membership": {}
@@ -429,6 +432,7 @@
           },
           "stage-unspecified": {
             "unperturbed": {
+              "Tg_protein_abundance_uniform_pride_re_search": {},
               "Tg_protein_abundance_other_life_stages": {},
               "Tg_protein_abundance_under_stress": {}
             }
@@ -611,6 +615,7 @@
               "Tg_shared_domain": {},
               "Tg_interaction_degree_crosslink_ms": {},
               "Tg_interaction_degree_ip_ms": {},
+              "Tg_interaction_degree_re_processed_pull_down": {},
               "Tg_interaction_degree_structural_similarity": {},
               "Tg_rna_binding_protein_targets": {},
               "Tg_complex_membership": {}
@@ -672,6 +677,7 @@
             "Tg_analysis_derived_structural_holes": {},
             "Tg_assay_confidence_and_significance": {},
             "Tg_literature_findings": {},
+            "Tg_interaction_module_labels": {},
             "Tg_literature_attention": {},
             "Tg_gene_identity_and_annotation": {}
           }
@@ -794,6 +800,7 @@
                 "Tg_translation_efficiency_extracellular_stress": {}
               },
               "protein abundance": {
+                "Tg_protein_abundance_uniform_pride_re_search": {},
                 "Tg_protein_abundance_other_life_stages": {},
                 "Tg_protein_abundance_under_stress": {}
               },
@@ -830,6 +837,7 @@
                 "Tg_interaction_proximity_labelling": {},
                 "Tg_interaction_degree_crosslink_ms": {},
                 "Tg_interaction_degree_ip_ms": {},
+                "Tg_interaction_degree_re_processed_pull_down": {},
                 "Tg_rna_binding_protein_targets": {},
                 "Tg_complex_membership": {}
               },
@@ -838,6 +846,7 @@
                 "Tg_analysis_derived_structural_holes": {},
                 "Tg_assay_confidence_and_significance": {},
                 "Tg_literature_findings": {},
+                "Tg_interaction_module_labels": {},
                 "Tg_literature_attention": {},
                 "Tg_gene_identity_and_annotation": {}
               },
@@ -1180,6 +1189,7 @@
               "Pf_thermal_stability_melting_temperature_asexual_blood_stage": {}
             },
             "stage-unspecified": {
+              "Pf_protein_abundance_uniform_pride_re_search": {},
               "Pf_protein_abundance_other_life_stages": {},
               "Pf_protein_abundance_under_stress": {},
               "Pf_chaperone_dependence": {},
@@ -1258,6 +1268,7 @@
             "Pf_analysis_derived_structural_holes": {},
             "Pf_assay_confidence_and_significance": {},
             "Pf_literature_findings": {},
+            "Pf_interaction_module_labels": {},
             "Pf_literature_attention": {},
             "Pf_gene_identity_and_annotation": {}
           }
@@ -1349,6 +1360,7 @@
               "Pf_shared_domain": {},
               "Pf_interaction_degree_crosslink_ms": {},
               "Pf_interaction_degree_ip_ms": {},
+              "Pf_interaction_degree_re_processed_pull_down": {},
               "Pf_interaction_degree_structural_similarity": {},
               "Pf_rna_binding_protein_targets": {},
               "Pf_complex_membership": {},
@@ -1511,6 +1523,7 @@
           },
           "stage-unspecified": {
             "unperturbed": {
+              "Pf_protein_abundance_uniform_pride_re_search": {},
               "Pf_protein_abundance_other_life_stages": {},
               "Pf_protein_abundance_under_stress": {},
               "Pf_chaperone_dependence": {},
@@ -1679,6 +1692,7 @@
               "Pf_shared_domain": {},
               "Pf_interaction_degree_crosslink_ms": {},
               "Pf_interaction_degree_ip_ms": {},
+              "Pf_interaction_degree_re_processed_pull_down": {},
               "Pf_interaction_degree_structural_similarity": {},
               "Pf_rna_binding_protein_targets": {},
               "Pf_complex_membership": {},
@@ -1747,6 +1761,7 @@
             "Pf_analysis_derived_structural_holes": {},
             "Pf_assay_confidence_and_significance": {},
             "Pf_literature_findings": {},
+            "Pf_interaction_module_labels": {},
             "Pf_literature_attention": {},
             "Pf_gene_identity_and_annotation": {}
           }
@@ -1874,6 +1889,7 @@
                 "Pf_translation_efficiency_extracellular_stress": {}
               },
               "protein abundance": {
+                "Pf_protein_abundance_uniform_pride_re_search": {},
                 "Pf_protein_abundance_other_life_stages": {},
                 "Pf_protein_abundance_under_stress": {},
                 "Pf_chaperone_dependence": {},
@@ -1917,6 +1933,7 @@
                 "Pf_interaction_proximity_labelling": {},
                 "Pf_interaction_degree_crosslink_ms": {},
                 "Pf_interaction_degree_ip_ms": {},
+                "Pf_interaction_degree_re_processed_pull_down": {},
                 "Pf_rna_binding_protein_targets": {},
                 "Pf_complex_membership": {},
                 "Pf_rna_dependence_of_complexes": {}
@@ -1926,6 +1943,7 @@
                 "Pf_analysis_derived_structural_holes": {},
                 "Pf_assay_confidence_and_significance": {},
                 "Pf_literature_findings": {},
+                "Pf_interaction_module_labels": {},
                 "Pf_literature_attention": {},
                 "Pf_gene_identity_and_annotation": {}
               },

@@ -1,0 +1,4652 @@
+{
+  "benchmarks": [
+    {
+      "metadata": {
+        "benchmark_id": "FN-EC-01:Tg:major_class_profiles",
+        "biological_admission": false,
+        "calibrated_confidence": null,
+        "organism": "Tg",
+        "source_artifact_identity": "aae341f089793d2b4155c8ce1f3b2211d1c17cb4f0cad2f0f316a7c60d4d1954",
+        "source_context": "Installed Toxoplasma gene EC annotations resolved through pinned ENZYME nomenclature; gene-level curation/prediction provenance unresolved.",
+        "source_directory": "results/functional_ec_knn_pilot_2026_11_29_seed24",
+        "source_manifest": {
+          "files": {
+            "baseline_cards.json": {
+              "bytes": 8452,
+              "sha256": "6eef2526dc816ea4e14e5dde522d1492409e9ee300bf579c249f2c1af2253742"
+            },
+            "card.json": {
+              "bytes": 4557,
+              "sha256": "e6a7faa489c30940ee869be8c4ff6407f05d3312f83d793dcc2fa935f178f2c4"
+            },
+            "class_scores.json": {
+              "bytes": 22811,
+              "sha256": "0188b1959240a0c239b7cf37b207860810904dc5d4693d5c06bfdeaf8aafecf9"
+            },
+            "major_class_cards.json": {
+              "bytes": 2959,
+              "sha256": "57416da06f5cbdbbb2cf788b4ee25d96fea85dd14c210844240c662ba1ecf947"
+            },
+            "model_state.json": {
+              "bytes": 7342577,
+              "sha256": "7f02484a992d505924de6684eee2cb5f2cda2cab479b68c529535289d80800f1"
+            },
+            "profile_class_cards.json": {
+              "bytes": 27869,
+              "sha256": "552deee958b0edeb1b49f4483c79116c9ad44812b691fafa0aee69deddea1efe"
+            },
+            "row_columns.json": {
+              "bytes": 86,
+              "sha256": "39fba28b8b887dcf9a75256e688c330f76ecaf661fde0715038677e4f6c338c2"
+            },
+            "rows.json": {
+              "bytes": 30322,
+              "sha256": "e1135153535233dcce9c82fd33eb61a7aad89d16a50a37a380256b73689f14fb"
+            }
+          },
+          "identity": "aae341f089793d2b4155c8ce1f3b2211d1c17cb4f0cad2f0f316a7c60d4d1954",
+          "key": "04532c0e99f989c5335dac076ee159f6acd6bfed466c8305f78e4a580c52ec37",
+          "schema_version": 1,
+          "spec": {
+            "benchmark_id": "FN-EC-01:Tg:major_class_profiles",
+            "calibration_scope": "",
+            "code_version": "a024845e70d381903f86b12765e2f5314bcc5dcb+functional-ec-pilot",
+            "confidence_kind": "method_support",
+            "dependencies": [
+              {
+                "kind": "code",
+                "name": "freeze_functional_ec_pilot",
+                "sha256": "ab70549d8dee56a86d6371b01cd2638088b62cd441329ea7492a8480e6c1a998"
+              },
+              {
+                "kind": "code",
+                "name": "functional_ontology",
+                "sha256": "04442b4c061e2ad35ceff108a96e26e18119908f271bcf0af17431d3a891966d"
+              },
+              {
+                "kind": "code",
+                "name": "discovery_labels",
+                "sha256": "c89f92394c6a2eea3ccdcb491f1c892892f2a15802896453bb356a5e5fabde5b"
+              },
+              {
+                "kind": "code",
+                "name": "label_records",
+                "sha256": "05870874f9ec301d27392c8404037bb077b61e1f96bb7c019893f8ad0168edaf"
+              },
+              {
+                "kind": "code",
+                "name": "strategies",
+                "sha256": "f691849d4c66b36347e490e1ee3d01e1675c24ac522f33dab141d7856d355e01"
+              },
+              {
+                "kind": "code",
+                "name": "splits",
+                "sha256": "6898360c7f5acfa3aa97e4004d20db19ee7a4bea224a85c2a537c2e729b7d23f"
+              },
+              {
+                "kind": "code",
+                "name": "search",
+                "sha256": "c9d1f956cdc88af72c3ba8de80f45132edc68f02dbf9a78d19bd76db201fb621"
+              },
+              {
+                "kind": "code",
+                "name": "slots",
+                "sha256": "b9d4a2ee3ad81a688a81fbf60335ec5c6b673ce79b6a9c3e1d79c5e1b46b6e1d"
+              },
+              {
+                "kind": "code",
+                "name": "embedding",
+                "sha256": "407203c4d4eecb595663fa9dc08c44681195ff5d04f1585adecccfe73d95b34f"
+              },
+              {
+                "kind": "code",
+                "name": "datasets",
+                "sha256": "4f0efdae628e072f61d4649e3c375418eb72069d0e51bc8a16b9c08bb52cab1d"
+              },
+              {
+                "kind": "code",
+                "name": "artifacts",
+                "sha256": "405ca2f936d1c6e9110bea9db99cd03cf23dd0f544a83ce39ea80d599bdcbfed"
+              },
+              {
+                "kind": "code",
+                "name": "record_scorecards",
+                "sha256": "0b5c44349bf1817f01050607185fab5ac3cccd3bdf987b30360d58d65a63489a"
+              },
+              {
+                "kind": "code",
+                "name": "scorecard",
+                "sha256": "eb34e39b9ecf061b98e9d7cbf2b1ad69fba9f07e4bd473237122cbf80d95ac47"
+              },
+              {
+                "kind": "code",
+                "name": "baselines",
+                "sha256": "c6bf728de19a3b53aaa3d40c71ab85854162295ec3ca15d9bfcd86117d4600f5"
+              },
+              {
+                "kind": "code",
+                "name": "capabilities",
+                "sha256": "6659d9c0cf4eab8d1b932d06a50c0c0818b6903efb279c04835464d61934d723"
+              },
+              {
+                "kind": "table",
+                "name": "installed_nodes",
+                "sha256": "a8e7774d9ded7326784ad0e6ba0646c006707f6484bc2312b9ea1ea64f9a4dad"
+              },
+              {
+                "kind": "source",
+                "name": "ENZYME",
+                "sha256": "6e1f553fcaa15ba7018344d4181012002547cf15febeb9d3a03dacdd75963001"
+              },
+              {
+                "kind": "truth",
+                "name": "complete_major_class_profiles",
+                "sha256": "a6fee05d56e2b479dcd0c01f69345fb3393c94fa2a0a89cbc1ad29067dbf6b6e"
+              },
+              {
+                "kind": "split",
+                "name": "nested",
+                "sha256": "01bdb9fbb2474c774f22d17f51188c95f1b46d8bd32bf64c42399ced70cd4205"
+              },
+              {
+                "kind": "exclusions",
+                "name": "training_source_closure",
+                "sha256": "ccd9c0f8df0a9488b66388cb2a7d971819aff8b54f28a8dc7aad4eb85d03e419"
+              }
+            ],
+            "entity_order": [
+              "TGME49_229630",
+              "TGME49_264670",
+              "TGME49_500422",
+              "TGME49_281400",
+              "TGME49_223985",
+              "TGME49_250850",
+              "TGME49_237480",
+              "TGME49_232360",
+              "TGME49_500314",
+              "TGME49_246060",
+              "TGME49_235950",
+              "TGME49_289070",
+              "TGME49_311660",
+              "TGME49_269730",
+              "TGME49_253440",
+              "TGME49_500302",
+              "TGME49_235680",
+              "TGME49_266730",
+              "TGME49_262030",
+              "TGME49_202230",
+              "TGME49_226790",
+              "TGME49_241870",
+              "TGME49_306480",
+              "TGME49_249820",
+              "TGME49_272650",
+              "TGME49_223840",
+              "TGME49_229020",
+              "TGME49_259920",
+              "TGME49_290960",
+              "TGME49_306550",
+              "TGME49_254420",
+              "TGME49_243610",
+              "TGME49_220350",
+              "TGME49_257800",
+              "TGME49_275610",
+              "TGME49_272670",
+              "TGME49_207080",
+              "TGME49_280410",
+              "TGME49_262760",
+              "TGME49_235905",
+              "TGME49_281980",
+              "TGME49_255250",
+              "TGME49_266920",
+              "TGME49_306460",
+              "TGME49_260210",
+              "TGME49_281370",
+              "TGME49_210830",
+              "TGME49_263740",
+              "TGME49_202920",
+              "TGME49_313330",
+              "TGME49_294440",
+              "TGME49_257050",
+              "TGME49_206310",
+              "TGME49_206610",
+              "TGME49_278518",
+              "TGME49_310670",
+              "TGME49_315640",
+              "TGME49_267100",
+              "TGME49_246690",
+              "TGME49_268770",
+              "TGME49_239620",
+              "TGME49_288330",
+              "TGME49_210750",
+              "TGME49_261030",
+              "TGME49_264450",
+              "TGME49_246800",
+              "TGME49_226072",
+              "TGME49_294690",
+              "TGME49_500004",
+              "TGME49_254110",
+              "TGME49_243340",
+              "TGME49_217350",
+              "TGME49_215250",
+              "TGME49_230460",
+              "TGME49_297640",
+              "TGME49_255890",
+              "TGME49_270910",
+              "TGME49_209580",
+              "TGME49_266710",
+              "TGME49_294930",
+              "TGME49_263870",
+              "TGME49_214470",
+              "TGME49_300350",
+              "TGME49_216810",
+              "TGME49_257480",
+              "TGME49_205550",
+              "TGME49_211330",
+              "TGME49_214280",
+              "TGME49_202460",
+              "TGME49_306960",
+              "TGME49_263220",
+              "TGME49_258020",
+              "TGME49_207620",
+              "TGME49_305910",
+              "TGME49_219130",
+              "TGME49_318730",
+              "TGME49_282230",
+              "TGME49_500225",
+              "TGME49_254410",
+              "TGME49_218200",
+              "TGME49_224060",
+              "TGME49_216970",
+              "TGME49_263130",
+              "TGME49_260240",
+              "TGME49_216790",
+              "TGME49_259180",
+              "TGME49_310810",
+              "TGME49_318580",
+              "TGME49_278910",
+              "TGME49_248760",
+              "TGME49_318275",
+              "TGME49_204400",
+              "TGME49_204460",
+              "TGME49_315770",
+              "TGME49_232340",
+              "TGME49_251880",
+              "TGME49_500193",
+              "TGME49_207590",
+              "TGME49_215740",
+              "TGME49_202800",
+              "TGME49_292100",
+              "TGME49_320210",
+              "TGME49_200430",
+              "TGME49_203110",
+              "TGME49_227790",
+              "TGME49_225990",
+              "TGME49_309752",
+              "TGME49_246920",
+              "TGME49_273490",
+              "TGME49_243990",
+              "TGME49_318330",
+              "TGME49_318560",
+              "TGME49_239490",
+              "TGME49_293450",
+              "TGME49_269110",
+              "TGME49_285850",
+              "TGME49_225550",
+              "TGME49_209620",
+              "TGME49_246490",
+              "TGME49_248850",
+              "TGME49_279390",
+              "TGME49_208718",
+              "TGME49_231190",
+              "TGME49_311780",
+              "TGME49_213970",
+              "TGME49_300140",
+              "TGME49_316270",
+              "TGME49_316450",
+              "TGME49_310680",
+              "TGME49_211670",
+              "TGME49_281510",
+              "TGME49_226300",
+              "TGME49_224220",
+              "TGME49_310400",
+              "TGME49_283710",
+              "TGME49_205430",
+              "TGME49_202910",
+              "TGME49_209260",
+              "TGME49_218920",
+              "TGME49_200290",
+              "TGME49_230470",
+              "TGME49_271610",
+              "TGME49_238000",
+              "TGME49_240860",
+              "TGME49_245710",
+              "TGME49_297060",
+              "TGME49_212910",
+              "TGME49_224900",
+              "TGME49_254260",
+              "TGME49_247350",
+              "TGME49_305290",
+              "TGME49_309210",
+              "TGME49_202300",
+              "TGME49_232410",
+              "TGME49_291310",
+              "TGME49_288620",
+              "TGME49_254900",
+              "TGME49_212310",
+              "TGME49_249240",
+              "TGME49_210787",
+              "TGME49_310960",
+              "TGME49_312250",
+              "TGME49_328200",
+              "TGME49_251470"
+            ],
+            "evaluation_partition": "test",
+            "evaluation_scope_json": "{\"benchmark_status\":\"candidate\",\"biological_admission\":false,\"context\":{\"assay\":\"reference EC annotation; individual evidence unresolved\",\"organism\":\"Tg\",\"stage\":\"unresolved\",\"strain\":\"ME49\"},\"eligible_population\":184,\"limitations\":[\"0 eligible genes lack resolved homology groups\",\"Biological accuracy requires a separately admitted independent truth source\",\"Exact profile recovery preserves multiple major classes; novel combinations may be unsupported\",\"Gene-level EC curation/experimental/predicted evidence grades remain unresolved\",\"Native training rank transform is frozen; whole-context ranking is not used for inductive evaluation\",\"Nomenclature resolution is not a new gene activity measurement\",\"Source release and complete homology/source independence remain unresolved\",\"Unannotated/unresolvable profiles remain unknown; no genome-wide verified negatives\",\"Vote shares and class scores are method support, not calibrated probabilities\"],\"negative_semantics\":\"complete recorded annotation profiles; biological absence unknown\",\"source_annotated_genes\":1313,\"source_ids\":[\"toxodb_ec_numbers\"],\"truth_grade\":\"unresolved\",\"unit\":\"gene\",\"unknown_genes\":6827,\"unresolved_annotated_genes\":87}",
+            "feature_access": "inductive",
+            "fit_entities": [
+              "TGME49_294820",
+              "TGME49_266010",
+              "TGME49_500142",
+              "TGME49_228690",
+              "TGME49_500287",
+              "TGME49_204560",
+              "TGME49_316430",
+              "TGME49_295610",
+              "TGME49_288440",
+              "TGME49_254370",
+              "TGME49_232010",
+              "TGME49_242415",
+              "TGME49_301270",
+              "TGME49_226755",
+              "TGME49_218400",
+              "TGME49_313900",
+              "TGME49_218560",
+              "TGME49_307040",
+              "TGME49_315190",
+              "TGME49_261080",
+              "TGME49_239910",
+              "TGME49_222800",
+              "TGME49_215700",
+              "TGME49_231370",
+              "TGME49_319610",
+              "TGME49_208070",
+              "TGME49_286160",
+              "TGME49_203010",
+              "TGME49_278110",
+              "TGME49_244880",
+              "TGME49_219070",
+              "TGME49_238400",
+              "TGME49_226950",
+              "TGME49_272475",
+              "TGME49_256830",
+              "TGME49_237860",
+              "TGME49_221320",
+              "TGME49_311510",
+              "TGME49_216500",
+              "TGME49_236860",
+              "TGME49_318770",
+              "TGME49_264660",
+              "TGME49_277030",
+              "TGME49_206510",
+              "TGME49_308960",
+              "TGME49_281420",
+              "TGME49_235315",
+              "TGME49_257945",
+              "TGME49_221830",
+              "TGME49_314410",
+              "TGME49_253170",
+              "TGME49_269460",
+              "TGME49_244700",
+              "TGME49_228750",
+              "TGME49_240410",
+              "TGME49_500085",
+              "TGME49_316150",
+              "TGME49_270865",
+              "TGME49_225770",
+              "TGME49_234970",
+              "TGME49_277530",
+              "TGME49_235200",
+              "TGME49_291050",
+              "TGME49_320460",
+              "TGME49_249260",
+              "TGME49_211730",
+              "TGME49_225260",
+              "TGME49_245500",
+              "TGME49_226910",
+              "TGME49_222900",
+              "TGME49_500325",
+              "TGME49_239250",
+              "TGME49_258990",
+              "TGME49_312100",
+              "TGME49_283820",
+              "TGME49_308880",
+              "TGME49_239420",
+              "TGME49_254730",
+              "TGME49_306290",
+              "TGME49_285160",
+              "TGME49_294610",
+              "TGME49_239130",
+              "TGME49_274110",
+              "TGME49_312230",
+              "TGME49_235478",
+              "TGME49_269885",
+              "TGME49_233770",
+              "TGME49_249460",
+              "TGME49_292170",
+              "TGME49_292140",
+              "TGME49_296010",
+              "TGME49_228330",
+              "TGME49_206650",
+              "TGME49_290640",
+              "TGME49_255970",
+              "TGME49_500241",
+              "TGME49_500101",
+              "TGME49_315885",
+              "TGME49_280790",
+              "TGME49_308810",
+              "TGME49_500045",
+              "TGME49_318460",
+              "TGME49_226800",
+              "TGME49_212970",
+              "TGME49_262400",
+              "TGME49_239020",
+              "TGME49_240890",
+              "TGME49_500342",
+              "TGME49_284190",
+              "TGME49_220360",
+              "TGME49_293460",
+              "TGME49_242020",
+              "TGME49_261230",
+              "TGME49_238040",
+              "TGME49_260310",
+              "TGME49_272740",
+              "TGME49_208580",
+              "TGME49_278660",
+              "TGME49_230710",
+              "TGME49_235390",
+              "TGME49_204080",
+              "TGME49_253580",
+              "TGME49_219430",
+              "TGME49_500340",
+              "TGME49_314500",
+              "TGME49_240650",
+              "TGME49_280560",
+              "TGME49_234580",
+              "TGME49_262430",
+              "TGME49_272720",
+              "TGME49_218550",
+              "TGME49_249560",
+              "TGME49_258210",
+              "TGME49_292080",
+              "TGME49_235020",
+              "TGME49_318620",
+              "TGME49_273410",
+              "TGME49_259260",
+              "TGME49_207640",
+              "TGME49_271120",
+              "TGME49_224350",
+              "TGME49_276170",
+              "TGME49_307770",
+              "TGME49_226960",
+              "TGME49_297720",
+              "TGME49_285540",
+              "TGME49_233860",
+              "TGME49_253290",
+              "TGME49_249390",
+              "TGME49_244450",
+              "TGME49_202630",
+              "TGME49_204280",
+              "TGME49_273360",
+              "TGME49_315560",
+              "TGME49_237890",
+              "TGME49_224240",
+              "TGME49_252640",
+              "TGME49_261050",
+              "TGME49_216740",
+              "TGME49_254555",
+              "TGME49_310280",
+              "TGME49_318675",
+              "TGME49_244200",
+              "TGME49_253120",
+              "TGME49_243590",
+              "TGME49_293240",
+              "TGME49_251670",
+              "TGME49_230420",
+              "TGME49_285490",
+              "TGME49_221310",
+              "TGME49_214170",
+              "TGME49_315220",
+              "TGME49_500272",
+              "TGME49_226730",
+              "TGME49_263785",
+              "TGME49_288920",
+              "TGME49_246530",
+              "TGME49_275320",
+              "TGME49_238950",
+              "TGME49_220420",
+              "TGME49_295640",
+              "TGME49_219540",
+              "TGME49_265230",
+              "TGME49_251850",
+              "TGME49_243440",
+              "TGME49_272490",
+              "TGME49_249320",
+              "TGME49_257010",
+              "TGME49_300020",
+              "TGME49_315480",
+              "TGME49_254200",
+              "TGME49_270840",
+              "TGME49_288640",
+              "TGME49_305480",
+              "TGME49_269190",
+              "TGME49_212130",
+              "TGME49_233930",
+              "TGME49_299070",
+              "TGME49_209050",
+              "TGME49_247540",
+              "TGME49_244850",
+              "TGME49_289300",
+              "TGME49_224460",
+              "TGME49_200350",
+              "TGME49_269920",
+              "TGME49_213340",
+              "TGME49_202572",
+              "TGME49_295720",
+              "TGME49_316320",
+              "TGME49_289170",
+              "TGME49_267540",
+              "TGME49_219630",
+              "TGME49_320620",
+              "TGME49_272210",
+              "TGME49_237210",
+              "TGME49_312520",
+              "TGME49_230590",
+              "TGME49_297220",
+              "TGME49_263690",
+              "TGME49_264820",
+              "TGME49_272200",
+              "TGME49_237500",
+              "TGME49_224200",
+              "TGME49_307570",
+              "TGME49_301010",
+              "TGME49_299810",
+              "TGME49_243280",
+              "TGME49_232620",
+              "TGME49_272280",
+              "TGME49_234360",
+              "TGME49_230555",
+              "TGME49_261600",
+              "TGME49_235640",
+              "TGME49_247590",
+              "TGME49_236260",
+              "TGME49_294640",
+              "TGME49_237470",
+              "TGME49_280690",
+              "TGME49_321620",
+              "TGME49_313470",
+              "TGME49_217460",
+              "TGME49_277720",
+              "TGME49_271760",
+              "TGME49_285170",
+              "TGME49_202610",
+              "TGME49_259950",
+              "TGME49_306260",
+              "TGME49_288800",
+              "TGME49_257625",
+              "TGME49_210440",
+              "TGME49_219850",
+              "TGME49_294260",
+              "TGME49_265000",
+              "TGME49_286120",
+              "TGME49_269600",
+              "TGME49_232580",
+              "TGME49_229780",
+              "TGME49_281500",
+              "TGME49_271170",
+              "TGME49_290580",
+              "TGME49_226080",
+              "TGME49_318710",
+              "TGME49_254630",
+              "TGME49_209190",
+              "TGME49_233790",
+              "TGME49_273690",
+              "TGME49_244270",
+              "TGME49_247760",
+              "TGME49_310080",
+              "TGME49_300260",
+              "TGME49_265870",
+              "TGME49_266950",
+              "TGME49_226480",
+              "TGME49_256990",
+              "TGME49_259960",
+              "TGME49_310150",
+              "TGME49_289350",
+              "TGME49_233905",
+              "TGME49_272420",
+              "TGME49_243800",
+              "TGME49_260140",
+              "TGME49_231430",
+              "TGME49_276130",
+              "TGME49_258690",
+              "TGME49_259530",
+              "TGME49_277850",
+              "TGME49_216170",
+              "TGME49_316100",
+              "TGME49_293380",
+              "TGME49_254010",
+              "TGME49_243350",
+              "TGME49_206590",
+              "TGME49_289620",
+              "TGME49_299168",
+              "TGME49_294190",
+              "TGME49_313820",
+              "TGME49_263580",
+              "TGME49_293770",
+              "TGME49_202590",
+              "TGME49_300120",
+              "TGME49_243740",
+              "TGME49_225490",
+              "TGME49_220840",
+              "TGME49_208320",
+              "TGME49_278280",
+              "TGME49_252500",
+              "TGME49_267480",
+              "TGME49_278882",
+              "TGME49_247500",
+              "TGME49_305920",
+              "TGME49_258770",
+              "TGME49_244590",
+              "TGME49_297650",
+              "TGME49_288360",
+              "TGME49_294700",
+              "TGME49_216540",
+              "TGME49_278740",
+              "TGME49_222710",
+              "TGME49_224950",
+              "TGME49_293190",
+              "TGME49_233010",
+              "TGME49_256080",
+              "TGME49_269430",
+              "TGME49_288740",
+              "TGME49_215590",
+              "TGME49_217600",
+              "TGME49_247250",
+              "TGME49_289940",
+              "TGME49_309265",
+              "TGME49_259550",
+              "TGME49_309730",
+              "TGME49_205710",
+              "TGME49_288830",
+              "TGME49_284580",
+              "TGME49_320730",
+              "TGME49_203970",
+              "TGME49_201700",
+              "TGME49_254430",
+              "TGME49_299210",
+              "TGME49_225290",
+              "TGME49_267330",
+              "TGME49_305980",
+              "TGME49_200370",
+              "TGME49_285980",
+              "TGME49_264030",
+              "TGME49_263710",
+              "TGME49_268590",
+              "TGME49_202140",
+              "TGME49_206400",
+              "TGME49_320630",
+              "TGME49_234570",
+              "TGME49_259830",
+              "TGME49_249620",
+              "TGME49_264000",
+              "TGME49_271210",
+              "TGME49_201840",
+              "TGME49_209150",
+              "TGME49_242400",
+              "TGME49_216600",
+              "TGME49_241860",
+              "TGME49_256970",
+              "TGME49_221260",
+              "TGME49_289930",
+              "TGME49_305940",
+              "TGME49_301216",
+              "TGME49_236010",
+              "TGME49_316700",
+              "TGME49_311390",
+              "TGME49_252440",
+              "TGME49_267490",
+              "TGME49_265542",
+              "TGME49_233310",
+              "TGME49_210840",
+              "TGME49_266760",
+              "TGME49_305260",
+              "TGME49_210790",
+              "TGME49_227090",
+              "TGME49_245590",
+              "TGME49_262050",
+              "TGME49_232750",
+              "TGME49_229940",
+              "TGME49_320570",
+              "TGME49_311370",
+              "TGME49_244520",
+              "TGME49_306330",
+              "TGME49_202310",
+              "TGME49_243500",
+              "TGME49_247710",
+              "TGME49_278230",
+              "TGME49_241830",
+              "TGME49_270850",
+              "TGME49_268340",
+              "TGME49_216640",
+              "TGME49_249670",
+              "TGME49_209985",
+              "TGME49_253430",
+              "TGME49_258640",
+              "TGME49_230450",
+              "TGME49_212710",
+              "TGME49_306630",
+              "TGME49_212740",
+              "TGME49_210280",
+              "TGME49_202680",
+              "TGME49_283780",
+              "TGME49_290670",
+              "TGME49_294200",
+              "TGME49_261950",
+              "TGME49_220100",
+              "TGME49_205440",
+              "TGME49_231060",
+              "TGME49_276920",
+              "TGME49_205250",
+              "TGME49_240090",
+              "TGME49_319570",
+              "TGME49_262380",
+              "TGME49_293590",
+              "TGME49_222020",
+              "TGME49_233110",
+              "TGME49_288500",
+              "TGME49_312200",
+              "TGME49_306540",
+              "TGME49_247220",
+              "TGME49_226400",
+              "TGME49_313140",
+              "TGME49_295760",
+              "TGME49_217850",
+              "TGME49_249030",
+              "TGME49_249010",
+              "TGME49_232730",
+              "TGME49_263070",
+              "TGME49_270320",
+              "TGME49_318660",
+              "TGME49_201380",
+              "TGME49_252360",
+              "TGME49_275600",
+              "TGME49_254190",
+              "TGME49_256760",
+              "TGME49_289550",
+              "TGME49_255690",
+              "TGME49_248600",
+              "TGME49_297850",
+              "TGME49_213680",
+              "TGME49_262750",
+              "TGME49_220212",
+              "TGME49_295060",
+              "TGME49_297070",
+              "TGME49_206470",
+              "TGME49_227260",
+              "TGME49_225800",
+              "TGME49_210260",
+              "TGME49_213520",
+              "TGME49_286470",
+              "TGME49_307603",
+              "TGME49_319920",
+              "TGME49_236210",
+              "TGME49_276190",
+              "TGME49_232090",
+              "TGME49_305320",
+              "TGME49_301440",
+              "TGME49_242600",
+              "TGME49_263380",
+              "TGME49_283850",
+              "TGME49_304470",
+              "TGME49_314430",
+              "TGME49_270550",
+              "TGME49_232250",
+              "TGME49_240630",
+              "TGME49_283830",
+              "TGME49_275590",
+              "TGME49_254690",
+              "TGME49_222160",
+              "TGME49_298990",
+              "TGME49_315680",
+              "TGME49_293180",
+              "TGME49_320220",
+              "TGME49_202340",
+              "TGME49_228290",
+              "TGME49_257730",
+              "TGME49_238190",
+              "TGME49_218780",
+              "TGME49_305460",
+              "TGME49_282055",
+              "TGME49_305800",
+              "TGME49_211680",
+              "TGME49_272290",
+              "TGME49_285680",
+              "TGME49_219550",
+              "TGME49_262940",
+              "TGME49_265450",
+              "TGME49_257510",
+              "TGME49_260460",
+              "TGME49_235970",
+              "TGME49_292120",
+              "TGME49_209160",
+              "TGME49_257740",
+              "TGME49_268920",
+              "TGME49_279450",
+              "TGME49_289580",
+              "TGME49_281990",
+              "TGME49_231900",
+              "TGME49_227290",
+              "TGME49_281630",
+              "TGME49_261760",
+              "TGME49_305840",
+              "TGME49_235620",
+              "TGME49_239630",
+              "TGME49_268850",
+              "TGME49_268860",
+              "TGME49_290340",
+              "TGME49_232390",
+              "TGME49_255480",
+              "TGME49_215290",
+              "TGME49_257960",
+              "TGME49_305030",
+              "TGME49_205420",
+              "TGME49_257750",
+              "TGME49_221170",
+              "TGME49_314042",
+              "TGME49_300310",
+              "TGME49_273740",
+              "TGME49_251930",
+              "TGME49_318230",
+              "TGME49_301120",
+              "TGME49_278878",
+              "TGME49_234440",
+              "TGME49_311300",
+              "TGME49_261010",
+              "TGME49_207980",
+              "TGME49_244870",
+              "TGME49_315620",
+              "TGME49_255060",
+              "TGME49_293610",
+              "TGME49_293390",
+              "TGME49_213000",
+              "TGME49_216680",
+              "TGME49_265330",
+              "TGME49_207060",
+              "TGME49_287510",
+              "TGME49_211230",
+              "TGME49_205380",
+              "TGME49_242070",
+              "TGME49_258110",
+              "TGME49_214760",
+              "TGME49_226370",
+              "TGME49_217740",
+              "TGME49_243910",
+              "TGME49_285920",
+              "TGME49_267550",
+              "TGME49_286220",
+              "TGME49_293810",
+              "TGME49_313050",
+              "TGME49_238940",
+              "TGME49_256090",
+              "TGME49_205720",
+              "TGME49_229360",
+              "TGME49_310440",
+              "TGME49_225880",
+              "TGME49_209570",
+              "TGME49_244150",
+              "TGME49_244480",
+              "TGME49_221590",
+              "TGME49_316770",
+              "TGME49_210960",
+              "TGME49_247510",
+              "TGME49_244240",
+              "TGME49_240575",
+              "TGME49_267390",
+              "TGME49_253480",
+              "TGME49_310760",
+              "TGME49_223672",
+              "TGME49_226030",
+              "TGME49_271888",
+              "TGME49_289690",
+              "TGME49_310830",
+              "TGME49_262910",
+              "TGME49_248400",
+              "TGME49_229330",
+              "TGME49_228420",
+              "TGME49_235700",
+              "TGME49_307030",
+              "TGME49_216930",
+              "TGME49_232350",
+              "TGME49_228180",
+              "TGME49_291040",
+              "TGME49_215070",
+              "TGME49_222840",
+              "TGME49_294180",
+              "TGME49_229140",
+              "TGME49_240640",
+              "TGME49_216880",
+              "TGME49_259690",
+              "TGME49_247360",
+              "TGME49_285750",
+              "TGME49_318430",
+              "TGME49_231910",
+              "TGME49_229320",
+              "TGME49_218410",
+              "TGME49_262520",
+              "TGME49_310700",
+              "TGME49_286210",
+              "TGME49_231920",
+              "TGME49_319650",
+              "TGME49_218220",
+              "TGME49_285240",
+              "TGME49_222970",
+              "TGME49_319700",
+              "TGME49_316330",
+              "TGME49_306930",
+              "TGME49_318750",
+              "TGME49_242880",
+              "TGME49_307640",
+              "TGME49_259660",
+              "TGME49_247920",
+              "TGME49_227020",
+              "TGME49_244620",
+              "TGME49_236070",
+              "TGME49_306970",
+              "TGME49_321900",
+              "TGME49_225470",
+              "TGME49_303050",
+              "TGME49_306450",
+              "TGME49_315130",
+              "TGME49_270650",
+              "TGME49_262490",
+              "TGME49_216450",
+              "TGME49_207710",
+              "TGME49_316190",
+              "TGME49_242290",
+              "TGME49_239500",
+              "TGME49_242390",
+              "TGME49_278050",
+              "TGME49_290005",
+              "TGME49_281920",
+              "TGME49_312480",
+              "TGME49_314000",
+              "TGME49_277970",
+              "TGME49_325200",
+              "TGME49_287210",
+              "TGME49_288750",
+              "TGME49_500407",
+              "TGME49_328600",
+              "TGME49_320120",
+              "TGME49_225420",
+              "TGME49_285760",
+              "TGME49_289180",
+              "TGME49_240590",
+              "TGME49_240560",
+              "TGME49_252490",
+              "TGME49_316310",
+              "TGME49_326100",
+              "TGME49_270560",
+              "TGME49_310470",
+              "TGME49_226000",
+              "TGME49_221210",
+              "TGME49_259570",
+              "TGME49_213800",
+              "TGME49_230520",
+              "TGME49_205700",
+              "TGME49_233400",
+              "TGME49_233140",
+              "TGME49_249760",
+              "TGME49_243580",
+              "TGME49_270780",
+              "TGME49_261540",
+              "TGME49_258930",
+              "TGME49_290040",
+              "TGME49_258940",
+              "TGME49_320140",
+              "TGME49_240550",
+              "TGME49_314820",
+              "TGME49_217560"
+            ],
+            "fit_role": "train",
+            "gaps": [
+              "0 eligible genes lack resolved homology groups",
+              "Biological accuracy requires a separately admitted independent truth source",
+              "Exact profile recovery preserves multiple major classes; novel combinations may be unsupported",
+              "Gene-level EC curation/experimental/predicted evidence grades remain unresolved",
+              "Native training rank transform is frozen; whole-context ranking is not used for inductive evaluation",
+              "Nomenclature resolution is not a new gene activity measurement",
+              "Source release and complete homology/source independence remain unresolved",
+              "Unannotated/unresolvable profiles remain unknown; no genome-wide verified negatives",
+              "Vote shares and class scores are method support, not calibrated probabilities"
+            ],
+            "output": {
+              "kind": "label_calls",
+              "semantics": "label with method-specific support; not calibrated probability",
+              "unit": "gene"
+            },
+            "partition_id": "outer:test:01bdb9fbb2474c774f22d17f51188c95f1b46d8bd32bf64c42399ced70cd4205",
+            "query_json": "{\"context\":{\"condition\":\"\",\"host\":\"\",\"stage\":\"\",\"strain\":\"\",\"tissue\":\"\"},\"entities\":[],\"kind\":\"label\",\"organism\":\"Tg\",\"output\":\"inferences\",\"schema_version\":1,\"target\":\"ec_major_classes\",\"values\":[]}",
+            "role": "held_out",
+            "schema_version": 1,
+            "seed": 23,
+            "settings_json": "{\"feature_transform\":\"native training ranks; frozen query ECDF\",\"k\":15,\"min_share\":0.3,\"ontology\":\"pinned ENZYME 02-Sep-2026\",\"selection\":\"fixed before testing\",\"target\":\"complete major-class profile\"}",
+            "status": "ok",
+            "strategy": "feature_knn",
+            "target": "ec_major_classes",
+            "task": "label calls"
+          }
+        },
+        "source_targets": [
+          "ec_number"
+        ],
+        "strategy": "feature_knn",
+        "summary": {
+          "artifact_identity": "aae341f089793d2b4155c8ce1f3b2211d1c17cb4f0cad2f0f316a7c60d4d1954",
+          "biological_benchmark_admitted": false,
+          "calibration": 179,
+          "confidence": "uncalibrated native support",
+          "counts": {
+            "abstained": 11,
+            "answered": 173,
+            "correct": 77,
+            "eligible": 184,
+            "unique_biological_entities": 184,
+            "wrong": 96
+          },
+          "eligible_profiles": 1226,
+          "feature_columns": 355,
+          "interpretation": "Functional annotation-profile recovery; independent biological accuracy unknown",
+          "major_class_cards": [
+            {
+              "biological_precision": null,
+              "biological_recall": null,
+              "calibrated_confidence": null,
+              "class": "1",
+              "coverage": 0.9402173913043478,
+              "eligible": 184,
+              "f1": 0.0,
+              "false_negative": 20,
+              "false_positive": 1,
+              "interpretation": "Recovery of recorded complete profiles; not independent biological activity accuracy",
+              "known_positive_genes": 20,
+              "precision": 0.0,
+              "recall": 0.0,
+              "reference_prevalence": 0.10869565217391304,
+              "true_positive": 0
+            },
+            {
+              "biological_precision": null,
+              "biological_recall": null,
+              "calibrated_confidence": null,
+              "class": "2",
+              "coverage": 0.9402173913043478,
+              "eligible": 184,
+              "f1": 0.6055045871559633,
+              "false_negative": 16,
+              "false_positive": 70,
+              "interpretation": "Recovery of recorded complete profiles; not independent biological activity accuracy",
+              "known_positive_genes": 82,
+              "precision": 0.4852941176470588,
+              "recall": 0.8048780487804879,
+              "reference_prevalence": 0.44565217391304346,
+              "true_positive": 66
+            },
+            {
+              "biological_precision": null,
+              "biological_recall": null,
+              "calibrated_confidence": null,
+              "class": "3",
+              "coverage": 0.9402173913043478,
+              "eligible": 184,
+              "f1": 0.2597402597402597,
+              "false_negative": 36,
+              "false_positive": 21,
+              "interpretation": "Recovery of recorded complete profiles; not independent biological activity accuracy",
+              "known_positive_genes": 46,
+              "precision": 0.3225806451612903,
+              "recall": 0.21739130434782608,
+              "reference_prevalence": 0.25,
+              "true_positive": 10
+            },
+            {
+              "biological_precision": null,
+              "biological_recall": null,
+              "calibrated_confidence": null,
+              "class": "4",
+              "coverage": 0.9402173913043478,
+              "eligible": 184,
+              "f1": 0.0,
+              "false_negative": 6,
+              "false_positive": 1,
+              "interpretation": "Recovery of recorded complete profiles; not independent biological activity accuracy",
+              "known_positive_genes": 6,
+              "precision": 0.0,
+              "recall": 0.0,
+              "reference_prevalence": 0.03260869565217391,
+              "true_positive": 0
+            },
+            {
+              "biological_precision": null,
+              "biological_recall": null,
+              "calibrated_confidence": null,
+              "class": "5",
+              "coverage": 0.9402173913043478,
+              "eligible": 184,
+              "f1": 0.0,
+              "false_negative": 6,
+              "false_positive": 0,
+              "interpretation": "Recovery of recorded complete profiles; not independent biological activity accuracy",
+              "known_positive_genes": 6,
+              "precision": null,
+              "recall": 0.0,
+              "reference_prevalence": 0.03260869565217391,
+              "true_positive": 0
+            },
+            {
+              "biological_precision": null,
+              "biological_recall": null,
+              "calibrated_confidence": null,
+              "class": "6",
+              "coverage": 0.9402173913043478,
+              "eligible": 184,
+              "f1": 0.42857142857142855,
+              "false_negative": 7,
+              "false_positive": 1,
+              "interpretation": "Recovery of recorded complete profiles; not independent biological activity accuracy",
+              "known_positive_genes": 10,
+              "precision": 0.75,
+              "recall": 0.3,
+              "reference_prevalence": 0.05434782608695652,
+              "true_positive": 3
+            },
+            {
+              "biological_precision": null,
+              "biological_recall": null,
+              "calibrated_confidence": null,
+              "class": "7",
+              "coverage": 0.9402173913043478,
+              "eligible": 184,
+              "f1": 0.0,
+              "false_negative": 16,
+              "false_positive": 0,
+              "interpretation": "Recovery of recorded complete profiles; not independent biological activity accuracy",
+              "known_positive_genes": 16,
+              "precision": null,
+              "recall": 0.0,
+              "reference_prevalence": 0.08695652173913043,
+              "true_positive": 0
+            }
+          ],
+          "majority_baseline_metrics": {
+            "accuracy": 0.43478260869565216,
+            "coverage": 1.0,
+            "kappa": 0.0,
+            "macro_auprc": null,
+            "macro_auroc": null,
+            "macro_f1": 0.06734006734006734,
+            "macro_precision": 0.04830917874396135,
+            "macro_recall": 0.1111111111111111,
+            "mcc": 0.0,
+            "precision_of_calls": 0.43478260869565216,
+            "weighted_f1": 0.2635046113306983
+          },
+          "metrics": {
+            "accuracy": 0.41847826086956524,
+            "coverage": 0.9402173913043478,
+            "kappa": 0.08368239784045425,
+            "macro_auprc": 0.21856038699443825,
+            "macro_auroc": 0.6040416613953831,
+            "macro_f1": 0.1423226978782534,
+            "macro_precision": 0.17146320893948974,
+            "macro_recall": 0.1463768115942029,
+            "mcc": 0.09607618359826801,
+            "precision_of_calls": 0.44508670520231214,
+            "weighted_f1": 0.3458759437020307
+          },
+          "multi_major_class_test_genes": 2,
+          "organism": "Tg",
+          "profile_classes": 12,
+          "target": "ec_major_classes",
+          "test": 184,
+          "train": 671,
+          "tune": 192,
+          "unsupported_test_profiles": {}
+        },
+        "target": "ec_major_classes",
+        "truth_grade": "unresolved",
+        "upstream_model_reference": {
+          "bytes": 7342577,
+          "path": "held_out/model_state.json",
+          "sha256": "7f02484a992d505924de6684eee2cb5f2cda2cab479b68c529535289d80800f1"
+        }
+      },
+      "payloads": {
+        "baseline_cards.json": {
+          "majority": {
+            "cohort_identity": "bdb4a43b17775d6d7791aa44092df2b3de98440a4c713b01ac08a69796ef65ab",
+            "counts": {
+              "abstained": 0,
+              "answered": 184,
+              "correct": 80,
+              "eligible": 184,
+              "unique_biological_entities": 184,
+              "wrong": 104
+            },
+            "evaluation_parameters": {},
+            "extra": {
+              "accuracy_all_hidden": 0.43478260869565216,
+              "accuracy_among_calls": 0.43478260869565216,
+              "confusion": [
+                {
+                  "count": 1,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"1\",\"2\"]"
+                },
+                {
+                  "count": 19,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"1\"]"
+                },
+                {
+                  "count": 1,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"2\",\"4\"]"
+                },
+                {
+                  "count": 80,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"2\"]"
+                },
+                {
+                  "count": 46,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"3\"]"
+                },
+                {
+                  "count": 5,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"4\"]"
+                },
+                {
+                  "count": 6,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"5\"]"
+                },
+                {
+                  "count": 10,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"6\"]"
+                },
+                {
+                  "count": 16,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"7\"]"
+                }
+              ],
+              "single_outcome": false,
+              "uncertainty": {
+                "accuracy_all_hidden": [
+                  0.3599833504098361,
+                  0.5140277777777776
+                ],
+                "accuracy_among_calls": [
+                  0.3599833504098361,
+                  0.5140277777777776
+                ],
+                "biological_groups": 162,
+                "draws": 500,
+                "limits": "Groups supplied by caller; not an individual-gene probability or source-independence proof",
+                "status": "descriptive_group_bootstrap"
+              }
+            },
+            "metric_status": {
+              "accuracy": "available",
+              "coverage": "available",
+              "kappa": "available",
+              "macro_auprc": "unavailable_for_this_cohort_or_truth",
+              "macro_auroc": "unavailable_for_this_cohort_or_truth",
+              "macro_f1": "available",
+              "macro_precision": "available",
+              "macro_recall": "available",
+              "mcc": "available",
+              "precision_of_calls": "available",
+              "weighted_f1": "available"
+            },
+            "metrics": {
+              "accuracy": 0.43478260869565216,
+              "coverage": 1.0,
+              "kappa": 0.0,
+              "macro_auprc": null,
+              "macro_auroc": null,
+              "macro_f1": 0.06734006734006734,
+              "macro_precision": 0.04830917874396135,
+              "macro_recall": 0.1111111111111111,
+              "mcc": 0.0,
+              "precision_of_calls": 0.43478260869565216,
+              "weighted_f1": 0.2635046113306983
+            },
+            "parameter_identity": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "records_identity": "f8caf0640be7797aa38dbad5d61aa177c131761a369ac2d1ea8667e3219cbf0d",
+            "scope": {
+              "benchmark_id": "FN-EC-01:Tg:major_class_profiles",
+              "gaps": [
+                "0 eligible genes lack resolved homology groups",
+                "Biological accuracy requires a separately admitted independent truth source",
+                "Exact profile recovery preserves multiple major classes; novel combinations may be unsupported",
+                "Gene-level EC curation/experimental/predicted evidence grades remain unresolved",
+                "Native training rank transform is frozen; whole-context ranking is not used for inductive evaluation",
+                "Nomenclature resolution is not a new gene activity measurement",
+                "Source release and complete homology/source independence remain unresolved",
+                "Unannotated/unresolvable profiles remain unknown; no genome-wide verified negatives",
+                "Vote shares and class scores are method support, not calibrated probabilities"
+              ],
+              "negative_semantics": "complete recorded annotation profiles; biological absence unknown",
+              "organism": "Tg",
+              "partition": "outer_test",
+              "protocol": "01bdb9fbb2474c774f22d17f51188c95f1b46d8bd32bf64c42399ced70cd4205",
+              "seed": 24,
+              "settings": "{\"feature_transform\":\"native training ranks; frozen query ECDF\",\"k\":15,\"min_share\":0.3,\"ontology\":\"pinned ENZYME 02-Sep-2026\",\"selection\":\"fixed before testing\",\"target\":\"complete major-class profile\"}",
+              "strategy": "feature_knn",
+              "target": "ec_major_classes",
+              "task": "label calls",
+              "truth_grade": "unresolved",
+              "unit": "gene"
+            },
+            "scope_identity": "e2841355687bff54d5d65bab76696cf04eb7e5092ef58de5e04ff235e507cd4a",
+            "small_sample": false
+          },
+          "prevalence_call": {
+            "cohort_identity": "bdb4a43b17775d6d7791aa44092df2b3de98440a4c713b01ac08a69796ef65ab",
+            "counts": {
+              "abstained": 0,
+              "answered": 184,
+              "correct": 46,
+              "eligible": 184,
+              "unique_biological_entities": 184,
+              "wrong": 138
+            },
+            "evaluation_parameters": {},
+            "extra": {
+              "accuracy_all_hidden": 0.25,
+              "accuracy_among_calls": 0.25,
+              "confusion": [
+                {
+                  "count": 1,
+                  "prediction": "[\"1\"]",
+                  "truth": "[\"1\",\"2\"]"
+                },
+                {
+                  "count": 1,
+                  "prediction": "[\"1\"]",
+                  "truth": "[\"1\"]"
+                },
+                {
+                  "count": 10,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"1\"]"
+                },
+                {
+                  "count": 6,
+                  "prediction": "[\"3\"]",
+                  "truth": "[\"1\"]"
+                },
+                {
+                  "count": 1,
+                  "prediction": "[\"5\"]",
+                  "truth": "[\"1\"]"
+                },
+                {
+                  "count": 1,
+                  "prediction": "[\"6\"]",
+                  "truth": "[\"1\"]"
+                },
+                {
+                  "count": 1,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"2\",\"4\"]"
+                },
+                {
+                  "count": 8,
+                  "prediction": "[\"1\"]",
+                  "truth": "[\"2\"]"
+                },
+                {
+                  "count": 2,
+                  "prediction": "[\"2\",\"4\"]",
+                  "truth": "[\"2\"]"
+                },
+                {
+                  "count": 30,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"2\"]"
+                },
+                {
+                  "count": 21,
+                  "prediction": "[\"3\"]",
+                  "truth": "[\"2\"]"
+                },
+                {
+                  "count": 1,
+                  "prediction": "[\"4\",\"7\"]",
+                  "truth": "[\"2\"]"
+                },
+                {
+                  "count": 6,
+                  "prediction": "[\"4\"]",
+                  "truth": "[\"2\"]"
+                },
+                {
+                  "count": 5,
+                  "prediction": "[\"5\"]",
+                  "truth": "[\"2\"]"
+                },
+                {
+                  "count": 6,
+                  "prediction": "[\"6\"]",
+                  "truth": "[\"2\"]"
+                },
+                {
+                  "count": 1,
+                  "prediction": "[\"7\"]",
+                  "truth": "[\"2\"]"
+                },
+                {
+                  "count": 6,
+                  "prediction": "[\"1\"]",
+                  "truth": "[\"3\"]"
+                },
+                {
+                  "count": 20,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"3\"]"
+                },
+                {
+                  "count": 13,
+                  "prediction": "[\"3\"]",
+                  "truth": "[\"3\"]"
+                },
+                {
+                  "count": 2,
+                  "prediction": "[\"4\"]",
+                  "truth": "[\"3\"]"
+                },
+                {
+                  "count": 2,
+                  "prediction": "[\"5\"]",
+                  "truth": "[\"3\"]"
+                },
+                {
+                  "count": 3,
+                  "prediction": "[\"6\"]",
+                  "truth": "[\"3\"]"
+                },
+                {
+                  "count": 1,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"4\"]"
+                },
+                {
+                  "count": 3,
+                  "prediction": "[\"3\"]",
+                  "truth": "[\"4\"]"
+                },
+                {
+                  "count": 1,
+                  "prediction": "[\"7\"]",
+                  "truth": "[\"4\"]"
+                },
+                {
+                  "count": 1,
+                  "prediction": "[\"1\"]",
+                  "truth": "[\"5\"]"
+                },
+                {
+                  "count": 1,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"5\"]"
+                },
+                {
+                  "count": 2,
+                  "prediction": "[\"3\"]",
+                  "truth": "[\"5\"]"
+                },
+                {
+                  "count": 2,
+                  "prediction": "[\"5\"]",
+                  "truth": "[\"5\"]"
+                },
+                {
+                  "count": 8,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"6\"]"
+                },
+                {
+                  "count": 1,
+                  "prediction": "[\"4\"]",
+                  "truth": "[\"6\"]"
+                },
+                {
+                  "count": 1,
+                  "prediction": "[\"7\"]",
+                  "truth": "[\"6\"]"
+                },
+                {
+                  "count": 1,
+                  "prediction": "[\"1\"]",
+                  "truth": "[\"7\"]"
+                },
+                {
+                  "count": 6,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"7\"]"
+                },
+                {
+                  "count": 5,
+                  "prediction": "[\"3\"]",
+                  "truth": "[\"7\"]"
+                },
+                {
+                  "count": 2,
+                  "prediction": "[\"4\"]",
+                  "truth": "[\"7\"]"
+                },
+                {
+                  "count": 1,
+                  "prediction": "[\"5\"]",
+                  "truth": "[\"7\"]"
+                },
+                {
+                  "count": 1,
+                  "prediction": "[\"6\"]",
+                  "truth": "[\"7\"]"
+                }
+              ],
+              "single_outcome": false,
+              "uncertainty": {
+                "accuracy_all_hidden": [
+                  0.19101123595505617,
+                  0.3128491620111732
+                ],
+                "accuracy_among_calls": [
+                  0.19101123595505617,
+                  0.3128491620111732
+                ],
+                "biological_groups": 162,
+                "draws": 500,
+                "limits": "Groups supplied by caller; not an individual-gene probability or source-independence proof",
+                "status": "descriptive_group_bootstrap"
+              }
+            },
+            "metric_status": {
+              "accuracy": "available",
+              "coverage": "available",
+              "kappa": "available",
+              "macro_auprc": "unavailable_for_this_cohort_or_truth",
+              "macro_auroc": "unavailable_for_this_cohort_or_truth",
+              "macro_f1": "available",
+              "macro_precision": "available",
+              "macro_recall": "available",
+              "mcc": "available",
+              "precision_of_calls": "available",
+              "weighted_f1": "available"
+            },
+            "metrics": {
+              "accuracy": 0.25,
+              "coverage": 1.0,
+              "kappa": -0.024986880878375622,
+              "macro_auprc": null,
+              "macro_auroc": null,
+              "macro_f1": 0.10470523445888752,
+              "macro_precision": 0.09855379188712522,
+              "macro_recall": 0.11595262310365285,
+              "mcc": -0.025118837439459963,
+              "precision_of_calls": 0.25,
+              "weighted_f1": 0.24712159496677188
+            },
+            "parameter_identity": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "records_identity": "9d29f642b22b41b5aea83e3a88c77776672185f069dfa41728940126b298c0a1",
+            "scope": {
+              "benchmark_id": "FN-EC-01:Tg:major_class_profiles",
+              "gaps": [
+                "0 eligible genes lack resolved homology groups",
+                "Biological accuracy requires a separately admitted independent truth source",
+                "Exact profile recovery preserves multiple major classes; novel combinations may be unsupported",
+                "Gene-level EC curation/experimental/predicted evidence grades remain unresolved",
+                "Native training rank transform is frozen; whole-context ranking is not used for inductive evaluation",
+                "Nomenclature resolution is not a new gene activity measurement",
+                "Source release and complete homology/source independence remain unresolved",
+                "Unannotated/unresolvable profiles remain unknown; no genome-wide verified negatives",
+                "Vote shares and class scores are method support, not calibrated probabilities"
+              ],
+              "negative_semantics": "complete recorded annotation profiles; biological absence unknown",
+              "organism": "Tg",
+              "partition": "outer_test",
+              "protocol": "01bdb9fbb2474c774f22d17f51188c95f1b46d8bd32bf64c42399ced70cd4205",
+              "seed": 24,
+              "settings": "{\"feature_transform\":\"native training ranks; frozen query ECDF\",\"k\":15,\"min_share\":0.3,\"ontology\":\"pinned ENZYME 02-Sep-2026\",\"selection\":\"fixed before testing\",\"target\":\"complete major-class profile\"}",
+              "strategy": "feature_knn",
+              "target": "ec_major_classes",
+              "task": "label calls",
+              "truth_grade": "unresolved",
+              "unit": "gene"
+            },
+            "scope_identity": "e2841355687bff54d5d65bab76696cf04eb7e5092ef58de5e04ff235e507cd4a",
+            "small_sample": false
+          }
+        },
+        "card.json": {
+          "cohort_identity": "bdb4a43b17775d6d7791aa44092df2b3de98440a4c713b01ac08a69796ef65ab",
+          "counts": {
+            "abstained": 11,
+            "answered": 173,
+            "correct": 77,
+            "eligible": 184,
+            "unique_biological_entities": 184,
+            "wrong": 96
+          },
+          "evaluation_parameters": {
+            "class_scores": {
+              "columns": [
+                "[\"1\",\"2\",\"6\"]",
+                "[\"1\",\"2\"]",
+                "[\"1\"]",
+                "[\"2\",\"3\"]",
+                "[\"2\",\"4\"]",
+                "[\"2\"]",
+                "[\"3\"]",
+                "[\"4\",\"7\"]",
+                "[\"4\"]",
+                "[\"5\"]",
+                "[\"6\"]",
+                "[\"7\"]"
+              ],
+              "rows": 184,
+              "sha256": "0d980bb1fb301d48c6ddd17f1819b8e219ce093c71ea26169915a4bfcf298843"
+            }
+          },
+          "extra": {
+            "accuracy_all_hidden": 0.41847826086956524,
+            "accuracy_among_calls": 0.44508670520231214,
+            "confusion": [
+              {
+                "count": 1,
+                "prediction": "[\"2\"]",
+                "truth": "[\"1\",\"2\"]"
+              },
+              {
+                "count": 12,
+                "prediction": "[\"2\"]",
+                "truth": "[\"1\"]"
+              },
+              {
+                "count": 5,
+                "prediction": "[\"3\"]",
+                "truth": "[\"1\"]"
+              },
+              {
+                "count": 2,
+                "prediction": null,
+                "truth": "[\"1\"]"
+              },
+              {
+                "count": 1,
+                "prediction": "[\"2\"]",
+                "truth": "[\"2\",\"4\"]"
+              },
+              {
+                "count": 1,
+                "prediction": "[\"1\"]",
+                "truth": "[\"2\"]"
+              },
+              {
+                "count": 64,
+                "prediction": "[\"2\"]",
+                "truth": "[\"2\"]"
+              },
+              {
+                "count": 12,
+                "prediction": "[\"3\"]",
+                "truth": "[\"2\"]"
+              },
+              {
+                "count": 1,
+                "prediction": "[\"4\"]",
+                "truth": "[\"2\"]"
+              },
+              {
+                "count": 2,
+                "prediction": null,
+                "truth": "[\"2\"]"
+              },
+              {
+                "count": 34,
+                "prediction": "[\"2\"]",
+                "truth": "[\"3\"]"
+              },
+              {
+                "count": 10,
+                "prediction": "[\"3\"]",
+                "truth": "[\"3\"]"
+              },
+              {
+                "count": 2,
+                "prediction": null,
+                "truth": "[\"3\"]"
+              },
+              {
+                "count": 3,
+                "prediction": "[\"2\"]",
+                "truth": "[\"4\"]"
+              },
+              {
+                "count": 1,
+                "prediction": "[\"6\"]",
+                "truth": "[\"4\"]"
+              },
+              {
+                "count": 1,
+                "prediction": null,
+                "truth": "[\"4\"]"
+              },
+              {
+                "count": 4,
+                "prediction": "[\"2\"]",
+                "truth": "[\"5\"]"
+              },
+              {
+                "count": 1,
+                "prediction": "[\"3\"]",
+                "truth": "[\"5\"]"
+              },
+              {
+                "count": 1,
+                "prediction": null,
+                "truth": "[\"5\"]"
+              },
+              {
+                "count": 6,
+                "prediction": "[\"2\"]",
+                "truth": "[\"6\"]"
+              },
+              {
+                "count": 1,
+                "prediction": "[\"3\"]",
+                "truth": "[\"6\"]"
+              },
+              {
+                "count": 3,
+                "prediction": "[\"6\"]",
+                "truth": "[\"6\"]"
+              },
+              {
+                "count": 11,
+                "prediction": "[\"2\"]",
+                "truth": "[\"7\"]"
+              },
+              {
+                "count": 2,
+                "prediction": "[\"3\"]",
+                "truth": "[\"7\"]"
+              },
+              {
+                "count": 3,
+                "prediction": null,
+                "truth": "[\"7\"]"
+              }
+            ],
+            "single_outcome": false,
+            "uncertainty": {
+              "accuracy_all_hidden": [
+                0.3474946374946375,
+                0.4918953274305251
+              ],
+              "accuracy_among_calls": [
+                0.3688259916284632,
+                0.5236971140375455
+              ],
+              "biological_groups": 162,
+              "draws": 500,
+              "limits": "Groups supplied by caller; not an individual-gene probability or source-independence proof",
+              "status": "descriptive_group_bootstrap"
+            }
+          },
+          "metric_status": {
+            "accuracy": "available",
+            "coverage": "available",
+            "kappa": "available",
+            "macro_auprc": "available",
+            "macro_auroc": "available",
+            "macro_f1": "available",
+            "macro_precision": "available",
+            "macro_recall": "available",
+            "mcc": "available",
+            "precision_of_calls": "available",
+            "weighted_f1": "available"
+          },
+          "metrics": {
+            "accuracy": 0.41847826086956524,
+            "coverage": 0.9402173913043478,
+            "kappa": 0.08368239784045425,
+            "macro_auprc": 0.21856038699443825,
+            "macro_auroc": 0.6040416613953831,
+            "macro_f1": 0.1423226978782534,
+            "macro_precision": 0.17146320893948974,
+            "macro_recall": 0.1463768115942029,
+            "mcc": 0.09607618359826801,
+            "precision_of_calls": 0.44508670520231214,
+            "weighted_f1": 0.3458759437020307
+          },
+          "parameter_identity": "c2b29edc517c249c347a7a8db58d1c3b07b7f1fde9e51db69acf317c7a0c65c6",
+          "records_identity": "8344f900dbd6a4235c246d3ba3f0a5d90a0b09d9e4e6e970fee8cea3d4e3184e",
+          "scope": {
+            "benchmark_id": "FN-EC-01:Tg:major_class_profiles",
+            "gaps": [
+              "0 eligible genes lack resolved homology groups",
+              "Biological accuracy requires a separately admitted independent truth source",
+              "Exact profile recovery preserves multiple major classes; novel combinations may be unsupported",
+              "Gene-level EC curation/experimental/predicted evidence grades remain unresolved",
+              "Native training rank transform is frozen; whole-context ranking is not used for inductive evaluation",
+              "Nomenclature resolution is not a new gene activity measurement",
+              "Source release and complete homology/source independence remain unresolved",
+              "Unannotated/unresolvable profiles remain unknown; no genome-wide verified negatives",
+              "Vote shares and class scores are method support, not calibrated probabilities"
+            ],
+            "negative_semantics": "complete recorded annotation profiles; biological absence unknown",
+            "organism": "Tg",
+            "partition": "outer_test",
+            "protocol": "01bdb9fbb2474c774f22d17f51188c95f1b46d8bd32bf64c42399ced70cd4205",
+            "seed": 24,
+            "settings": "{\"feature_transform\":\"native training ranks; frozen query ECDF\",\"k\":15,\"min_share\":0.3,\"ontology\":\"pinned ENZYME 02-Sep-2026\",\"selection\":\"fixed before testing\",\"target\":\"complete major-class profile\"}",
+            "strategy": "feature_knn",
+            "target": "ec_major_classes",
+            "task": "label calls",
+            "truth_grade": "unresolved",
+            "unit": "gene"
+          },
+          "scope_identity": "e2841355687bff54d5d65bab76696cf04eb7e5092ef58de5e04ff235e507cd4a",
+          "small_sample": false
+        },
+        "major_class_cards.json": [
+          {
+            "biological_precision": null,
+            "biological_recall": null,
+            "calibrated_confidence": null,
+            "class": "1",
+            "coverage": 0.9402173913043478,
+            "eligible": 184,
+            "f1": 0.0,
+            "false_negative": 20,
+            "false_positive": 1,
+            "interpretation": "Recovery of recorded complete profiles; not independent biological activity accuracy",
+            "known_positive_genes": 20,
+            "precision": 0.0,
+            "recall": 0.0,
+            "reference_prevalence": 0.10869565217391304,
+            "true_positive": 0
+          },
+          {
+            "biological_precision": null,
+            "biological_recall": null,
+            "calibrated_confidence": null,
+            "class": "2",
+            "coverage": 0.9402173913043478,
+            "eligible": 184,
+            "f1": 0.6055045871559633,
+            "false_negative": 16,
+            "false_positive": 70,
+            "interpretation": "Recovery of recorded complete profiles; not independent biological activity accuracy",
+            "known_positive_genes": 82,
+            "precision": 0.4852941176470588,
+            "recall": 0.8048780487804879,
+            "reference_prevalence": 0.44565217391304346,
+            "true_positive": 66
+          },
+          {
+            "biological_precision": null,
+            "biological_recall": null,
+            "calibrated_confidence": null,
+            "class": "3",
+            "coverage": 0.9402173913043478,
+            "eligible": 184,
+            "f1": 0.2597402597402597,
+            "false_negative": 36,
+            "false_positive": 21,
+            "interpretation": "Recovery of recorded complete profiles; not independent biological activity accuracy",
+            "known_positive_genes": 46,
+            "precision": 0.3225806451612903,
+            "recall": 0.21739130434782608,
+            "reference_prevalence": 0.25,
+            "true_positive": 10
+          },
+          {
+            "biological_precision": null,
+            "biological_recall": null,
+            "calibrated_confidence": null,
+            "class": "4",
+            "coverage": 0.9402173913043478,
+            "eligible": 184,
+            "f1": 0.0,
+            "false_negative": 6,
+            "false_positive": 1,
+            "interpretation": "Recovery of recorded complete profiles; not independent biological activity accuracy",
+            "known_positive_genes": 6,
+            "precision": 0.0,
+            "recall": 0.0,
+            "reference_prevalence": 0.03260869565217391,
+            "true_positive": 0
+          },
+          {
+            "biological_precision": null,
+            "biological_recall": null,
+            "calibrated_confidence": null,
+            "class": "5",
+            "coverage": 0.9402173913043478,
+            "eligible": 184,
+            "f1": 0.0,
+            "false_negative": 6,
+            "false_positive": 0,
+            "interpretation": "Recovery of recorded complete profiles; not independent biological activity accuracy",
+            "known_positive_genes": 6,
+            "precision": null,
+            "recall": 0.0,
+            "reference_prevalence": 0.03260869565217391,
+            "true_positive": 0
+          },
+          {
+            "biological_precision": null,
+            "biological_recall": null,
+            "calibrated_confidence": null,
+            "class": "6",
+            "coverage": 0.9402173913043478,
+            "eligible": 184,
+            "f1": 0.42857142857142855,
+            "false_negative": 7,
+            "false_positive": 1,
+            "interpretation": "Recovery of recorded complete profiles; not independent biological activity accuracy",
+            "known_positive_genes": 10,
+            "precision": 0.75,
+            "recall": 0.3,
+            "reference_prevalence": 0.05434782608695652,
+            "true_positive": 3
+          },
+          {
+            "biological_precision": null,
+            "biological_recall": null,
+            "calibrated_confidence": null,
+            "class": "7",
+            "coverage": 0.9402173913043478,
+            "eligible": 184,
+            "f1": 0.0,
+            "false_negative": 16,
+            "false_positive": 0,
+            "interpretation": "Recovery of recorded complete profiles; not independent biological activity accuracy",
+            "known_positive_genes": 16,
+            "precision": null,
+            "recall": 0.0,
+            "reference_prevalence": 0.08695652173913043,
+            "true_positive": 0
+          }
+        ],
+        "profile_class_cards.json": [
+          {
+            "class": "[\"1\",\"2\"]",
+            "class_metrics": {
+              "evaluation_prevalence": 0.005434782608695652,
+              "f1": 0.0,
+              "false_negative": 1,
+              "false_positive": 0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "true_positive": 0
+            },
+            "cohort_identity": "32b84391c28c3484d44ad59288b83aafa5ab3b83a354ed4957a05b928e1c8401",
+            "counts": {
+              "abstained": 0,
+              "answered": 1,
+              "correct": 0,
+              "eligible": 1,
+              "unique_biological_entities": 1,
+              "wrong": 1
+            },
+            "evaluation_parameters": {},
+            "extra": {
+              "accuracy_all_hidden": 0.0,
+              "accuracy_among_calls": 0.0,
+              "confusion": [
+                {
+                  "count": 1,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"1\",\"2\"]"
+                }
+              ],
+              "single_outcome": true,
+              "uncertainty": {
+                "biological_groups": 1,
+                "reason": "Fewer than five biological groups",
+                "status": "unavailable"
+              }
+            },
+            "metric_status": {
+              "accuracy": "available",
+              "coverage": "available",
+              "kappa": "available",
+              "macro_auprc": "unavailable_for_this_cohort_or_truth",
+              "macro_auroc": "unavailable_for_this_cohort_or_truth",
+              "macro_f1": "available",
+              "macro_precision": "available",
+              "macro_recall": "available",
+              "mcc": "available",
+              "precision_of_calls": "available",
+              "weighted_f1": "available"
+            },
+            "metrics": {
+              "accuracy": 0.0,
+              "coverage": 1.0,
+              "kappa": 0.0,
+              "macro_auprc": null,
+              "macro_auroc": null,
+              "macro_f1": 0.0,
+              "macro_precision": 0.0,
+              "macro_recall": 0.0,
+              "mcc": 0.0,
+              "precision_of_calls": 0.0,
+              "weighted_f1": 0.0
+            },
+            "parameter_identity": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "records_identity": "24531bc2b539611b46200efd0b7431ecbef5a7fb4001471fc50cc76584394c42",
+            "scope": {
+              "benchmark_id": "FN-EC-01:Tg:major_class_profiles",
+              "gaps": [
+                "0 eligible genes lack resolved homology groups",
+                "Biological accuracy requires a separately admitted independent truth source",
+                "Exact profile recovery preserves multiple major classes; novel combinations may be unsupported",
+                "Gene-level EC curation/experimental/predicted evidence grades remain unresolved",
+                "Native training rank transform is frozen; whole-context ranking is not used for inductive evaluation",
+                "Nomenclature resolution is not a new gene activity measurement",
+                "Source release and complete homology/source independence remain unresolved",
+                "Unannotated/unresolvable profiles remain unknown; no genome-wide verified negatives",
+                "Vote shares and class scores are method support, not calibrated probabilities"
+              ],
+              "negative_semantics": "complete recorded annotation profiles; biological absence unknown",
+              "organism": "Tg",
+              "partition": "outer_test",
+              "protocol": "01bdb9fbb2474c774f22d17f51188c95f1b46d8bd32bf64c42399ced70cd4205",
+              "seed": 24,
+              "settings": "{\"feature_transform\":\"native training ranks; frozen query ECDF\",\"k\":15,\"min_share\":0.3,\"ontology\":\"pinned ENZYME 02-Sep-2026\",\"selection\":\"fixed before testing\",\"target\":\"complete major-class profile\"}",
+              "strategy": "feature_knn",
+              "target": "ec_major_classes",
+              "task": "label calls",
+              "truth_grade": "unresolved",
+              "unit": "gene"
+            },
+            "scope_identity": "e2841355687bff54d5d65bab76696cf04eb7e5092ef58de5e04ff235e507cd4a",
+            "small_sample": true
+          },
+          {
+            "class": "[\"1\"]",
+            "class_metrics": {
+              "evaluation_prevalence": 0.10326086956521739,
+              "f1": 0.0,
+              "false_negative": 19,
+              "false_positive": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "true_positive": 0
+            },
+            "cohort_identity": "99264ed89f69184eeabd34df73fc7d68823a2139d3d27e529cd85bc0d00e8419",
+            "counts": {
+              "abstained": 2,
+              "answered": 17,
+              "correct": 0,
+              "eligible": 19,
+              "unique_biological_entities": 19,
+              "wrong": 17
+            },
+            "evaluation_parameters": {},
+            "extra": {
+              "accuracy_all_hidden": 0.0,
+              "accuracy_among_calls": 0.0,
+              "confusion": [
+                {
+                  "count": 12,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"1\"]"
+                },
+                {
+                  "count": 5,
+                  "prediction": "[\"3\"]",
+                  "truth": "[\"1\"]"
+                },
+                {
+                  "count": 2,
+                  "prediction": null,
+                  "truth": "[\"1\"]"
+                }
+              ],
+              "single_outcome": false,
+              "uncertainty": {
+                "accuracy_all_hidden": [
+                  0.0,
+                  0.0
+                ],
+                "accuracy_among_calls": [
+                  0.0,
+                  0.0
+                ],
+                "biological_groups": 15,
+                "draws": 500,
+                "limits": "Groups supplied by caller; not an individual-gene probability or source-independence proof",
+                "status": "descriptive_group_bootstrap"
+              }
+            },
+            "metric_status": {
+              "accuracy": "available",
+              "coverage": "available",
+              "kappa": "available",
+              "macro_auprc": "unavailable_for_this_cohort_or_truth",
+              "macro_auroc": "unavailable_for_this_cohort_or_truth",
+              "macro_f1": "available",
+              "macro_precision": "available",
+              "macro_recall": "available",
+              "mcc": "available",
+              "precision_of_calls": "available",
+              "weighted_f1": "available"
+            },
+            "metrics": {
+              "accuracy": 0.0,
+              "coverage": 0.8947368421052632,
+              "kappa": 0.0,
+              "macro_auprc": null,
+              "macro_auroc": null,
+              "macro_f1": 0.0,
+              "macro_precision": 0.0,
+              "macro_recall": 0.0,
+              "mcc": 0.0,
+              "precision_of_calls": 0.0,
+              "weighted_f1": 0.0
+            },
+            "parameter_identity": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "records_identity": "097da6ffb5bda97ba73280ffb39c80cacfa49cd514fee30b9c39fa44bdf5ed97",
+            "scope": {
+              "benchmark_id": "FN-EC-01:Tg:major_class_profiles",
+              "gaps": [
+                "0 eligible genes lack resolved homology groups",
+                "Biological accuracy requires a separately admitted independent truth source",
+                "Exact profile recovery preserves multiple major classes; novel combinations may be unsupported",
+                "Gene-level EC curation/experimental/predicted evidence grades remain unresolved",
+                "Native training rank transform is frozen; whole-context ranking is not used for inductive evaluation",
+                "Nomenclature resolution is not a new gene activity measurement",
+                "Source release and complete homology/source independence remain unresolved",
+                "Unannotated/unresolvable profiles remain unknown; no genome-wide verified negatives",
+                "Vote shares and class scores are method support, not calibrated probabilities"
+              ],
+              "negative_semantics": "complete recorded annotation profiles; biological absence unknown",
+              "organism": "Tg",
+              "partition": "outer_test",
+              "protocol": "01bdb9fbb2474c774f22d17f51188c95f1b46d8bd32bf64c42399ced70cd4205",
+              "seed": 24,
+              "settings": "{\"feature_transform\":\"native training ranks; frozen query ECDF\",\"k\":15,\"min_share\":0.3,\"ontology\":\"pinned ENZYME 02-Sep-2026\",\"selection\":\"fixed before testing\",\"target\":\"complete major-class profile\"}",
+              "strategy": "feature_knn",
+              "target": "ec_major_classes",
+              "task": "label calls",
+              "truth_grade": "unresolved",
+              "unit": "gene"
+            },
+            "scope_identity": "e2841355687bff54d5d65bab76696cf04eb7e5092ef58de5e04ff235e507cd4a",
+            "small_sample": false
+          },
+          {
+            "class": "[\"2\",\"4\"]",
+            "class_metrics": {
+              "evaluation_prevalence": 0.005434782608695652,
+              "f1": 0.0,
+              "false_negative": 1,
+              "false_positive": 0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "true_positive": 0
+            },
+            "cohort_identity": "3287127bef6bc4bf9a42de44cba82f1837f28593975d6ae0156fa746e4973dcd",
+            "counts": {
+              "abstained": 0,
+              "answered": 1,
+              "correct": 0,
+              "eligible": 1,
+              "unique_biological_entities": 1,
+              "wrong": 1
+            },
+            "evaluation_parameters": {},
+            "extra": {
+              "accuracy_all_hidden": 0.0,
+              "accuracy_among_calls": 0.0,
+              "confusion": [
+                {
+                  "count": 1,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"2\",\"4\"]"
+                }
+              ],
+              "single_outcome": true,
+              "uncertainty": {
+                "biological_groups": 1,
+                "reason": "Fewer than five biological groups",
+                "status": "unavailable"
+              }
+            },
+            "metric_status": {
+              "accuracy": "available",
+              "coverage": "available",
+              "kappa": "available",
+              "macro_auprc": "unavailable_for_this_cohort_or_truth",
+              "macro_auroc": "unavailable_for_this_cohort_or_truth",
+              "macro_f1": "available",
+              "macro_precision": "available",
+              "macro_recall": "available",
+              "mcc": "available",
+              "precision_of_calls": "available",
+              "weighted_f1": "available"
+            },
+            "metrics": {
+              "accuracy": 0.0,
+              "coverage": 1.0,
+              "kappa": 0.0,
+              "macro_auprc": null,
+              "macro_auroc": null,
+              "macro_f1": 0.0,
+              "macro_precision": 0.0,
+              "macro_recall": 0.0,
+              "mcc": 0.0,
+              "precision_of_calls": 0.0,
+              "weighted_f1": 0.0
+            },
+            "parameter_identity": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "records_identity": "f6ae8270101ad71a980b1b36341ace769dbf537e8e9822ad6c4bc26a87117eb7",
+            "scope": {
+              "benchmark_id": "FN-EC-01:Tg:major_class_profiles",
+              "gaps": [
+                "0 eligible genes lack resolved homology groups",
+                "Biological accuracy requires a separately admitted independent truth source",
+                "Exact profile recovery preserves multiple major classes; novel combinations may be unsupported",
+                "Gene-level EC curation/experimental/predicted evidence grades remain unresolved",
+                "Native training rank transform is frozen; whole-context ranking is not used for inductive evaluation",
+                "Nomenclature resolution is not a new gene activity measurement",
+                "Source release and complete homology/source independence remain unresolved",
+                "Unannotated/unresolvable profiles remain unknown; no genome-wide verified negatives",
+                "Vote shares and class scores are method support, not calibrated probabilities"
+              ],
+              "negative_semantics": "complete recorded annotation profiles; biological absence unknown",
+              "organism": "Tg",
+              "partition": "outer_test",
+              "protocol": "01bdb9fbb2474c774f22d17f51188c95f1b46d8bd32bf64c42399ced70cd4205",
+              "seed": 24,
+              "settings": "{\"feature_transform\":\"native training ranks; frozen query ECDF\",\"k\":15,\"min_share\":0.3,\"ontology\":\"pinned ENZYME 02-Sep-2026\",\"selection\":\"fixed before testing\",\"target\":\"complete major-class profile\"}",
+              "strategy": "feature_knn",
+              "target": "ec_major_classes",
+              "task": "label calls",
+              "truth_grade": "unresolved",
+              "unit": "gene"
+            },
+            "scope_identity": "e2841355687bff54d5d65bab76696cf04eb7e5092ef58de5e04ff235e507cd4a",
+            "small_sample": true
+          },
+          {
+            "class": "[\"2\"]",
+            "class_metrics": {
+              "evaluation_prevalence": 0.43478260869565216,
+              "f1": 0.5925925925925927,
+              "false_negative": 16,
+              "false_positive": 72,
+              "precision": 0.47058823529411764,
+              "recall": 0.8,
+              "true_positive": 64
+            },
+            "cohort_identity": "7244ebd78e7c5fe0786f476a617b5028069d4cc8921a22e3d6f2bc837aa284c5",
+            "counts": {
+              "abstained": 2,
+              "answered": 78,
+              "correct": 64,
+              "eligible": 80,
+              "unique_biological_entities": 80,
+              "wrong": 14
+            },
+            "evaluation_parameters": {},
+            "extra": {
+              "accuracy_all_hidden": 0.8,
+              "accuracy_among_calls": 0.8205128205128205,
+              "confusion": [
+                {
+                  "count": 1,
+                  "prediction": "[\"1\"]",
+                  "truth": "[\"2\"]"
+                },
+                {
+                  "count": 64,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"2\"]"
+                },
+                {
+                  "count": 12,
+                  "prediction": "[\"3\"]",
+                  "truth": "[\"2\"]"
+                },
+                {
+                  "count": 1,
+                  "prediction": "[\"4\"]",
+                  "truth": "[\"2\"]"
+                },
+                {
+                  "count": 2,
+                  "prediction": null,
+                  "truth": "[\"2\"]"
+                }
+              ],
+              "single_outcome": false,
+              "uncertainty": {
+                "accuracy_all_hidden": [
+                  0.7073170731707317,
+                  0.8947878787878787
+                ],
+                "accuracy_among_calls": [
+                  0.7231984478935698,
+                  0.9090909090909091
+                ],
+                "biological_groups": 74,
+                "draws": 500,
+                "limits": "Groups supplied by caller; not an individual-gene probability or source-independence proof",
+                "status": "descriptive_group_bootstrap"
+              }
+            },
+            "metric_status": {
+              "accuracy": "available",
+              "coverage": "available",
+              "kappa": "available",
+              "macro_auprc": "unavailable_for_this_cohort_or_truth",
+              "macro_auroc": "unavailable_for_this_cohort_or_truth",
+              "macro_f1": "available",
+              "macro_precision": "available",
+              "macro_recall": "available",
+              "mcc": "available",
+              "precision_of_calls": "available",
+              "weighted_f1": "available"
+            },
+            "metrics": {
+              "accuracy": 0.8,
+              "coverage": 0.975,
+              "kappa": 0.0,
+              "macro_auprc": null,
+              "macro_auroc": null,
+              "macro_f1": 0.888888888888889,
+              "macro_precision": 1.0,
+              "macro_recall": 0.8,
+              "mcc": 0.0,
+              "precision_of_calls": 0.8205128205128205,
+              "weighted_f1": 0.888888888888889
+            },
+            "parameter_identity": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "records_identity": "a4349e9060359c67cc83d59c3a959a8b38f796b905473c321dd500353a5b81c6",
+            "scope": {
+              "benchmark_id": "FN-EC-01:Tg:major_class_profiles",
+              "gaps": [
+                "0 eligible genes lack resolved homology groups",
+                "Biological accuracy requires a separately admitted independent truth source",
+                "Exact profile recovery preserves multiple major classes; novel combinations may be unsupported",
+                "Gene-level EC curation/experimental/predicted evidence grades remain unresolved",
+                "Native training rank transform is frozen; whole-context ranking is not used for inductive evaluation",
+                "Nomenclature resolution is not a new gene activity measurement",
+                "Source release and complete homology/source independence remain unresolved",
+                "Unannotated/unresolvable profiles remain unknown; no genome-wide verified negatives",
+                "Vote shares and class scores are method support, not calibrated probabilities"
+              ],
+              "negative_semantics": "complete recorded annotation profiles; biological absence unknown",
+              "organism": "Tg",
+              "partition": "outer_test",
+              "protocol": "01bdb9fbb2474c774f22d17f51188c95f1b46d8bd32bf64c42399ced70cd4205",
+              "seed": 24,
+              "settings": "{\"feature_transform\":\"native training ranks; frozen query ECDF\",\"k\":15,\"min_share\":0.3,\"ontology\":\"pinned ENZYME 02-Sep-2026\",\"selection\":\"fixed before testing\",\"target\":\"complete major-class profile\"}",
+              "strategy": "feature_knn",
+              "target": "ec_major_classes",
+              "task": "label calls",
+              "truth_grade": "unresolved",
+              "unit": "gene"
+            },
+            "scope_identity": "e2841355687bff54d5d65bab76696cf04eb7e5092ef58de5e04ff235e507cd4a",
+            "small_sample": false
+          },
+          {
+            "class": "[\"3\"]",
+            "class_metrics": {
+              "evaluation_prevalence": 0.25,
+              "f1": 0.2597402597402597,
+              "false_negative": 36,
+              "false_positive": 21,
+              "precision": 0.3225806451612903,
+              "recall": 0.21739130434782608,
+              "true_positive": 10
+            },
+            "cohort_identity": "f21c229f28a65a9af058b3b5b2ac5484e5ae0db51ee631713abe4b5065764fcf",
+            "counts": {
+              "abstained": 2,
+              "answered": 44,
+              "correct": 10,
+              "eligible": 46,
+              "unique_biological_entities": 46,
+              "wrong": 34
+            },
+            "evaluation_parameters": {},
+            "extra": {
+              "accuracy_all_hidden": 0.21739130434782608,
+              "accuracy_among_calls": 0.22727272727272727,
+              "confusion": [
+                {
+                  "count": 34,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"3\"]"
+                },
+                {
+                  "count": 10,
+                  "prediction": "[\"3\"]",
+                  "truth": "[\"3\"]"
+                },
+                {
+                  "count": 2,
+                  "prediction": null,
+                  "truth": "[\"3\"]"
+                }
+              ],
+              "single_outcome": false,
+              "uncertainty": {
+                "accuracy_all_hidden": [
+                  0.10332532051282052,
+                  0.3406794003868472
+                ],
+                "accuracy_among_calls": [
+                  0.10953453453453454,
+                  0.35291666666666655
+                ],
+                "biological_groups": 36,
+                "draws": 500,
+                "limits": "Groups supplied by caller; not an individual-gene probability or source-independence proof",
+                "status": "descriptive_group_bootstrap"
+              }
+            },
+            "metric_status": {
+              "accuracy": "available",
+              "coverage": "available",
+              "kappa": "available",
+              "macro_auprc": "unavailable_for_this_cohort_or_truth",
+              "macro_auroc": "unavailable_for_this_cohort_or_truth",
+              "macro_f1": "available",
+              "macro_precision": "available",
+              "macro_recall": "available",
+              "mcc": "available",
+              "precision_of_calls": "available",
+              "weighted_f1": "available"
+            },
+            "metrics": {
+              "accuracy": 0.21739130434782608,
+              "coverage": 0.9565217391304348,
+              "kappa": 0.0,
+              "macro_auprc": null,
+              "macro_auroc": null,
+              "macro_f1": 0.3571428571428571,
+              "macro_precision": 1.0,
+              "macro_recall": 0.21739130434782608,
+              "mcc": 0.0,
+              "precision_of_calls": 0.22727272727272727,
+              "weighted_f1": 0.3571428571428571
+            },
+            "parameter_identity": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "records_identity": "7ec44d12228665e47c51ace9e4dd3ef9e7c00407990bdcdc4dcacc4b5f5d503f",
+            "scope": {
+              "benchmark_id": "FN-EC-01:Tg:major_class_profiles",
+              "gaps": [
+                "0 eligible genes lack resolved homology groups",
+                "Biological accuracy requires a separately admitted independent truth source",
+                "Exact profile recovery preserves multiple major classes; novel combinations may be unsupported",
+                "Gene-level EC curation/experimental/predicted evidence grades remain unresolved",
+                "Native training rank transform is frozen; whole-context ranking is not used for inductive evaluation",
+                "Nomenclature resolution is not a new gene activity measurement",
+                "Source release and complete homology/source independence remain unresolved",
+                "Unannotated/unresolvable profiles remain unknown; no genome-wide verified negatives",
+                "Vote shares and class scores are method support, not calibrated probabilities"
+              ],
+              "negative_semantics": "complete recorded annotation profiles; biological absence unknown",
+              "organism": "Tg",
+              "partition": "outer_test",
+              "protocol": "01bdb9fbb2474c774f22d17f51188c95f1b46d8bd32bf64c42399ced70cd4205",
+              "seed": 24,
+              "settings": "{\"feature_transform\":\"native training ranks; frozen query ECDF\",\"k\":15,\"min_share\":0.3,\"ontology\":\"pinned ENZYME 02-Sep-2026\",\"selection\":\"fixed before testing\",\"target\":\"complete major-class profile\"}",
+              "strategy": "feature_knn",
+              "target": "ec_major_classes",
+              "task": "label calls",
+              "truth_grade": "unresolved",
+              "unit": "gene"
+            },
+            "scope_identity": "e2841355687bff54d5d65bab76696cf04eb7e5092ef58de5e04ff235e507cd4a",
+            "small_sample": false
+          },
+          {
+            "class": "[\"4\"]",
+            "class_metrics": {
+              "evaluation_prevalence": 0.02717391304347826,
+              "f1": 0.0,
+              "false_negative": 5,
+              "false_positive": 1,
+              "precision": 0.0,
+              "recall": 0.0,
+              "true_positive": 0
+            },
+            "cohort_identity": "e5222133a0b1ab8ed8c673f25c43e2a9365590316224f4c19eb8e12c1e1737f9",
+            "counts": {
+              "abstained": 1,
+              "answered": 4,
+              "correct": 0,
+              "eligible": 5,
+              "unique_biological_entities": 5,
+              "wrong": 4
+            },
+            "evaluation_parameters": {},
+            "extra": {
+              "accuracy_all_hidden": 0.0,
+              "accuracy_among_calls": 0.0,
+              "confusion": [
+                {
+                  "count": 3,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"4\"]"
+                },
+                {
+                  "count": 1,
+                  "prediction": "[\"6\"]",
+                  "truth": "[\"4\"]"
+                },
+                {
+                  "count": 1,
+                  "prediction": null,
+                  "truth": "[\"4\"]"
+                }
+              ],
+              "single_outcome": false,
+              "uncertainty": {
+                "accuracy_all_hidden": [
+                  0.0,
+                  0.0
+                ],
+                "accuracy_among_calls": [
+                  0.0,
+                  0.0
+                ],
+                "biological_groups": 5,
+                "draws": 500,
+                "limits": "Groups supplied by caller; not an individual-gene probability or source-independence proof",
+                "status": "descriptive_group_bootstrap"
+              }
+            },
+            "metric_status": {
+              "accuracy": "available",
+              "coverage": "available",
+              "kappa": "available",
+              "macro_auprc": "unavailable_for_this_cohort_or_truth",
+              "macro_auroc": "unavailable_for_this_cohort_or_truth",
+              "macro_f1": "available",
+              "macro_precision": "available",
+              "macro_recall": "available",
+              "mcc": "available",
+              "precision_of_calls": "available",
+              "weighted_f1": "available"
+            },
+            "metrics": {
+              "accuracy": 0.0,
+              "coverage": 0.8,
+              "kappa": 0.0,
+              "macro_auprc": null,
+              "macro_auroc": null,
+              "macro_f1": 0.0,
+              "macro_precision": 0.0,
+              "macro_recall": 0.0,
+              "mcc": 0.0,
+              "precision_of_calls": 0.0,
+              "weighted_f1": 0.0
+            },
+            "parameter_identity": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "records_identity": "ebede0ceb524a03d1c1b0b6ab6a11a6fe31b39c3b16f1601475539b0732181b5",
+            "scope": {
+              "benchmark_id": "FN-EC-01:Tg:major_class_profiles",
+              "gaps": [
+                "0 eligible genes lack resolved homology groups",
+                "Biological accuracy requires a separately admitted independent truth source",
+                "Exact profile recovery preserves multiple major classes; novel combinations may be unsupported",
+                "Gene-level EC curation/experimental/predicted evidence grades remain unresolved",
+                "Native training rank transform is frozen; whole-context ranking is not used for inductive evaluation",
+                "Nomenclature resolution is not a new gene activity measurement",
+                "Source release and complete homology/source independence remain unresolved",
+                "Unannotated/unresolvable profiles remain unknown; no genome-wide verified negatives",
+                "Vote shares and class scores are method support, not calibrated probabilities"
+              ],
+              "negative_semantics": "complete recorded annotation profiles; biological absence unknown",
+              "organism": "Tg",
+              "partition": "outer_test",
+              "protocol": "01bdb9fbb2474c774f22d17f51188c95f1b46d8bd32bf64c42399ced70cd4205",
+              "seed": 24,
+              "settings": "{\"feature_transform\":\"native training ranks; frozen query ECDF\",\"k\":15,\"min_share\":0.3,\"ontology\":\"pinned ENZYME 02-Sep-2026\",\"selection\":\"fixed before testing\",\"target\":\"complete major-class profile\"}",
+              "strategy": "feature_knn",
+              "target": "ec_major_classes",
+              "task": "label calls",
+              "truth_grade": "unresolved",
+              "unit": "gene"
+            },
+            "scope_identity": "e2841355687bff54d5d65bab76696cf04eb7e5092ef58de5e04ff235e507cd4a",
+            "small_sample": false
+          },
+          {
+            "class": "[\"5\"]",
+            "class_metrics": {
+              "evaluation_prevalence": 0.03260869565217391,
+              "f1": 0.0,
+              "false_negative": 6,
+              "false_positive": 0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "true_positive": 0
+            },
+            "cohort_identity": "7073df60352061fda296e982a31da73a3b1ff7b7b1727d7b053b7823636b6b24",
+            "counts": {
+              "abstained": 1,
+              "answered": 5,
+              "correct": 0,
+              "eligible": 6,
+              "unique_biological_entities": 6,
+              "wrong": 5
+            },
+            "evaluation_parameters": {},
+            "extra": {
+              "accuracy_all_hidden": 0.0,
+              "accuracy_among_calls": 0.0,
+              "confusion": [
+                {
+                  "count": 4,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"5\"]"
+                },
+                {
+                  "count": 1,
+                  "prediction": "[\"3\"]",
+                  "truth": "[\"5\"]"
+                },
+                {
+                  "count": 1,
+                  "prediction": null,
+                  "truth": "[\"5\"]"
+                }
+              ],
+              "single_outcome": false,
+              "uncertainty": {
+                "accuracy_all_hidden": [
+                  0.0,
+                  0.0
+                ],
+                "accuracy_among_calls": [
+                  0.0,
+                  0.0
+                ],
+                "biological_groups": 6,
+                "draws": 500,
+                "limits": "Groups supplied by caller; not an individual-gene probability or source-independence proof",
+                "status": "descriptive_group_bootstrap"
+              }
+            },
+            "metric_status": {
+              "accuracy": "available",
+              "coverage": "available",
+              "kappa": "available",
+              "macro_auprc": "unavailable_for_this_cohort_or_truth",
+              "macro_auroc": "unavailable_for_this_cohort_or_truth",
+              "macro_f1": "available",
+              "macro_precision": "available",
+              "macro_recall": "available",
+              "mcc": "available",
+              "precision_of_calls": "available",
+              "weighted_f1": "available"
+            },
+            "metrics": {
+              "accuracy": 0.0,
+              "coverage": 0.8333333333333334,
+              "kappa": 0.0,
+              "macro_auprc": null,
+              "macro_auroc": null,
+              "macro_f1": 0.0,
+              "macro_precision": 0.0,
+              "macro_recall": 0.0,
+              "mcc": 0.0,
+              "precision_of_calls": 0.0,
+              "weighted_f1": 0.0
+            },
+            "parameter_identity": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "records_identity": "c77e0967bcec7fc7afe52a9cf5fef567adee79a8187199ea52469ded9cd66ee4",
+            "scope": {
+              "benchmark_id": "FN-EC-01:Tg:major_class_profiles",
+              "gaps": [
+                "0 eligible genes lack resolved homology groups",
+                "Biological accuracy requires a separately admitted independent truth source",
+                "Exact profile recovery preserves multiple major classes; novel combinations may be unsupported",
+                "Gene-level EC curation/experimental/predicted evidence grades remain unresolved",
+                "Native training rank transform is frozen; whole-context ranking is not used for inductive evaluation",
+                "Nomenclature resolution is not a new gene activity measurement",
+                "Source release and complete homology/source independence remain unresolved",
+                "Unannotated/unresolvable profiles remain unknown; no genome-wide verified negatives",
+                "Vote shares and class scores are method support, not calibrated probabilities"
+              ],
+              "negative_semantics": "complete recorded annotation profiles; biological absence unknown",
+              "organism": "Tg",
+              "partition": "outer_test",
+              "protocol": "01bdb9fbb2474c774f22d17f51188c95f1b46d8bd32bf64c42399ced70cd4205",
+              "seed": 24,
+              "settings": "{\"feature_transform\":\"native training ranks; frozen query ECDF\",\"k\":15,\"min_share\":0.3,\"ontology\":\"pinned ENZYME 02-Sep-2026\",\"selection\":\"fixed before testing\",\"target\":\"complete major-class profile\"}",
+              "strategy": "feature_knn",
+              "target": "ec_major_classes",
+              "task": "label calls",
+              "truth_grade": "unresolved",
+              "unit": "gene"
+            },
+            "scope_identity": "e2841355687bff54d5d65bab76696cf04eb7e5092ef58de5e04ff235e507cd4a",
+            "small_sample": false
+          },
+          {
+            "class": "[\"6\"]",
+            "class_metrics": {
+              "evaluation_prevalence": 0.05434782608695652,
+              "f1": 0.4285714285714285,
+              "false_negative": 7,
+              "false_positive": 1,
+              "precision": 0.75,
+              "recall": 0.3,
+              "true_positive": 3
+            },
+            "cohort_identity": "b5cb494bfe59bfed493e72ec02107723b7e29941b4c363fb003e713a51ef0b49",
+            "counts": {
+              "abstained": 0,
+              "answered": 10,
+              "correct": 3,
+              "eligible": 10,
+              "unique_biological_entities": 10,
+              "wrong": 7
+            },
+            "evaluation_parameters": {},
+            "extra": {
+              "accuracy_all_hidden": 0.3,
+              "accuracy_among_calls": 0.3,
+              "confusion": [
+                {
+                  "count": 6,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"6\"]"
+                },
+                {
+                  "count": 1,
+                  "prediction": "[\"3\"]",
+                  "truth": "[\"6\"]"
+                },
+                {
+                  "count": 3,
+                  "prediction": "[\"6\"]",
+                  "truth": "[\"6\"]"
+                }
+              ],
+              "single_outcome": false,
+              "uncertainty": {
+                "accuracy_all_hidden": [
+                  0.1,
+                  0.6
+                ],
+                "accuracy_among_calls": [
+                  0.1,
+                  0.6
+                ],
+                "biological_groups": 10,
+                "draws": 500,
+                "limits": "Groups supplied by caller; not an individual-gene probability or source-independence proof",
+                "status": "descriptive_group_bootstrap"
+              }
+            },
+            "metric_status": {
+              "accuracy": "available",
+              "coverage": "available",
+              "kappa": "available",
+              "macro_auprc": "unavailable_for_this_cohort_or_truth",
+              "macro_auroc": "unavailable_for_this_cohort_or_truth",
+              "macro_f1": "available",
+              "macro_precision": "available",
+              "macro_recall": "available",
+              "mcc": "available",
+              "precision_of_calls": "available",
+              "weighted_f1": "available"
+            },
+            "metrics": {
+              "accuracy": 0.3,
+              "coverage": 1.0,
+              "kappa": 0.0,
+              "macro_auprc": null,
+              "macro_auroc": null,
+              "macro_f1": 0.4615384615384615,
+              "macro_precision": 1.0,
+              "macro_recall": 0.3,
+              "mcc": 0.0,
+              "precision_of_calls": 0.3,
+              "weighted_f1": 0.4615384615384615
+            },
+            "parameter_identity": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "records_identity": "15a36ca698d53f4784ea153c3e25f779c945d251cb14c4405ddbbba71dea29ca",
+            "scope": {
+              "benchmark_id": "FN-EC-01:Tg:major_class_profiles",
+              "gaps": [
+                "0 eligible genes lack resolved homology groups",
+                "Biological accuracy requires a separately admitted independent truth source",
+                "Exact profile recovery preserves multiple major classes; novel combinations may be unsupported",
+                "Gene-level EC curation/experimental/predicted evidence grades remain unresolved",
+                "Native training rank transform is frozen; whole-context ranking is not used for inductive evaluation",
+                "Nomenclature resolution is not a new gene activity measurement",
+                "Source release and complete homology/source independence remain unresolved",
+                "Unannotated/unresolvable profiles remain unknown; no genome-wide verified negatives",
+                "Vote shares and class scores are method support, not calibrated probabilities"
+              ],
+              "negative_semantics": "complete recorded annotation profiles; biological absence unknown",
+              "organism": "Tg",
+              "partition": "outer_test",
+              "protocol": "01bdb9fbb2474c774f22d17f51188c95f1b46d8bd32bf64c42399ced70cd4205",
+              "seed": 24,
+              "settings": "{\"feature_transform\":\"native training ranks; frozen query ECDF\",\"k\":15,\"min_share\":0.3,\"ontology\":\"pinned ENZYME 02-Sep-2026\",\"selection\":\"fixed before testing\",\"target\":\"complete major-class profile\"}",
+              "strategy": "feature_knn",
+              "target": "ec_major_classes",
+              "task": "label calls",
+              "truth_grade": "unresolved",
+              "unit": "gene"
+            },
+            "scope_identity": "e2841355687bff54d5d65bab76696cf04eb7e5092ef58de5e04ff235e507cd4a",
+            "small_sample": false
+          },
+          {
+            "class": "[\"7\"]",
+            "class_metrics": {
+              "evaluation_prevalence": 0.08695652173913043,
+              "f1": 0.0,
+              "false_negative": 16,
+              "false_positive": 0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "true_positive": 0
+            },
+            "cohort_identity": "4e1968f4ec021c48c764c5347e08a957d3971bc77421a890b19820a614791494",
+            "counts": {
+              "abstained": 3,
+              "answered": 13,
+              "correct": 0,
+              "eligible": 16,
+              "unique_biological_entities": 16,
+              "wrong": 13
+            },
+            "evaluation_parameters": {},
+            "extra": {
+              "accuracy_all_hidden": 0.0,
+              "accuracy_among_calls": 0.0,
+              "confusion": [
+                {
+                  "count": 11,
+                  "prediction": "[\"2\"]",
+                  "truth": "[\"7\"]"
+                },
+                {
+                  "count": 2,
+                  "prediction": "[\"3\"]",
+                  "truth": "[\"7\"]"
+                },
+                {
+                  "count": 3,
+                  "prediction": null,
+                  "truth": "[\"7\"]"
+                }
+              ],
+              "single_outcome": false,
+              "uncertainty": {
+                "accuracy_all_hidden": [
+                  0.0,
+                  0.0
+                ],
+                "accuracy_among_calls": [
+                  0.0,
+                  0.0
+                ],
+                "biological_groups": 16,
+                "draws": 500,
+                "limits": "Groups supplied by caller; not an individual-gene probability or source-independence proof",
+                "status": "descriptive_group_bootstrap"
+              }
+            },
+            "metric_status": {
+              "accuracy": "available",
+              "coverage": "available",
+              "kappa": "available",
+              "macro_auprc": "unavailable_for_this_cohort_or_truth",
+              "macro_auroc": "unavailable_for_this_cohort_or_truth",
+              "macro_f1": "available",
+              "macro_precision": "available",
+              "macro_recall": "available",
+              "mcc": "available",
+              "precision_of_calls": "available",
+              "weighted_f1": "available"
+            },
+            "metrics": {
+              "accuracy": 0.0,
+              "coverage": 0.8125,
+              "kappa": 0.0,
+              "macro_auprc": null,
+              "macro_auroc": null,
+              "macro_f1": 0.0,
+              "macro_precision": 0.0,
+              "macro_recall": 0.0,
+              "mcc": 0.0,
+              "precision_of_calls": 0.0,
+              "weighted_f1": 0.0
+            },
+            "parameter_identity": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+            "records_identity": "a343b573a9310e67af0709fd3c70f5785bd4d89d30f6529f34b2bb97af742780",
+            "scope": {
+              "benchmark_id": "FN-EC-01:Tg:major_class_profiles",
+              "gaps": [
+                "0 eligible genes lack resolved homology groups",
+                "Biological accuracy requires a separately admitted independent truth source",
+                "Exact profile recovery preserves multiple major classes; novel combinations may be unsupported",
+                "Gene-level EC curation/experimental/predicted evidence grades remain unresolved",
+                "Native training rank transform is frozen; whole-context ranking is not used for inductive evaluation",
+                "Nomenclature resolution is not a new gene activity measurement",
+                "Source release and complete homology/source independence remain unresolved",
+                "Unannotated/unresolvable profiles remain unknown; no genome-wide verified negatives",
+                "Vote shares and class scores are method support, not calibrated probabilities"
+              ],
+              "negative_semantics": "complete recorded annotation profiles; biological absence unknown",
+              "organism": "Tg",
+              "partition": "outer_test",
+              "protocol": "01bdb9fbb2474c774f22d17f51188c95f1b46d8bd32bf64c42399ced70cd4205",
+              "seed": 24,
+              "settings": "{\"feature_transform\":\"native training ranks; frozen query ECDF\",\"k\":15,\"min_share\":0.3,\"ontology\":\"pinned ENZYME 02-Sep-2026\",\"selection\":\"fixed before testing\",\"target\":\"complete major-class profile\"}",
+              "strategy": "feature_knn",
+              "target": "ec_major_classes",
+              "task": "label calls",
+              "truth_grade": "unresolved",
+              "unit": "gene"
+            },
+            "scope_identity": "e2841355687bff54d5d65bab76696cf04eb7e5092ef58de5e04ff235e507cd4a",
+            "small_sample": false
+          }
+        ],
+        "rows.json": [
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_229630",
+            "group": "OG6_132980",
+            "prediction": "[\"2\"]",
+            "support": 0.46584299298520826,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_264670",
+            "group": "OG6_152009",
+            "prediction": "[\"2\"]",
+            "support": 0.732676184808521,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_500422",
+            "group": "OG6_102351",
+            "prediction": "[\"2\"]",
+            "support": 0.6010382738226735,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_281400",
+            "group": "OG6_491742",
+            "prediction": "[\"2\"]",
+            "support": 0.5352337911716325,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_223985",
+            "group": "OG6_100742",
+            "prediction": "[\"2\"]",
+            "support": 0.7310717002210034,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_250850",
+            "group": "OG6_491752",
+            "prediction": "[\"2\"]",
+            "support": 0.6629543581897852,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_237480",
+            "group": "OG6_103155",
+            "prediction": "[\"2\"]",
+            "support": 0.671981894028409,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_232360",
+            "group": "OG6_102772",
+            "prediction": "[\"2\"]",
+            "support": 0.7997546441930508,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_500314",
+            "group": "OG6_100742",
+            "prediction": "[\"2\"]",
+            "support": 0.8047317712018727,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_246060",
+            "group": "OG6_101824",
+            "prediction": "[\"2\"]",
+            "support": 0.4627644123462124,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_235950",
+            "group": "OG6_116777",
+            "prediction": "[\"3\"]",
+            "support": 0.4032150274597131,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_289070",
+            "group": "OG6_100379",
+            "prediction": "[\"2\"]",
+            "support": 0.5318490520436571,
+            "truth": "[\"7\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_311660",
+            "group": "OG6_489763",
+            "prediction": "[\"2\"]",
+            "support": 0.595312506933077,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_269730",
+            "group": "OG6_148535",
+            "prediction": "[\"2\"]",
+            "support": 0.6629139978567745,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_253440",
+            "group": "OG6_100556",
+            "prediction": "[\"2\"]",
+            "support": 0.5396377103715582,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_500302",
+            "group": "OG6_110270",
+            "prediction": "[\"6\"]",
+            "support": 0.3997383251798477,
+            "truth": "[\"4\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_235680",
+            "group": "OG6_110270",
+            "prediction": "[\"3\"]",
+            "support": 0.5417745522211072,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_266730",
+            "group": "OG6_101393",
+            "prediction": "[\"2\"]",
+            "support": 0.736110235849524,
+            "truth": "[\"6\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_262030",
+            "group": "OG6_102923",
+            "prediction": "[\"2\"]",
+            "support": 0.868256766286927,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_202230",
+            "group": "OG6_114105",
+            "prediction": "[\"2\"]",
+            "support": 0.603143243974412,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_226790",
+            "group": "OG6_489987",
+            "prediction": "[\"2\"]",
+            "support": 0.5231867401476159,
+            "truth": "[\"7\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_241870",
+            "group": "OG6_101161",
+            "prediction": "[\"2\"]",
+            "support": 0.44976705527886934,
+            "truth": "[\"6\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_306480",
+            "group": "OG6_222837",
+            "prediction": "[\"2\"]",
+            "support": 0.6683468534313454,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_249820",
+            "group": "OG6_174861",
+            "prediction": "[\"2\"]",
+            "support": 0.6649958847823172,
+            "truth": "[\"7\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_272650",
+            "group": "OG6_100946",
+            "prediction": "[\"2\"]",
+            "support": 0.7212604131398183,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_223840",
+            "group": "OG6_101446",
+            "prediction": "[\"2\"]",
+            "support": 0.462620706066426,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_229020",
+            "group": "OG6_160728",
+            "prediction": "[\"2\"]",
+            "support": 0.7367403311776436,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_259920",
+            "group": "OG6_102331",
+            "prediction": "[\"2\"]",
+            "support": 0.5363382717682788,
+            "truth": "[\"1\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_290960",
+            "group": "OG6_115132",
+            "prediction": "[\"2\"]",
+            "support": 0.6627746403726185,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_306550",
+            "group": "OG6_492256",
+            "prediction": "[\"2\"]",
+            "support": 0.3355794918318262,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_254420",
+            "group": "OG6_144769",
+            "prediction": "[\"2\"]",
+            "support": 0.5331004301945292,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_243610",
+            "group": "OG6_491474",
+            "prediction": "[\"2\"]",
+            "support": 0.5383255878541485,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_220350",
+            "group": "OG6_489430",
+            "prediction": "[\"2\"]",
+            "support": 0.5350684321095396,
+            "truth": "[\"6\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_257800",
+            "group": "OG6_101058",
+            "prediction": "[\"2\"]",
+            "support": 0.5920603540255245,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_275610",
+            "group": "OG6_491362",
+            "prediction": "[\"2\"]",
+            "support": 0.7445859872398808,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_272670",
+            "group": "OG6_102110",
+            "prediction": "[\"2\"]",
+            "support": 0.8018194259554797,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_207080",
+            "group": "OG6_100632",
+            "prediction": "[\"2\"]",
+            "support": 0.7323153633836693,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_280410",
+            "group": "OG6_100946",
+            "prediction": "[\"2\"]",
+            "support": 0.5981015659459241,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_262760",
+            "group": "OG6_490858",
+            "prediction": "[\"2\"]",
+            "support": 0.4645138785604425,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_235905",
+            "group": "OG6_100263",
+            "prediction": "[\"2\"]",
+            "support": 0.6063562746469505,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_281980",
+            "group": "OG6_101561",
+            "prediction": "[\"3\"]",
+            "support": 0.4598995225280967,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_255250",
+            "group": "OG6_101428",
+            "prediction": "[\"3\"]",
+            "support": 0.4075451169316657,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_266920",
+            "group": "OG6_100946",
+            "prediction": "[\"3\"]",
+            "support": 0.553538950075277,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_306460",
+            "group": "OG6_111201",
+            "prediction": "[\"2\"]",
+            "support": 0.6048403115888088,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_260210",
+            "group": "OG6_102331",
+            "prediction": "[\"2\"]",
+            "support": 0.47030022703114566,
+            "truth": "[\"1\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_281370",
+            "group": "OG6_101058",
+            "prediction": "[\"2\"]",
+            "support": 0.47738935931235477,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_210830",
+            "group": "OG6_101068",
+            "prediction": "[\"2\"]",
+            "support": 0.6022530246546038,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_263740",
+            "group": "OG6_146178",
+            "prediction": "[\"2\"]",
+            "support": 0.47262892567720227,
+            "truth": "[\"7\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_202920",
+            "group": "OG6_106370",
+            "prediction": "[\"2\"]",
+            "support": 0.7392091834013911,
+            "truth": "[\"2\",\"4\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_313330",
+            "group": "OG6_490468",
+            "prediction": "[\"2\"]",
+            "support": 0.7981987528372422,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_294440",
+            "group": "OG6_101428",
+            "prediction": "[\"2\"]",
+            "support": 0.535607779687918,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_257050",
+            "group": "OG6_102860",
+            "prediction": "[\"2\"]",
+            "support": 0.6697599384117313,
+            "truth": "[\"1\",\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_206310",
+            "group": "OG6_101203",
+            "prediction": "[\"2\"]",
+            "support": 0.8032599273701063,
+            "truth": "[\"7\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_206610",
+            "group": "OG6_101258",
+            "prediction": "[\"2\"]",
+            "support": 0.38624629285618484,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_278518",
+            "group": "OG6_119709",
+            "prediction": "[\"3\"]",
+            "support": 0.3288004955841775,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_310670",
+            "group": "OG6_100699",
+            "prediction": "[\"3\"]",
+            "support": 0.4045866642862123,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_315640",
+            "group": "OG6_101396",
+            "prediction": "[\"2\"]",
+            "support": 0.7921870474334902,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_267100",
+            "group": "OG6_100270",
+            "prediction": "[\"2\"]",
+            "support": 0.5960930872442621,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_246690",
+            "group": "OG6_110800",
+            "prediction": "[\"2\"]",
+            "support": 0.46217896181463414,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_268770",
+            "group": "OG6_185668",
+            "prediction": "[\"2\"]",
+            "support": 0.5972924985270472,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_239620",
+            "group": "OG6_103434",
+            "prediction": "[\"2\"]",
+            "support": 0.4649653871724722,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_288330",
+            "group": "OG6_490258",
+            "prediction": "[\"2\"]",
+            "support": 0.5308129220870504,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_210750",
+            "group": "OG6_102538",
+            "prediction": "[\"2\"]",
+            "support": 0.6024210639219845,
+            "truth": "[\"6\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_261030",
+            "group": "OG6_101920",
+            "prediction": "[\"2\"]",
+            "support": 0.7310834933742115,
+            "truth": "[\"1\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_264450",
+            "group": "OG6_103726",
+            "prediction": "[\"2\"]",
+            "support": 0.46305279009317457,
+            "truth": "[\"5\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_246800",
+            "group": "OG6_102438",
+            "prediction": "[\"2\"]",
+            "support": 0.4684705722062291,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_226072",
+            "group": "OG6_102108",
+            "prediction": "[\"3\"]",
+            "support": 0.5340886529396915,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_294690",
+            "group": "OG6_127785",
+            "prediction": "[\"2\"]",
+            "support": 0.409892679926103,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_500004",
+            "group": "OG6_101530",
+            "prediction": "[\"2\"]",
+            "support": 0.6127343285513415,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_254110",
+            "group": "OG6_101334",
+            "prediction": "[\"2\"]",
+            "support": 0.7999552442592356,
+            "truth": "[\"6\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_243340",
+            "group": "OG6_127997",
+            "prediction": "[\"2\"]",
+            "support": 0.5328347100405845,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_217350",
+            "group": "OG6_103808",
+            "prediction": "[\"2\"]",
+            "support": 0.5443583399497592,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_215250",
+            "group": "OG6_101973",
+            "prediction": "[\"2\"]",
+            "support": 0.5998463265395851,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_230460",
+            "group": "OG6_104110",
+            "prediction": "[\"2\"]",
+            "support": 0.3383309159791272,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_297640",
+            "group": "OG6_100535",
+            "prediction": "[\"2\"]",
+            "support": 0.7984356656817017,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_255890",
+            "group": "OG6_100481",
+            "prediction": "[\"2\"]",
+            "support": 0.32683569581299876,
+            "truth": "[\"1\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_270910",
+            "group": "OG6_114319",
+            "prediction": "[\"2\"]",
+            "support": 0.41515991597869895,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_209580",
+            "group": "OG6_124785",
+            "prediction": "[\"2\"]",
+            "support": 0.8028264894161954,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_266710",
+            "group": "OG6_158214",
+            "prediction": "[\"2\"]",
+            "support": 0.6923973785374407,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_294930",
+            "group": "OG6_107201",
+            "prediction": "[\"2\"]",
+            "support": 0.6014631528182585,
+            "truth": "[\"4\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_263870",
+            "group": "OG6_103886",
+            "prediction": "[\"6\"]",
+            "support": 0.5304298499513286,
+            "truth": "[\"6\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_214470",
+            "group": "OG6_101235",
+            "prediction": "[\"2\"]",
+            "support": 0.797549448932417,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_300350",
+            "group": "OG6_102414",
+            "prediction": "[\"2\"]",
+            "support": 0.47454214027366515,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_216810",
+            "group": "OG6_103434",
+            "prediction": "[\"3\"]",
+            "support": 0.4683105757451727,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_257480",
+            "group": "OG6_102015",
+            "prediction": "[\"2\"]",
+            "support": 0.6646715580133965,
+            "truth": "[\"1\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_205550",
+            "group": "OG6_490309",
+            "prediction": "[\"2\"]",
+            "support": 0.8007962170535815,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_211330",
+            "group": "OG6_100342",
+            "prediction": "[\"2\"]",
+            "support": 0.5915501176652623,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_214280",
+            "group": "OG6_102300",
+            "prediction": "[\"2\"]",
+            "support": 0.7987133342391078,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_202460",
+            "group": "OG6_117937",
+            "prediction": "[\"2\"]",
+            "support": 0.5378919533009417,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_306960",
+            "group": "OG6_101233",
+            "prediction": "[\"6\"]",
+            "support": 0.3443995794587425,
+            "truth": "[\"6\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_263220",
+            "group": "OG6_223027",
+            "prediction": "[\"3\"]",
+            "support": 0.5335009227766109,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_258020",
+            "group": "OG6_106807",
+            "prediction": "[\"1\"]",
+            "support": 0.3407386341485009,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": true,
+            "calibrated_confidence": null,
+            "entity": "TGME49_207620",
+            "group": "OG6_100481",
+            "prediction": null,
+            "support": 0.27115621857597894,
+            "truth": "[\"1\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_305910",
+            "group": "OG6_100692",
+            "prediction": "[\"2\"]",
+            "support": 0.4020125706794271,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_219130",
+            "group": "OG6_201108",
+            "prediction": "[\"2\"]",
+            "support": 0.5279396826462112,
+            "truth": "[\"1\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_318730",
+            "group": "OG6_102903",
+            "prediction": "[\"2\"]",
+            "support": 0.4756013523295442,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_282230",
+            "group": "OG6_100343",
+            "prediction": "[\"2\"]",
+            "support": 0.39920872430648224,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_500225",
+            "group": "OG6_100742",
+            "prediction": "[\"2\"]",
+            "support": 0.6795624798321466,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_254410",
+            "group": "OG6_100742",
+            "prediction": "[\"2\"]",
+            "support": 0.40393197573592493,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_218200",
+            "group": "OG6_109569",
+            "prediction": "[\"3\"]",
+            "support": 0.33641498667999037,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_224060",
+            "group": "OG6_133230",
+            "prediction": "[\"3\"]",
+            "support": 0.4027464897630194,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_216970",
+            "group": "OG6_100479",
+            "prediction": "[\"3\"]",
+            "support": 0.6680848934132076,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_263130",
+            "group": "OG6_101980",
+            "prediction": "[\"3\"]",
+            "support": 0.5997318725037697,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_260240",
+            "group": "OG6_101138",
+            "prediction": "[\"2\"]",
+            "support": 0.5342780261664518,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_216790",
+            "group": "OG6_101314",
+            "prediction": "[\"2\"]",
+            "support": 0.3340293580749227,
+            "truth": "[\"7\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_259180",
+            "group": "OG6_100154",
+            "prediction": "[\"2\"]",
+            "support": 0.39731401694821517,
+            "truth": "[\"4\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_310810",
+            "group": "OG6_105728",
+            "prediction": "[\"2\"]",
+            "support": 0.5990644855109055,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_318580",
+            "group": "OG6_100912",
+            "prediction": "[\"3\"]",
+            "support": 0.5329168862386287,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_278910",
+            "group": "OG6_100154",
+            "prediction": "[\"2\"]",
+            "support": 0.5403961686050852,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_248760",
+            "group": "OG6_113449",
+            "prediction": "[\"3\"]",
+            "support": 0.33468644146787724,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_318275",
+            "group": "OG6_109652",
+            "prediction": "[\"2\"]",
+            "support": 0.5979845166508038,
+            "truth": "[\"5\"]"
+          },
+          {
+            "abstained": true,
+            "calibrated_confidence": null,
+            "entity": "TGME49_204400",
+            "group": "OG6_100771",
+            "prediction": null,
+            "support": 0.26682984434985463,
+            "truth": "[\"7\"]"
+          },
+          {
+            "abstained": true,
+            "calibrated_confidence": null,
+            "entity": "TGME49_204460",
+            "group": "OG6_101527",
+            "prediction": null,
+            "support": 0.2717624037478034,
+            "truth": "[\"4\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_315770",
+            "group": "OG6_132452",
+            "prediction": "[\"3\"]",
+            "support": 0.47916135637971585,
+            "truth": "[\"1\"]"
+          },
+          {
+            "abstained": true,
+            "calibrated_confidence": null,
+            "entity": "TGME49_232340",
+            "group": "OG6_100270",
+            "prediction": null,
+            "support": 0.2644998124813136,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_251880",
+            "group": "OG6_101224",
+            "prediction": "[\"6\"]",
+            "support": 0.34399055051729654,
+            "truth": "[\"6\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_500193",
+            "group": "OG6_101530",
+            "prediction": "[\"2\"]",
+            "support": 0.6152798721923889,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_207590",
+            "group": "OG6_137272",
+            "prediction": "[\"2\"]",
+            "support": 0.5453942300281382,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_215740",
+            "group": "OG6_101916",
+            "prediction": "[\"2\"]",
+            "support": 0.731294674529047,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_202800",
+            "group": "OG6_102743",
+            "prediction": "[\"2\"]",
+            "support": 0.7354376800101751,
+            "truth": "[\"7\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_292100",
+            "group": "OG6_101723",
+            "prediction": "[\"2\"]",
+            "support": 0.539288649594676,
+            "truth": "[\"1\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_320210",
+            "group": "OG6_102145",
+            "prediction": "[\"2\"]",
+            "support": 0.4601256939021549,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_200430",
+            "group": "OG6_102571",
+            "prediction": "[\"2\"]",
+            "support": 0.5333668446585488,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_203110",
+            "group": "OG6_101980",
+            "prediction": "[\"4\"]",
+            "support": 0.3377187528085157,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_227790",
+            "group": "OG6_102563",
+            "prediction": "[\"2\"]",
+            "support": 0.6065943999582928,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_225990",
+            "group": "OG6_101327",
+            "prediction": "[\"2\"]",
+            "support": 0.6013676738595859,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_309752",
+            "group": "OG6_100409",
+            "prediction": "[\"3\"]",
+            "support": 0.334672246481001,
+            "truth": "[\"6\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_246920",
+            "group": "OG6_101659",
+            "prediction": "[\"2\"]",
+            "support": 0.39751130599288076,
+            "truth": "[\"1\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_273490",
+            "group": "OG6_100656",
+            "prediction": "[\"2\"]",
+            "support": 0.32468059069085387,
+            "truth": "[\"6\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_243990",
+            "group": "OG6_194569",
+            "prediction": "[\"2\"]",
+            "support": 0.6681314168651822,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_318330",
+            "group": "OG6_100632",
+            "prediction": "[\"2\"]",
+            "support": 0.6683307448096334,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_318560",
+            "group": "OG6_103927",
+            "prediction": "[\"2\"]",
+            "support": 0.4668496247771317,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_239490",
+            "group": "OG6_101723",
+            "prediction": "[\"3\"]",
+            "support": 0.5292078951961856,
+            "truth": "[\"1\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_293450",
+            "group": "OG6_109670",
+            "prediction": "[\"2\"]",
+            "support": 0.6251672570001738,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_269110",
+            "group": "OG6_100416",
+            "prediction": "[\"2\"]",
+            "support": 0.4627634227388536,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_285850",
+            "group": "OG6_114677",
+            "prediction": "[\"2\"]",
+            "support": 0.5998950319830519,
+            "truth": "[\"5\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_225550",
+            "group": "OG6_102081",
+            "prediction": "[\"2\"]",
+            "support": 0.47594393130240825,
+            "truth": "[\"4\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_209620",
+            "group": "OG6_491673",
+            "prediction": "[\"2\"]",
+            "support": 0.3976217733650116,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_246490",
+            "group": "OG6_490050",
+            "prediction": "[\"2\"]",
+            "support": 0.595641165388219,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_248850",
+            "group": "OG6_100342",
+            "prediction": "[\"2\"]",
+            "support": 0.5991585143718263,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_279390",
+            "group": "OG6_101895",
+            "prediction": "[\"2\"]",
+            "support": 0.33572903068092036,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_208718",
+            "group": "OG6_101823",
+            "prediction": "[\"2\"]",
+            "support": 0.6718166481950345,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_231190",
+            "group": "OG6_100709",
+            "prediction": "[\"2\"]",
+            "support": 0.532981867127444,
+            "truth": "[\"7\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_311780",
+            "group": "OG6_100471",
+            "prediction": "[\"2\"]",
+            "support": 0.534487421200811,
+            "truth": "[\"1\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_213970",
+            "group": "OG6_100487",
+            "prediction": "[\"2\"]",
+            "support": 0.5967089538299178,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_300140",
+            "group": "OG6_101050",
+            "prediction": "[\"2\"]",
+            "support": 0.3428666848045765,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_316270",
+            "group": "OG6_102449",
+            "prediction": "[\"2\"]",
+            "support": 0.4099938211834881,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_316450",
+            "group": "OG6_100372",
+            "prediction": "[\"2\"]",
+            "support": 0.606608834757626,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_310680",
+            "group": "OG6_107288",
+            "prediction": "[\"2\"]",
+            "support": 0.32673366256992215,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_211670",
+            "group": "OG6_108845",
+            "prediction": "[\"2\"]",
+            "support": 0.602975887643639,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_281510",
+            "group": "OG6_100555",
+            "prediction": "[\"2\"]",
+            "support": 0.6044737715900852,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_226300",
+            "group": "OG6_101971",
+            "prediction": "[\"2\"]",
+            "support": 0.3242165943790331,
+            "truth": "[\"1\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_224220",
+            "group": "OG6_100547",
+            "prediction": "[\"2\"]",
+            "support": 0.6533331349343405,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_310400",
+            "group": "OG6_101901",
+            "prediction": "[\"2\"]",
+            "support": 0.33697059310124233,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_283710",
+            "group": "OG6_100372",
+            "prediction": "[\"2\"]",
+            "support": 0.4631612570502535,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": true,
+            "calibrated_confidence": null,
+            "entity": "TGME49_205430",
+            "group": "OG6_102105",
+            "prediction": null,
+            "support": 0.2706221557178267,
+            "truth": "[\"1\"]"
+          },
+          {
+            "abstained": true,
+            "calibrated_confidence": null,
+            "entity": "TGME49_202910",
+            "group": "OG6_162756",
+            "prediction": null,
+            "support": 0.2629148567513955,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": true,
+            "calibrated_confidence": null,
+            "entity": "TGME49_209260",
+            "group": "OG6_133121",
+            "prediction": null,
+            "support": 0.26168035579338406,
+            "truth": "[\"7\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_218920",
+            "group": "OG6_100897",
+            "prediction": "[\"3\"]",
+            "support": 0.5609150376294444,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_200290",
+            "group": "OG6_100562",
+            "prediction": "[\"3\"]",
+            "support": 0.5276655791022131,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_230470",
+            "group": "OG6_489475",
+            "prediction": "[\"3\"]",
+            "support": 0.39695532669960876,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_271610",
+            "group": "OG6_207714",
+            "prediction": "[\"3\"]",
+            "support": 0.6729825871150485,
+            "truth": "[\"1\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_238000",
+            "group": "OG6_134701",
+            "prediction": "[\"2\"]",
+            "support": 0.7339698097956813,
+            "truth": "[\"5\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_240860",
+            "group": "OG6_100535",
+            "prediction": "[\"2\"]",
+            "support": 0.46974216782250583,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_245710",
+            "group": "OG6_139075",
+            "prediction": "[\"2\"]",
+            "support": 0.5421934342928691,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": true,
+            "calibrated_confidence": null,
+            "entity": "TGME49_297060",
+            "group": "OG6_101500",
+            "prediction": null,
+            "support": 0.271210119517191,
+            "truth": "[\"5\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_212910",
+            "group": "OG6_100562",
+            "prediction": "[\"2\"]",
+            "support": 0.46976817921309294,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_224900",
+            "group": "OG6_100712",
+            "prediction": "[\"3\"]",
+            "support": 0.5338121689736057,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_254260",
+            "group": "OG6_103881",
+            "prediction": "[\"2\"]",
+            "support": 0.6061408793656548,
+            "truth": "[\"7\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_247350",
+            "group": "OG6_105522",
+            "prediction": "[\"3\"]",
+            "support": 0.38900841186332186,
+            "truth": "[\"5\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_305290",
+            "group": "OG6_101237",
+            "prediction": "[\"3\"]",
+            "support": 0.3262830196025087,
+            "truth": "[\"7\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_309210",
+            "group": "OG6_100111",
+            "prediction": "[\"3\"]",
+            "support": 0.3308671403573628,
+            "truth": "[\"1\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_202300",
+            "group": "OG6_100769",
+            "prediction": "[\"3\"]",
+            "support": 0.5318650234498935,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_232410",
+            "group": "OG6_118095",
+            "prediction": "[\"3\"]",
+            "support": 0.40436223322289827,
+            "truth": "[\"1\"]"
+          },
+          {
+            "abstained": true,
+            "calibrated_confidence": null,
+            "entity": "TGME49_291310",
+            "group": "OG6_102000",
+            "prediction": null,
+            "support": 0.2027823458274365,
+            "truth": "[\"7\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_288620",
+            "group": "OG6_101299",
+            "prediction": "[\"2\"]",
+            "support": 0.6029930924061733,
+            "truth": "[\"1\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_254900",
+            "group": "OG6_102061",
+            "prediction": "[\"3\"]",
+            "support": 0.40040988532629457,
+            "truth": "[\"3\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_212310",
+            "group": "OG6_100711",
+            "prediction": "[\"3\"]",
+            "support": 0.3983780761300773,
+            "truth": "[\"7\"]"
+          },
+          {
+            "abstained": true,
+            "calibrated_confidence": null,
+            "entity": "TGME49_249240",
+            "group": "OG6_100851",
+            "prediction": null,
+            "support": 0.2937013898277288,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_210787",
+            "group": "OG6_101299",
+            "prediction": "[\"2\"]",
+            "support": 0.6711070368401385,
+            "truth": "[\"1\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_310960",
+            "group": "OG6_102324",
+            "prediction": "[\"2\"]",
+            "support": 0.5374785560257462,
+            "truth": "[\"7\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_312250",
+            "group": "OG6_101491",
+            "prediction": "[\"2\"]",
+            "support": 0.4640747614032107,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": true,
+            "calibrated_confidence": null,
+            "entity": "TGME49_328200",
+            "group": "OG6_489779",
+            "prediction": null,
+            "support": 0.2898992015205928,
+            "truth": "[\"2\"]"
+          },
+          {
+            "abstained": false,
+            "calibrated_confidence": null,
+            "entity": "TGME49_251470",
+            "group": "OG6_368841",
+            "prediction": "[\"2\"]",
+            "support": 0.41151700295426147,
+            "truth": "[\"7\"]"
+          }
+        ]
+      }
+    }
+  ],
+  "schema_version": 1
+}

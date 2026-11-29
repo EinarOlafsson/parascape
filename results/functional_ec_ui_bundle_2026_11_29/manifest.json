@@ -1,0 +1,16 @@
+{
+  "input_sha256": {
+    "/media/carruthers/mnt2/parascape/wt-ui/results/functional_ec_knn_pilot_2026_11_29_seed24/held_out/manifest.json": "04ba5e01d0c5e4bbf7aab0cd1655c41e1bc29ab68f6f72592a3873ede5a757d8",
+    "/media/carruthers/mnt2/parascape/wt-ui/results/functional_ec_knn_pilot_2026_11_29_seed24/summary.json": "acb53986aae07a9e3f3b4dacb80d53f3e9122dbf9a5dff811163f8739897fb1e",
+    "/media/carruthers/mnt2/parascape/wt-ui/scripts/package_functional_results.py": "c7051c4874b8b0288c0a89701529bedfa24aa2760968a893ece288569e34b6ed",
+    "/media/carruthers/mnt2/parascape/wt-ui/parascape/functional_results.py": "9d10384da41b681d5f86abcb1d8b9a3215c2c994a9bc948c2811f8a4c94b986b",
+    "/media/carruthers/mnt2/parascape/wt-ui/scripts/notebook_runner.py": "e319e5a584ad4ce60be32d22818f6f987d9969e743b01acdcb40ea4b173b9e34"
+  },
+  "output_sha256": {
+    "receipt.json": "3c0fd605dab8f0f227956bcd051e6759c585c6e6dddc2452f3c1f54500a15081",
+    "functional_results.json": "0ddc40bd5643fff7089e6a1264ce80dd9b553cfc5c38e76206fc3b07b1afbc8f",
+    "code/functional_results.py": "9d10384da41b681d5f86abcb1d8b9a3215c2c994a9bc948c2811f8a4c94b986b",
+    "code/notebook_runner.py": "e319e5a584ad4ce60be32d22818f6f987d9969e743b01acdcb40ea4b173b9e34",
+    "code/package_functional_results.py": "c7051c4874b8b0288c0a89701529bedfa24aa2760968a893ece288569e34b6ed"
+  }
+}

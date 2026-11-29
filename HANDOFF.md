@@ -126,7 +126,7 @@ Force-directed position is aesthetic and arbitrary; two adjacent nodes mean noth
 (expression × 7 fitness screens × compartment × orthology breadth × domain content × disorder) gives
 positions where proximity is interpretable. Precomputed and cached — never laid out live.
 
-**2. Thirteen edge types, toggleable, never merged silently.**
+**2. Fourteen edge types, toggleable, never merged silently.**
 "The knowledge map" is not one graph. Each edge type answers a different question:
 
 | edge | source | note |
@@ -140,6 +140,7 @@ positions where proximity is interpretable. Precomputed and cached — never lai
 | `domain` | InterPro shared domains | weakest; included for completeness |
 | `xlms` | StarPath DSS crosslink MS | **measured physical proximity**; not attention-biased |
 | `ip_ms` | replicated IP-MS vs untagged control | few, but the most direct binding evidence here |
+| `pulldown_reprocessed` | 67 PRIDE pull-down projects re-searched uniformly, bait conditions vs their controls | 5,943 pairs; 10x STRING-measured and 7x crosslinked partners over same-bait random prey (0.0.14.0) |
 | `struct` | Foldseek TM >= 0.7 over 6,900 AF models | needs no orthology, so it reaches lineage-specific effectors |
 | `structural_hole` | **derived** from the above | biology links them, literature does not -- see decision 3c |
 | `unwritten_interaction` | **derived** | measured to bind, never written about -- see decision 3d |
@@ -210,7 +211,7 @@ are dense-granule proteins, which are disordered, so this is expected rather tha
 > suffix rule that works for GT1 and VEG (decision 2b) is wrong here and would silently mis-assign.
 
 **3e. Offline browsing uses verified downloaded measurements; coordinates are the one exception.** (Added v1.3.) The
-cache is 337 MB and carries 443 columns for all 8,140 Toxoplasma genes, and is downloaded from GitHub into a versioned user data folder; it is excluded from the package. That figure is the shipped cache -- the tables the application needs to run. A full data release additionally carries the per-run omics directories and comes to about 1.2 GB on disk.
+cache is 337 MB and carries 463 columns for all 8,140 Toxoplasma genes, and is downloaded from GitHub into a versioned user data folder; it is excluded from the package. That figure is the shipped cache -- the tables the application needs to run. A full data release additionally carries the per-run omics directories and comes to about 1.2 GB on disk.
 Beside it sits the Plasmodium cache -- `pf_nodes.parquet`, 168 columns for 5,720 genes, and
 `pf_graph.npz` -- which is a separate table and graph on purpose and never joined to the first
 That column count is pinned, not incidental: the frozen functional recovery benchmarks are bound to
@@ -571,7 +572,7 @@ map in silence.
 **The data layer beneath it, verified 2026-08-11 (v1.2).** `identity.py`, `corpus.py`,
 `literature.py`, `build_graph.py`, `fetch_names.py`, `interactions.py`: identity resolution, every
 precision guard, JATS parsing, the mentions table, the attention arithmetic, the attention-depth
-tiering, and the app offscreen over 8,140 nodes, all 13 edge types, all 3 LOD levels, every colour
+tiering, and the app offscreen over 8,140 nodes, all 14 edge types, all 3 LOD levels, every colour
 mode, picking, search (`GRA16` → TGME49_208830), edge toggles, attention toggle.
 
 **Numbers as built** (do not quote the older estimates):

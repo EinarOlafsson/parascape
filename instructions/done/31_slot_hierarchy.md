@@ -66,6 +66,7 @@ Slots are the leaves of three independent trees. A single tree would create fals
         - Tg_thermal_stability_melting_temperature
         - Tg_protein_turnover
       - stage-unspecified
+        - Tg_protein_abundance_uniform_pride_re_search
         - Tg_protein_abundance_other_life_stages
         - Tg_protein_abundance_under_stress
       - sexual
@@ -123,6 +124,7 @@ Slots are the leaves of three independent trees. A single tree would create fals
       - Tg_analysis_derived_structural_holes
       - Tg_assay_confidence_and_significance
       - Tg_literature_findings
+      - Tg_interaction_module_labels
       - Tg_literature_attention
       - Tg_gene_identity_and_annotation
 - perturbational measurements
@@ -202,6 +204,7 @@ Slots are the leaves of three independent trees. A single tree would create fals
         - Tg_shared_domain
         - Tg_interaction_degree_crosslink_ms
         - Tg_interaction_degree_ip_ms
+        - Tg_interaction_degree_re_processed_pull_down
         - Tg_interaction_degree_structural_similarity
         - Tg_rna_binding_protein_targets
         - Tg_complex_membership
@@ -325,6 +328,7 @@ Slots are the leaves of three independent trees. A single tree would create fals
         - Tg_thermal_stability_melting_temperature
     - stage-unspecified
       - unperturbed
+        - Tg_protein_abundance_uniform_pride_re_search
         - Tg_protein_abundance_other_life_stages
         - Tg_protein_abundance_under_stress
     - sexual
@@ -455,6 +459,7 @@ Slots are the leaves of three independent trees. A single tree would create fals
         - Tg_shared_domain
         - Tg_interaction_degree_crosslink_ms
         - Tg_interaction_degree_ip_ms
+        - Tg_interaction_degree_re_processed_pull_down
         - Tg_interaction_degree_structural_similarity
         - Tg_rna_binding_protein_targets
         - Tg_complex_membership
@@ -503,6 +508,7 @@ Slots are the leaves of three independent trees. A single tree would create fals
       - Tg_analysis_derived_structural_holes
       - Tg_assay_confidence_and_significance
       - Tg_literature_findings
+      - Tg_interaction_module_labels
       - Tg_literature_attention
       - Tg_gene_identity_and_annotation
 - metabolism
@@ -594,6 +600,7 @@ Slots are the leaves of three independent trees. A single tree would create fals
           - Tg_translation_under_stress
           - Tg_translation_efficiency_extracellular_stress
         - protein abundance
+          - Tg_protein_abundance_uniform_pride_re_search
           - Tg_protein_abundance_other_life_stages
           - Tg_protein_abundance_under_stress
         - PTM
@@ -624,6 +631,7 @@ Slots are the leaves of three independent trees. A single tree would create fals
           - Tg_interaction_proximity_labelling
           - Tg_interaction_degree_crosslink_ms
           - Tg_interaction_degree_ip_ms
+          - Tg_interaction_degree_re_processed_pull_down
           - Tg_rna_binding_protein_targets
           - Tg_complex_membership
         - NEVER a feature
@@ -631,6 +639,7 @@ Slots are the leaves of three independent trees. A single tree would create fals
           - Tg_analysis_derived_structural_holes
           - Tg_assay_confidence_and_significance
           - Tg_literature_findings
+          - Tg_interaction_module_labels
           - Tg_literature_attention
           - Tg_gene_identity_and_annotation
         - host effect

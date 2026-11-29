@@ -4815,6 +4815,7 @@ class Window(QtWidgets.QMainWindow):
                    "cofitness": (0.95, 0.45, 0.75, 0.5), "domain": (0.60, 0.55, 0.45, 0.3),
                    # measured physical evidence gets its own cool, high-contrast family
                    "xlms": (0.30, 0.95, 0.90, 0.65), "ip_ms": (0.20, 1.00, 0.55, 0.90),
+                   "pulldown_reprocessed": (0.45, 0.80, 1.00, 0.55),
                    "struct": (0.70, 0.80, 0.30, 0.45),
                    # deliberately the loudest colors in the palette: these are the things to look at
                    "structural_hole": (1.00, 0.25, 0.25, 0.85),

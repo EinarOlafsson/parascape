@@ -1355,6 +1355,10 @@ SLOTS = [
      ["proteome_log2_normalized_and_imputated_abundances_UT_", "protein_ibaq_log2"], "fill",
      [("40716488", "PXD063409", "cytoskeleton proteome"),
       ("25867681", "PXD000297", "proteogenomics")]),
+    # Instruction 104: uniform Sage re-search of the six PRIDE projects curated as abundance-meaningful; each
+    # project is a different sample (lysate, secretome, extracellular vesicles, conoid), so they stay separate.
+    ("protein abundance · uniform PRIDE re-search", "protein abundance", "PRIDE, uniform Sage search", "gene",
+     ["msu_"], "separate", []),
     ("protein abundance · other life stages", "protein abundance", "stages", "gene", ["oocyst_"],
      "separate", [("28626452", "PXD003765", "iTRAQ across developmental stages")]),
     # Thermal stability is a different property from turnover and it now has its own slot below.
@@ -1593,6 +1597,9 @@ SLOTS = [
      ["n_xlink_partners", "best_model_agreement"], "separate", []),
     ("interaction degree · IP-MS", "relation", "curated pulldown", "gene",
      ["n_ipms_partners"], "one", []),
+    # Instruction 104: PRIDE pull-downs re-searched uniformly; bait conditions against their controls.
+    ("interaction degree · re-processed pull-down", "relation", "PRIDE pull-downs, uniform Sage search", "gene",
+     ["n_pulldown_partners"], "one", []),
     ("interaction degree · structural similarity", "relation", "Foldseek", "gene",
      ["n_struct_similar"], "one", []),
     ("host interaction degree", "host effect", "curated parasite-host interactions", "gene",
@@ -1626,6 +1633,9 @@ SLOTS = [
     # LABELS, never features -- the same papers give co-mention and attention depth.
     ("literature findings", "NEVER a feature", "PubMed abstracts, read under fixed rules", "gene",
      ["lit_compartment", "lit_host_facing", "lit_n_"], "one", []),
+    # Instruction 103: interaction modules from STRING and CORUM -- observed LABELS to recover, never features.
+    ("interaction module labels", "NEVER a feature", "STRING v12 / CORUM via orthology", "gene",
+     ["string_module_", "corum_complex_"], "one", []),
 
     # ---------------------------------------------------------------- not a feature
     ("literature attention", "NEVER a feature", "PubMed / PMC", "gene",
@@ -1970,6 +1980,11 @@ SLOT_OVERRIDES = {
     "literature findings": {
         "target_family": "literature findings",
         "target_columns": ["lit_compartment", "lit_host_facing"], "role": "target",
+    },
+    "interaction module labels": {
+        "target_family": "interaction module",
+        "target_columns": ["string_module_measured", "string_module_orthology", "corum_complex_orthology"],
+        "role": "target",
     },
     "literature attention": {
         "target_family": "literature attention",

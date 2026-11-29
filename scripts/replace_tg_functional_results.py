@@ -7,7 +7,11 @@ Einar (2026-11-07) chose to re-run them on a fresh split: EC seed 24 (was 23), P
 This installs the two new packaged bundles in place of the old entries, keeps every Plasmodium entry exactly, and
 moves the reader pin. Each step is checked; nothing is fitted here.
 
-    python scripts/replace_tg_functional_results.py
+    python scripts/replace_tg_functional_results.py [--bundles EC_BUNDLE DOM_BUNDLE]
+
+2026-11-29: re-used after data release 0.0.14.0 added 20 columns to the node table (every existing column
+byte-identical). Einar chose the SAME seeds this time (EC 24, Pfam 20261107), so any change in accuracy comes
+from the new columns alone; bundles results/functional_{ec,profile}_ui_bundle_2026_11_29.
 """
 from __future__ import annotations
 
@@ -22,8 +26,12 @@ sys.path.insert(0, str(ROOT))
 BUNDLES = (ROOT / "results/functional_ec_ui_bundle_2026_11_07", ROOT / "results/functional_profile_ui_bundle_2026_11_07")
 
 
-def main() -> int:
+def main(argv=None) -> int:
     """Swap the Toxoplasma entries and re-pin; print the before/after summary."""
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--bundles", nargs=2, type=Path, default=None)
+    bundles = tuple(p.resolve() for p in ap.parse_args(argv).bundles) if ap.parse_args(argv).bundles else BUNDLES
     from parascape import functional_results as F, organisms as O
     shipped = ROOT / "parascape/data/functional_results.json"
     reader = Path(F.__file__)
@@ -31,7 +39,7 @@ def main() -> int:
     F.load(shipped, expected_sha256=old_pin)
     document = json.loads(shipped.read_bytes())
     incoming = []
-    for bundle in BUNDLES:
+    for bundle in bundles:
         receipt = json.loads((bundle / "receipt.json").read_text())
         path = bundle / "functional_results.json"
         (entry,) = F.load(path, expected_sha256=receipt["sha256"])

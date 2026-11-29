@@ -202,6 +202,49 @@ FULLTEXTS = "/mnt/wd4tb/skill_corpora/toxoplasma-scientist"
 TOXONET = os.path.join(BASE, "toxonet", "data", "interim", "edges_v3.parquet")
 
 
+LITERATURE_COLUMNS = ("n_publications", "n_fulltext", "lit_tier", "attention_depth")
+
+
+def _carry_literature(nodes: pd.DataFrame):
+    """Without the full texts on disk, keep the literature layer of the committed cache instead of degrading it.
+
+    The open-access full texts were scanned once on a machine that held them; neither the WS nor Home has that
+    disk any more (2026-11-28). A rebuild there would scan abstracts only and silently lose `n_fulltext`, the
+    full-text depth counts and the `comention_ft` layer. The corpus is fixed, so the committed cache already
+    holds exactly what a scan would produce: its literature columns and both co-mention layers are carried
+    over, mapped by gene id, and `mentions.parquet` is left as it is. Returns None (scan as before) when the
+    cache has no full-text layer to carry.
+    """
+    nodes_path, graph_path = os.path.join(OUT, "nodes.parquet"), os.path.join(OUT, "graph.npz")
+    if not (os.path.exists(nodes_path) and os.path.exists(graph_path)):
+        return None
+    g = np.load(graph_path, allow_pickle=False)
+    if "comention_ft__a" not in g.files:
+        return None
+    old = pd.read_parquet(nodes_path)
+    cols = [c for c in old.columns if c in LITERATURE_COLUMNS or c.startswith("n_papers_")]
+    if "n_fulltext" not in cols or int(old["n_fulltext"].sum()) == 0:
+        return None
+    lit = old.set_index("gene_id")[cols]
+    for c in cols:
+        v = nodes.gene_id.map(lit[c])
+        nodes[c] = v.fillna(0).astype(int) if c.startswith("n_") else v.fillna("")
+    old_ids = g["gene_ids"].astype(str)
+    idx = {gid: i for i, gid in enumerate(nodes.gene_id)}
+    remap = np.array([idx.get(gid, -1) for gid in old_ids])
+    edges = {}
+    for label in ("comention", "comention_ft"):
+        if f"{label}__a" not in g.files:
+            continue
+        a, b = remap[g[f"{label}__a"]], remap[g[f"{label}__b"]]
+        keep = (a >= 0) & (b >= 0)
+        edges[label] = (a[keep], b[keep], g[f"{label}__w"][keep].astype(float), g[f"{label}__r"][keep].astype(float))
+        log(f"{label}: {int(keep.sum()):,} edges carried over from the committed cache")
+    log(f"no full texts at {FULLTEXTS}: literature columns ({len(cols)}) and co-mention layers CARRIED OVER from "
+        f"the committed cache, which was built with them ({int(old['n_fulltext'].gt(0).sum()):,} genes in a full text)")
+    return edges
+
+
 def literature_layer(nodes: pd.DataFrame):
     """Scan both literature sources through the identity layer; return co-mention edges and node columns.
 
@@ -218,6 +261,10 @@ def literature_layer(nodes: pd.DataFrame):
         ix, {"GT1": os.path.join(OUT, "toxodb_strain_gt1.tsv"),
              "VEG": os.path.join(OUT, "toxodb_strain_veg.tsv")}, log=log)
 
+    if not corpus.count_fulltexts(FULLTEXTS):
+        carried = _carry_literature(nodes)
+        if carried is not None:
+            return carried
     docs = list(corpus.iter_abstracts(ABSTRACTS))
     if not docs:
         log(f"abstracts not found at {ABSTRACTS}; literature layer will be empty")
@@ -616,5 +663,69 @@ def main():
         f"({len(nodes)} nodes, {len(edges)} edge types)")
 
 
+def release_tables(resolve=None) -> list:
+    """The node tables of datasets joined at the next release (`datasets.JOINED_AT_NEXT_RELEASE`)."""
+    return [literature_findings.labels(BASE, resolve=resolve, log=log),
+            interaction_labels.labels(BASE, resolve=resolve, log=log),
+            ms_genes.labels(BASE, resolve=resolve, log=log),
+            interactions.pulldown_labels(BASE, resolve=resolve, log=log)]
+
+
+def augment():
+    """Add the next release's tables and the re-processed pull-down layer to the COMMITTED cache.
+
+    A full rebuild needs every raw source on the machine running it. On the WS (2026-11-28) it found 123 of the
+    shipped columns' sources missing and would have dropped them, so a release built there would have lost
+    data. This adds the new columns and edges to the shipped nodes.parquet and graph.npz instead; every
+    existing column, edge layer and map position stays byte-for-byte as built.
+    """
+    import json
+    nodes = pd.read_parquet(os.path.join(OUT, "nodes.parquet"))
+    ids = pd.Index(nodes.gene_id.astype(str))
+    added = []
+    for table in release_tables():
+        if table.empty:
+            continue
+        aligned = table.reindex(ids)
+        for column in table.columns:
+            nodes[column] = aligned[column].to_numpy()
+            added.append(column)
+    nodes.to_parquet(os.path.join(OUT, "nodes.parquet"), index=False)
+    g = dict(np.load(os.path.join(OUT, "graph.npz"), allow_pickle=False))
+    for k, (a, b, w, r) in interactions.load_pulldowns(nodes.gene_id, log=log).items():
+        g[f"{k}__a"], g[f"{k}__b"] = a.astype(np.int32), b.astype(np.int32)
+        g[f"{k}__w"], g[f"{k}__r"] = w.astype(np.float32), r.astype(np.float32)
+        added.append(f"edge layer {k}")
+    np.savez_compressed(os.path.join(OUT, "graph.npz"), **g)
+    rebind_layout()
+    log(f"augmented the committed cache: {len(added)} additions ({', '.join(added)})")
+    return added
+
+
+def rebind_layout():
+    """Record the current node file's SHA-256 in the layout metadata, after checking the layout still holds.
+
+    The graph records the hash of the node table its layout was built from (tests/test_documented_numbers).
+    Adding columns changes that hash but not the layout: the layout matrix is rebuilt from the recorded recipe
+    and must hash to the recorded `matrix_sha256`, otherwise this refuses and a real rebuild is needed.
+    """
+    import hashlib
+    import json
+    from .embedding import build_matrix, EmbeddingSpec
+    node_path, graph_path = os.path.join(OUT, "nodes.parquet"), os.path.join(OUT, "graph.npz")
+    g = dict(np.load(graph_path, allow_pickle=False))
+    record = json.loads(str(g["layout_metadata"]))
+    nodes = pd.read_parquet(node_path)
+    matrix, names, rows = build_matrix(nodes, EmbeddingSpec.from_dict(record["recipe"]), log=lambda _: None)
+    if names != record["features"] or \
+            hashlib.sha256(np.ascontiguousarray(matrix).tobytes()).hexdigest() != record["matrix_sha256"]:
+        raise ValueError("the layout's feature matrix changed with the new columns; rebuild the layout instead")
+    record["node_file_sha256"] = hashlib.sha256(open(node_path, "rb").read()).hexdigest()
+    g["layout_metadata"] = np.array(json.dumps(record))
+    np.savez_compressed(graph_path, **g)
+    log("layout metadata re-bound to the current node file (layout matrix unchanged)")
+
+
 if __name__ == "__main__":
-    main()
+    import sys
+    augment() if "--augment" in sys.argv[1:] else main()

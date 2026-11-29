@@ -18,7 +18,7 @@ from pathlib import Path
 import re
 
 # Updated only when a verified immutable pilot is deliberately packaged.
-FUNCTIONAL_RESULTS_SHA256 = '5a324067ba5d56a11fb0d96386be766ece81c4e6cb34f8a39b2c17123f7b1bb1'
+FUNCTIONAL_RESULTS_SHA256 = 'f54948a4e544505d143028ec9783d8471a01bb1441f17df6fa1aa8cf4399fed3'
 _PAYLOAD_NAMES = ('rows.json','card.json','profile_class_cards.json',
                   'major_class_cards.json','baseline_cards.json')
 _CLASSES = {'1':'Oxidoreductases','2':'Transferases','3':'Hydrolases',
