@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.0.14.0 — 2026-11-29
+
+### Added
+
+- **RNA-seq across the whole public record.** The bundled expression snapshot grows from 337 runs in 25
+  studies to 2,512 verified runs in 167 studies, every one quantified uniformly (salmon and kallisto against
+  ME49, receipts checked by the queue supervisor).
+- **Re-processed public pull-downs as a partner layer.** 67 PRIDE pull-down projects, re-searched uniformly,
+  each bait condition compared with its own project's controls: 5,943 bait-prey pairs over 2,657 genes
+  (`pulldown_reprocessed` edge layer, `n_pulldown_partners`). They are 10x enriched for STRING pairs measured in
+  Toxoplasma and 7x for StarPath crosslinks over the same baits with random prey. Kept apart from the curated
+  IP-MS layer, and excluded whenever interaction is the hidden answer.
+- **Uniform protein abundance** from the six PRIDE projects curated as abundance-meaningful (`msu_*`), and
+  **interaction-module labels** from STRING (measured in Toxoplasma, and copied by orthology) and CORUM, and the
+  **literature findings** read from single-gene papers.
+
+### Changed
+
+- The two frozen Toxoplasma function tests were re-run on the wider table with the same splits: EC accuracy
+  0.4185 unchanged, Pfam unchanged.
+
+### Not yet included
+
+- GSE168465 (rat host cells) is withdrawn from the snapshot until host references other than human ship:
+  0.0.13.0 carried it quantified against the human host index, which is the wrong host. Five other verified
+  studies wait for the same reason (pig, hamster, cow host cells; 85 runs).
+
 ## 0.0.13.0 — 2026-11-14
 
 ### Changed
