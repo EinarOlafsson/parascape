@@ -60,3 +60,18 @@
 - [x] (2026-11-28) MS queue stalled on the largest projects: Sage OOM-killed at the unit's 16 GB (twice) and one
       truncated zip download. Unit MemoryMax raised to 32 GB (drop-in 70-memory-32g.conf; lease line in
       mnt3/claude/ram_leases.md; revert when the queue completes).
+
+## 2026-11-28 request (Einar): rescan the literature for missing omics after 0.0.14.0
+
+Einar's words: "Check the literature for more rna seq, ms, etc. after the release and add whatever is missing"
+
+- [ ] After data release 0.0.14.0 ships: rescan for Toxoplasma omics not yet in ParaScape.
+  - RNA-seq: ENA read_run by taxon tax_tree(5811), library_source TRANSCRIPTOMIC, not GEO-only. Mixed GEO series hide RNA-seq runs. Deduplicate by read counts.
+  - MS: PRIDE v3 search, plus MassIVE and jPOST.
+  - Other omics ("etc."): ribosome profiling, ATAC/ChIP/CUT&Tag, proteomics with PTM sites, single-cell (recorded, not quantified), CRISPR screens in supplements.
+  - Method follows the 2026-11-23 rescan (processing_audit/literature_rescan_2026-11-23).
+- [ ] Add everything missing:
+  - append RNA runs to plan.jsonl and priority-plan.jsonl, with a plan review;
+  - add MS projects to pride_ms_uniform_selection.json;
+  - register other datasets;
+  - one figure of what was found against what was already held, logged in parascape-paper.
