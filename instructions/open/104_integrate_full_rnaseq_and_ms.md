@@ -93,3 +93,5 @@ Einar's words: "Check the literature for more rna seq, ms, etc. after the releas
   - [ ] design: snapshot builder, app reader, release
   - [ ] implement and test
   - [ ] ship in the next data release
+  - [x] design, implement and test: 1af132bd, full suite 7,902 passed. Live snapshot worker swapped 2026-11-29 (backup refresh_rna_snapshot.py.before-host-builds-20261129); host-aware snapshot building.
+  - [ ] Decide with Einar: six analysis notebook builders still read only `salmon_ME49_host.parquet`, so they leave the 6 own-host studies out. Switching them to `expression_contrast.load(..., 'ME49_host')` would CHANGE published analyses (more studies), so they stay pinned until he says. The builders: build_expression_traits, build_strain_fingerprint, build_coexpression_components_localization, build_coexpression_localization, build_rna_sample_quality, build_condition_fingerprints.
