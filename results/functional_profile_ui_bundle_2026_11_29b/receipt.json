@@ -1,0 +1,32 @@
+{
+  "sha256": "e423298a7c081c95c48685126d9774239606b3cf3721b6a8c11ecb4ea0acc87f",
+  "source_artifact_identity": "fffb86bbf604cb250f7e21e628ec1b8b6fcc2ad1fad325759ef9e7b503dbb10c",
+  "rows": 686,
+  "unsupported_test_genes": 317,
+  "profile_classes": 472,
+  "domain_member_classes": 598,
+  "source_payload_receipts": 12,
+  "native_displayed_payloads": [
+    "rows.json",
+    "card.json",
+    "class_cards.json",
+    "baseline_cards.json"
+  ],
+  "member_derivation": {
+    "recipe": "recorded_profile_member_cards_v1",
+    "namespace": "pfam",
+    "source_rows_sha256": "af3ea6b787136c3e3a8f03b6a077a0e849cb3bd7b5f6c3ab10c0520917ea30ad",
+    "payload_sha256": "fe71d5e862a0076cb26531c94325ec63b4d4edb37437a80b9f047e34216ac671"
+  },
+  "biological_admission": false,
+  "calibrated_confidence": null,
+  "counts": {
+    "abstained": 664,
+    "answered": 22,
+    "correct": 13,
+    "eligible": 686,
+    "unique_biological_entities": 686,
+    "wrong": 9
+  },
+  "bytes": 26639020
+}

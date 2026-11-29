@@ -1,0 +1,16 @@
+{
+  "source_artifact_identity": "fffb86bbf604cb250f7e21e628ec1b8b6fcc2ad1fad325759ef9e7b503dbb10c",
+  "namespace": "pfam",
+  "test_genes": 686,
+  "unsupported_test_genes": 317,
+  "native_payloads": [
+    "rows.json",
+    "card.json",
+    "class_cards.json",
+    "baseline_cards.json"
+  ],
+  "derived_payload": "major_class_cards.json",
+  "fitting_performed": false,
+  "biological_admission": false,
+  "memory_cap_bytes": 419430400
+}

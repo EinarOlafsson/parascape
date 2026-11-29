@@ -59,7 +59,7 @@ quantity were approximating on 2026-08-13.
 **B** partial (>=20%). **C** thin or indirect (<20%). **-** nothing fills it.
 
 
-**162 slots: 75 covered well, 33 partly, 42 thinly, 12 empty.**
+**162 slots: 75 covered well, 32 partly, 43 thinly, 12 empty.**
 
 `genes` is how many have an ANSWER; `of which yes` appears where that answer is a yes/no and most of them are no. A phosphorylation slot answered for every gene because the flag is completed False is not a phosphoproteome of every gene, and the atlas used to print only the first number.
 
@@ -220,7 +220,7 @@ quantity were approximating on 2026-08-13.
 | Tg_shared domain | InterPro | **A** | 2235 |  | 27.5% | `domain` | one | — |
 | Tg_interaction degree · crosslink MS | measured contact | **A** | 8140 |  | 100.0% | `n_xlink_partners, best_model_agreement` | separate | — |
 | Tg_interaction degree · IP-MS | curated pulldown | **A** | 8140 |  | 100.0% | `n_ipms_partners` | one | — |
-| Tg_interaction degree · re-processed pull-down | PRIDE pull-downs, uniform Sage search | **B** | 2657 |  | 32.6% | `n_pulldown_partners` | one | — |
+| Tg_interaction degree · re-processed pull-down | PRIDE pull-downs, uniform Sage search | **C** | 955 |  | 11.7% | `n_pulldown_partners` | one | — |
 | Tg_interaction degree · structural similarity | Foldseek | **A** | 8140 |  | 100.0% | `n_struct_similar` | one | — |
 | Tg_RNA-binding protein targets | CLIP / RIP | **A** | 7463 |  | 91.7% | `bfd2_rip_log2_ip_over_input` | separate | — |
 | Tg_complex membership | crosslink MS interactome | **C** | 494 |  | 6.1% | `n_crosslink_partners` | separate | **Mapping a Toxoplasma gondii interactome by crosslinking mass spectrometry and machine learning.** (mBio 2025) [40874616](https://pubmed.ncbi.nlm.nih.gov/40874616/) `mBio 02159-25` |

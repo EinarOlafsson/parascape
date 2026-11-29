@@ -140,7 +140,7 @@ positions where proximity is interpretable. Precomputed and cached — never lai
 | `domain` | InterPro shared domains | weakest; included for completeness |
 | `xlms` | StarPath DSS crosslink MS | **measured physical proximity**; not attention-biased |
 | `ip_ms` | replicated IP-MS vs untagged control | few, but the most direct binding evidence here |
-| `pulldown_reprocessed` | 67 PRIDE pull-down projects re-searched uniformly, bait conditions vs their controls | 5,943 pairs; 10x STRING-measured and 7x crosslinked partners over same-bait random prey (0.0.14.0) |
+| `pulldown_reprocessed` | 67 PRIDE pull-down projects re-searched uniformly; bait = the gene the condition is named after, prey vs the project's controls | 1,246 pairs from 31 named baits (0.0.14.1; 0.0.14.0 guessed baits and was wrong for most) |
 | `struct` | Foldseek TM >= 0.7 over 6,900 AF models | needs no orthology, so it reaches lineage-specific effectors |
 | `structural_hole` | **derived** from the above | biology links them, literature does not -- see decision 3c |
 | `unwritten_interaction` | **derived** | measured to bind, never written about -- see decision 3d |

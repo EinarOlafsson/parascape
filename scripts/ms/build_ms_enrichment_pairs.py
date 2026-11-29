@@ -37,8 +37,27 @@ def stem(c):
     return re.sub(r"\.(mzML\.gz|mzML)$", "", os.path.basename(c))
 
 
+def symbols() -> dict:
+    """Upper-case ToxoDB gene symbol (3+ characters) -> gene id."""
+    t = pd.read_csv(os.path.join(ROOT, "parascape", "data", "toxodb_identity.tsv"), sep="\t")
+    return {str(n).upper(): g for g, n in zip(t.gene_id, t.gene_name)
+            if isinstance(n, str) and n not in ("N/A", "") and len(n) >= 3}
+
+
+def named_bait(condition: str, table: dict):
+    """The one gene a condition name gives, or None when it names none or several."""
+    tokens = set(re.findall(r"[A-Za-z][A-Za-z0-9]{2,}", condition.upper().replace("-", " ")))
+    hits = {table[t] for t in tokens if t in table}
+    return hits.pop() if len(hits) == 1 else None
+
+
+SYMBOLS = {}
+
+
 def main() -> int:
     os.makedirs(OUT, exist_ok=True)
+    SYMBOLS.update(symbols())
+    dropped = []
     D = os.path.join(ROOT, "parascape", "data", "ms_uniform")
     proj = pd.read_csv(os.path.join(D, "ms_curated_projects.tsv"), sep="\t")
     files = pd.read_csv(os.path.join(D, "ms_curated_files.tsv"), sep="\t").fillna("")
@@ -69,13 +88,22 @@ def main() -> int:
                 z = (d - d.mean()) / d.std()
                 enr.append(pd.DataFrame({"project": p, "condition": k, "gene": d.index, "log2_enrichment": d.values,
                                          "z": z.values}))
-                bait = z.idxmax()
+                # The bait is the gene the condition is NAMED after (e.g. "GRA12-HA IP"), read through the ToxoDB
+                # symbol table. 2026-11-29: taking the condition's top-enriched gene as its bait was right for
+                # 5 of 55 conditions whose name gives the bait (9 %), so pairs joined a random abundant protein
+                # to its prey. A condition whose bait cannot be named is dropped rather than guessed.
+                bait = named_bait(k, SYMBOLS)
+                if bait is None or bait not in z.index:
+                    dropped.append((p, k, "bait not named" if bait is None else "named bait not quantified"))
+                    continue
                 prey = z[(z >= Z_MIN) & (z.index != bait)]
                 pairs.append(pd.DataFrame({"bait": bait, "prey": prey.index, "project": p, "condition": k,
                                            "z": prey.values}))
     E = pd.concat(enr, ignore_index=True)
     P = pd.concat(pairs, ignore_index=True)
     E.to_parquet(os.path.join(OUT, "enrichment.parquet"), index=False)
+    pd.DataFrame(dropped, columns=["project", "condition", "reason"]).to_csv(
+        os.path.join(OUT, "conditions_dropped.tsv"), sep="\t", index=False)
     P.to_parquet(os.path.join(OUT, "pairs.parquet"), index=False)
     key = lambda a, b: tuple(sorted((a, b)))
     ref = {}

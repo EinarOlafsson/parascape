@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.0.14.1 — 2026-11-29
+
+### Fixed
+
+- **Re-processed pull-down partners named the wrong bait.** 0.0.14.0 took each pull-down condition's
+  most-enriched protein as its bait. Of the 55 conditions whose name gives the bait, that matched in 5. The
+  layer recovered subcellular compartment 5 points below chance, against 35 above for the curated IP-MS layer.
+  The bait is now the gene the condition is named after, and a condition whose bait cannot be named is dropped:
+  1,093 partner pairs over 955 genes, recovering compartment 6.6 points above chance. The layer never carried
+  weight in the weighted vote, so no inference changed; the edges drawn and the `n_pulldown_partners` counts did.
+- The two frozen Toxoplasma function tests were re-run on the corrected table, with the same splits.
+
 ## 0.0.14.0 — 2026-11-29
 
 ### Added

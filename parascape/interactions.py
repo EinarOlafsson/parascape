@@ -70,10 +70,11 @@ def load_toxonet(path: str, node_ids, log=print):
 
 
 #: Re-processed public pull-downs (instruction 104): every PRIDE project curated as enrichment IP, proximity
-#: labelling or crosslinking, searched uniformly with Sage; per bait condition the top-enriched gene over the
-#: project's controls is the bait and genes at z >= 2 are prey (`scripts/ms/build_ms_enrichment_pairs.py`).
-#: 10x enriched for STRING pairs measured in Toxoplasma and 7x for StarPath crosslinks over the same baits with
-#: random prey (parascape-paper `ms_pairs/`). Weight = the pair's best z. Kept apart from the curated `ip_ms`.
+#: labelling or crosslinking, searched uniformly with Sage. The bait is the gene the condition is NAMED after
+#: and prey are genes at z >= 2 over the project's controls (`scripts/ms/build_ms_enrichment_pairs.py`). Since
+#: 0.0.14.1: 0.0.14.0 took each condition's top-enriched gene as its bait, which matched the named bait for 5 of
+#: 55 conditions, and its layer recovered compartment below chance; named baits recover it 6.6 points above.
+#: Weight = the pair's best z. Kept apart from the curated `ip_ms`.
 PULLDOWNS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "ms_uniform",
                          "ms_pulldown_pairs.parquet")
 

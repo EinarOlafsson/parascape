@@ -759,12 +759,14 @@ REGISTRY = [
             note="RH88 accessions do NOT map to ME49 by suffix; use the alias column. 60% of predicted "
                  "complexes place no crosslink within reach; only 162 pairs are trustworthy.", organism=organisms.TOXOPLASMA),
     Dataset("pulldown_reprocessed", "Re-processed public pull-downs (PRIDE)", "post_translation", "IPMS",
-            "Bait conditions vs their project's controls, uniform Sage search", ("n_pulldown_partners",),
-            "6,505 pairs / 245 baits / 67 projects",
+            "Named bait conditions vs their project's controls, uniform Sage search", ("n_pulldown_partners",),
+            "1,246 pairs / 31 named baits / 67 projects searched",
             accession="67 PRIDE projects, see parascape/data/ms_uniform/ms_curated_projects.tsv",
             url="https://www.ebi.ac.uk/pride/",
-            note="Bait = the top-enriched gene of a bait condition, prey = z >= 2. 10x enriched for STRING "
-                 "pairs measured in Toxoplasma, 7x for StarPath crosslinks over same-bait random prey.",
+            note="Bait = the gene the condition is named after (ToxoDB symbol), prey = z >= 2; conditions whose "
+                 "bait is not named are dropped. 0.0.14.0 took the top-enriched gene as bait, which matched the "
+                 "named bait for 5 of 55 conditions; named baits recover compartment 6.6 points above the "
+                 "baseline, the 0.0.14.0 pairs 5 points below it.",
             citation="Perez-Riverol Y et al. The PRIDE database at 20 years: 2025 update. Nucleic Acids Res. 2025",
             organism=organisms.TOXOPLASMA),
     Dataset("ipms_baits", "IP-MS of tagged baits", "post_translation", "IPMS",

@@ -97,7 +97,7 @@ Tg,Tg_shared orthogroup,relation,OrthoMCL,pair,B,1258,15.5%,,orthogroup,"3,452 p
 Tg,Tg_shared domain,relation,InterPro,pair,A,2235,27.5%,,domain,"10,272 pairs",one,,,,,
 Tg,Tg_interaction degree · crosslink MS,relation,measured contact,gene,A,8140,100.0%,,"n_xlink_partners, best_model_agreement",2 columns,separate,,,,,
 Tg,Tg_interaction degree · IP-MS,relation,curated pulldown,gene,A,8140,100.0%,,n_ipms_partners,1 columns,one,,,,,
-Tg,Tg_interaction degree · re-processed pull-down,relation,"PRIDE pull-downs, uniform Sage search",gene,B,2657,32.6%,,n_pulldown_partners,1 columns,one,,,,,
+Tg,Tg_interaction degree · re-processed pull-down,relation,"PRIDE pull-downs, uniform Sage search",gene,C,955,11.7%,,n_pulldown_partners,1 columns,one,,,,,
 Tg,Tg_interaction degree · structural similarity,relation,Foldseek,gene,A,8140,100.0%,,n_struct_similar,1 columns,one,,,,,
 Tg,Tg_host interaction degree,host effect,curated parasite-host interactions,gene,A,8140,100.0%,,n_host_targets,1 columns,one,,,,,
 Tg,Tg_downloaded-study membership,NEVER a feature,BioID / IP-MS corpus coverage,gene,A,8140,100.0%,,"n_bioid_studies, n_ipms_studies",2 columns,separate,,,,,
