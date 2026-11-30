@@ -16,16 +16,19 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from notebook_runner import ExecutedNotebook  # noqa: E402
+from notebook_runner import ExecutedNotebook, rna_matrix_lines, rna_run_options, snapshot_line  # noqa: E402
 
 DATE = "2026_11_06"
 VERSION = "v1"
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(REPO, "results", f"condition_fingerprints_{DATE}")
-NB = os.path.join(REPO, "notebooks", f"condition_fingerprints_{DATE}.ipynb")
 
 
-def main() -> None:
+def main(argv=None) -> None:
+    opt = rna_run_options(argv)
+    base = opt.out_root or REPO
+    OUT = os.path.join(base, "results", f"condition_fingerprints_{DATE}{opt.suffix}")
+    NB = os.path.join(base, "notebooks", f"condition_fingerprints_{DATE}{opt.suffix}.ipynb")
+    sys.path.insert(0, REPO)
     os.makedirs(OUT, exist_ok=True)
     nb = ExecutedNotebook("Condition fingerprints: cell cycle and bradyzoite conversion",
                           namespace={"REPO": REPO, "OUT": OUT, "VERSION": VERSION})
@@ -50,8 +53,8 @@ def main() -> None:
         "nodes = pd.read_parquet(os.path.join(REPO, 'parascape', 'data', 'nodes.parquet'))",
         "GENES = nodes.gene_id.astype(str).tolist()",
         "BASE = Path('/nas_mnt/carruthers/Einar/parascape_omics')",
-        "snap = sorted(p for p in (BASE / 'app_snapshots').iterdir()",
-        "              if re.fullmatch(r'\\d{8}T\\d{6}Z-\\d+', p.name) and (p / 'rna/snapshot.json').exists())[-1]",
+        snapshot_line(opt.snapshot, "snap", "(BASE / 'app_snapshots')"),
+        *rna_matrix_lines(opt.matrices),
         "design = pd.read_csv(snap / 'rna/sample_design.tsv', sep='\\t', dtype=str)",
         "design = design[design.processing_status == 'verified']",
         "SINGLE_CELL = {'GSE229505', 'GSE346252', 'PRJNA1047766', 'PRJDB12314', 'PRJNA1053644', 'GSE145800', 'GSE145080'}",
@@ -59,7 +62,7 @@ def main() -> None:
         "print(snap.name, len(design), 'verified bulk runs in', design.study.nunique(), 'studies')")
 
     nb.md("## 1 · Every run, as within-sample ranks",
-          "Salmon TPM on the ME49 + host reference, parasite genes only. A gene not detected in a run "
+          "Salmon TPM under the ME49 + host convention (human + mouse, or the study own host species), parasite genes only. A gene not detected in a run "
           "(TPM 0) ties at the bottom. The rank is a percentile in [0, 1].")
     nb.code(
         "def percentile_ranks(X):",
@@ -72,10 +75,9 @@ def main() -> None:
         "    return out",
         "frames = []",
         "for study, sd in design.groupby('study'):",
-        "    path = snap / 'rna/matrices' / study / 'salmon_ME49_host.parquet'",
-        "    if not path.exists():",
+        "    if study not in HOST_BUILD:",
         "        continue",
-        "    tpm = pd.read_parquet(path)['tpm'].reindex(GENES)",
+        "    tpm = load_salmon(study)[1].reindex(GENES)",
         "    runs = [r for r in sd.run_accession if r in tpm.columns]",
         "    if runs:",
         "        frames.append(pd.DataFrame(percentile_ranks(tpm[runs].to_numpy(dtype=float)), index=GENES, columns=runs))",
@@ -174,7 +176,7 @@ def main() -> None:
         "bm = meta[meta.study == BUILD]",
         "bfd2_gone = bm.condition_group.str.contains('bfd2', case=False)",
         "stress = bm.condition_group.str.contains('alkaline', case=False)",
-        "tpm_b = pd.read_parquet(snap / 'rna/matrices' / BUILD / 'salmon_ME49_host.parquet')['tpm'].reindex(GENES)",
+        "tpm_b = load_salmon(BUILD)[1].reindex(GENES)",
         "L = np.log2(tpm_b + 1)",
         "wt_up, wt_down = bm.index[~bfd2_gone & stress].tolist(), bm.index[~bfd2_gone & ~stress].tolist()",
         "ko_up = bm.index[bfd2_gone & stress].tolist()",
@@ -322,7 +324,7 @@ def main() -> None:
         "    lines = ['| ' + ' | '.join(cols) + ' |', '|' + '|'.join('---' for _ in cols) + '|']",
         "    return '\\n'.join(lines + ['| ' + ' | '.join(str(v) for v in r) + ' |' for r in frame.itertuples(index=False)])",
         "readme = [f'# Condition fingerprints {VERSION} (instruction 75)', '',",
-        "    'Notebook: `notebooks/condition_fingerprints_" + DATE + ".ipynb` (executed). Builder: '",
+        "    'Notebook: `notebooks/condition_fingerprints_" + DATE + opt.suffix + ".ipynb` (executed). Matrices: ' + MATRIX_MODE + '. Builder: '",
         "    '`scripts/build_condition_fingerprints_notebook.py`. Snapshot ' + snap.name + f', {R.shape[1]} bulk runs scored.', '',",
         "    '## Validation on held-out studies', '', md(validation[['axis', 'built_on', 'tested_on', 'value', 'chance', 'p', 'detail', 'ships']]), '',",
         "    '## Removing the converter under stress', '', md(converter), '',",

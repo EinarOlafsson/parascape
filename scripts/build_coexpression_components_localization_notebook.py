@@ -22,20 +22,28 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from notebook_runner import ExecutedNotebook  # noqa: E402
+from notebook_runner import ExecutedNotebook, rna_matrix_lines, rna_run_options, snapshot_line  # noqa: E402
 
 DATE = "2026_11_06"
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(REPO, "results", f"coexpression_components_localization_{DATE}")
-NB = os.path.join(REPO, "notebooks", f"coexpression_components_localization_{DATE}.ipynb")
 MARKERS = "/media/carruthers/mnt3/claude/toxoplasma_projects/datasets/sources/barylyuk2020_mmc5/mmc5.xls"
 
 
-def main() -> None:
+def main(argv=None) -> None:
+    opt = rna_run_options(argv)
+    base = opt.out_root or REPO
+    OUT = os.path.join(base, "results", f"coexpression_components_localization_{DATE}{opt.suffix}")
+    NB = os.path.join(base, "notebooks", f"coexpression_components_localization_{DATE}{opt.suffix}.ipynb")
     os.makedirs(OUT, exist_ok=True)
+    # The frozen-test budget is read from the repository log but spent in a copy beside the outputs,
+    # so a rebuild never appends to results/harness_holdout_log.jsonl.
+    holdout = os.path.join(OUT, "harness_holdout_log.jsonl")
+    if not os.path.exists(holdout):
+        import shutil
+        shutil.copyfile(os.path.join(REPO, "results", "harness_holdout_log.jsonl"), holdout)
     sys.path.insert(0, REPO)
     nb = ExecutedNotebook("Co-expression places proteins: localization from RNA alone",
-                          namespace={"REPO": REPO, "OUT": OUT, "MARKERS": MARKERS})
+                          namespace={"REPO": REPO, "OUT": OUT, "MARKERS": MARKERS, "HOLDOUT": holdout})
     nb.md(
         "**The question.** Can co-expression across the uniformly reprocessed RNA-seq, and nothing "
         "else, tell which compartment a protein is in? (instruction 71, product 1; instruction 70.08).",
@@ -58,9 +66,9 @@ def main() -> None:
         "nodes = pd.read_parquet(os.path.join(REPO, 'parascape/data/nodes.parquet')).set_index('gene_id')",
         "GENES = nodes.index.astype(str).tolist()",
         "BASE = Path('/nas_mnt/carruthers/Einar/parascape_omics')",
-        "snap = sorted(p for p in (BASE / 'app_snapshots').iterdir()",
-        "              if re.fullmatch(r'\\d{8}T\\d{6}Z-\\d+', p.name) and (p / 'rna/snapshot.json').exists()",
-        "              and (p / 'rna/sample_design.tsv').exists())[-1]   # a snapshot still being written is skipped",
+        snapshot_line(opt.snapshot, "snap", "(BASE / 'app_snapshots')",
+                      " and (p / 'rna/sample_design.tsv').exists()") + "   # a snapshot still being written is skipped",
+        *rna_matrix_lines(opt.matrices),
         "design = pd.read_csv(snap / 'rna/sample_design.tsv', sep='\\t', dtype=str)",
         "design = design[design.processing_status == 'verified'].drop_duplicates('run_accession')",
         "SINGLE_CELL = {'GSE229505', 'GSE346252', 'PRJNA1047766', 'PRJDB12314', 'PRJNA1053644', 'GSE145800', 'GSE145080'}",
@@ -77,10 +85,9 @@ def main() -> None:
         "count = np.zeros((n, n), dtype=np.uint8)",
         "used = []",
         "for study, sd in design.groupby('study'):",
-        "    path = snap / 'rna/matrices' / study / 'salmon_ME49_host.parquet'",
-        "    if not path.exists():",
+        "    if study not in HOST_BUILD:",
         "        continue",
-        "    tpm = pd.read_parquet(path)['tpm'].reindex(GENES)",
+        "    tpm = load_salmon(study)[1].reindex(GENES)",
         "    runs = [r for r in sd.run_accession if r in tpm.columns and tpm[r].notna().any() and tpm[r].sum() > 0]",
         "    if len(runs) < 6:",
         "        continue",
@@ -96,7 +103,7 @@ def main() -> None:
         "    idx = np.flatnonzero(keep)",
         "    total[np.ix_(idx, idx)] += ranks",
         "    count[np.ix_(idx, idx)] += 1",
-        "    used.append(dict(study=study, runs=len(runs), genes=int(keep.sum())))",
+        "    used.append(dict(study=study, runs=len(runs), genes=int(keep.sum()), host_build=HOST_BUILD[study]))",
         "    del C, ranks, R",
         "used = pd.DataFrame(used)",
         "consensus = np.where(count > 0, total / np.maximum(count, 1), np.nan).astype(np.float32)",
@@ -150,7 +157,7 @@ def main() -> None:
         "    y = (niche == n_)",
         "    r = H.run_question(q, labels=y, features=features, families=families, groups=groups,",
         "                       strategies=[H.Strategy.of('boosted trees, uniform co-expression components', 'hist_gbt', max_iter=150)],",
-        "                       seed=2, importance_repeats=1, log_path=os.path.join(REPO, H.HOLDOUT_LOG))",
+        "                       seed=2, importance_repeats=1, log_path=HOLDOUT)",
         "    cv, ft = r.cross_validated, r.frozen_test or {}",
         "    rows.append(dict(niche=n_, markers=int(y.sum()), with_components=int(features.loc[y[y].index].notna().all(axis=1).sum()),",
         "                     coexp_cv_auc=round(cv['roc_auc'], 3), coexp_test_auc=round(ft.get('roc_auc', np.nan), 3),",

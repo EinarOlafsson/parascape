@@ -19,16 +19,19 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from notebook_runner import ExecutedNotebook  # noqa: E402
+from notebook_runner import ExecutedNotebook, rna_matrix_lines, rna_run_options, snapshot_line  # noqa: E402
 
 DATE = "2026_11_08"
 VERSION = "v1"
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(REPO, "results", f"strain_fingerprint_{DATE}")
-NB = os.path.join(REPO, "notebooks", f"strain_fingerprint_{DATE}.ipynb")
 
 
-def main() -> None:
+def main(argv=None) -> None:
+    opt = rna_run_options(argv)
+    base = opt.out_root or REPO
+    OUT = os.path.join(base, "results", f"strain_fingerprint_{DATE}{opt.suffix}")
+    NB = os.path.join(base, "notebooks", f"strain_fingerprint_{DATE}{opt.suffix}.ipynb")
+    sys.path.insert(0, REPO)
     os.makedirs(OUT, exist_ok=True)
     nb = ExecutedNotebook("Condition fingerprints: strain type (positive control)",
                           namespace={"REPO": REPO, "OUT": OUT, "VERSION": VERSION})
@@ -48,8 +51,8 @@ def main() -> None:
             "nodes = pd.read_parquet(os.path.join(REPO, 'parascape', 'data', 'nodes.parquet'))",
             "GENES = nodes.gene_id.astype(str).tolist()",
             "BASE = Path('/nas_mnt/carruthers/Einar/parascape_omics')",
-            "snap = sorted(p for p in (BASE / 'app_snapshots').iterdir()",
-            "              if re.fullmatch(r'\\d{8}T\\d{6}Z-\\d+', p.name) and (p / 'rna/snapshot.json').exists())[-1]",
+            snapshot_line(opt.snapshot, "snap", "(BASE / 'app_snapshots')"),
+            *rna_matrix_lines(opt.matrices),
             "design = pd.read_csv(snap / 'rna/sample_design.tsv', sep='\\t', dtype=str)",
             "design = design[design.processing_status == 'verified']",
             "SINGLE_CELL = {'GSE229505', 'GSE346252', 'PRJNA1047766', 'PRJDB12314', 'PRJNA1053644', 'GSE145800', 'GSE145080'}",
@@ -81,7 +84,8 @@ def main() -> None:
             "print(design.strain_type.value_counts(dropna=False).to_dict())",
             "per_study = design.dropna(subset=['strain_type']).groupby('study').strain_type.agg(lambda s: ','.join(sorted(set(s))))",
             "print(len(per_study), 'studies state a type;', int(per_study.str.contains(',').sum()), 'state more than one')")
-    nb.md("## 2 · Every run as within-sample ranks", "Salmon TPM on ME49 + host, parasite genes, percentile ranks.")
+    nb.md("## 2 · Every run as within-sample ranks", "Salmon TPM under the ME49 + host convention (human + mouse, or the study own host species), "
+          "parasite genes, percentile ranks.")
     nb.code("def percentile_ranks(X):",
             "    out = np.full(X.shape, np.nan)",
             "    for j in range(X.shape[1]):",
@@ -91,10 +95,9 @@ def main() -> None:
             "    return out",
             "frames = []",
             "for study, sd in design.groupby('study'):",
-            "    path = snap / 'rna/matrices' / study / 'salmon_ME49_host.parquet'",
-            "    if not path.exists():",
+            "    if study not in HOST_BUILD:",
             "        continue",
-            "    tpm = pd.read_parquet(path)['tpm'].reindex(GENES)",
+            "    tpm = load_salmon(study)[1].reindex(GENES)",
             "    runs = [r for r in sd.run_accession if r in tpm.columns]",
             "    if runs:",
             "        frames.append(pd.DataFrame(percentile_ranks(tpm[runs].to_numpy(dtype=float)), index=GENES, columns=runs))",
@@ -124,7 +127,8 @@ def main() -> None:
             "    cents = {t: Xtr.loc[genes, ytr == t].mean(axis=1) for t in sorted(set(ytr))}",
             "    C = pd.DataFrame(cents)",
             "    corr = pd.DataFrame({t: Xte.loc[genes].corrwith(C[t]) for t in C}, index=Xte.columns)",
-            "    return corr.idxmax(axis=1), corr",
+            "    # A run with no defined correlation (constant ranks) gets no call; pandas 3 raises on all-NA rows.",
+            "    return corr.dropna(how='all').idxmax(axis=1).reindex(corr.index), corr",
             "rows = []",
             "for study in sorted(labelled.study.unique()):",
             "    te = labelled.index[labelled.study == study]",
@@ -171,7 +175,8 @@ def main() -> None:
             "ann['type_validated'] = ann.strain_type_inferred.isin(validated)",
             "ann.to_csv(os.path.join(OUT, 'annotations.tsv'), sep='\\t', index=False)",
             "json.dump(dict(summary=summary, snapshot=snap.name, version=VERSION, annotated_runs=len(ann),",
-            "               stated=design.strain_type.value_counts().to_dict()), open(os.path.join(OUT, 'summary.json'), 'w'), indent=1)",
+            "               stated=design.strain_type.value_counts().to_dict(), matrices=MATRIX_MODE,",
+            "               host_builds={s: v for s, v in HOST_BUILD.items() if v != 'ME49_host'}), open(os.path.join(OUT, 'summary.json'), 'w'), indent=1)",
             "ann.groupby(['study', 'strain_type_inferred']).size().unstack(fill_value=0)")
     nb.write(NB)
 

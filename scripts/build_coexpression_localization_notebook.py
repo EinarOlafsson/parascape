@@ -8,9 +8,13 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
-from notebook_runner import ExecutedNotebook  # noqa: E402
+from notebook_runner import ExecutedNotebook, rna_matrix_lines, rna_run_options, snapshot_line  # noqa: E402
 
+OPT = rna_run_options()
+BASE_OUT = Path(OPT.out_root) if OPT.out_root else ROOT
+NAME = 'coexpression_localization_2026_11_04' + OPT.suffix
 nb = ExecutedNotebook('Co-expression across studies as localization evidence')
 nb.md('# Co-expression across studies as localization evidence',
       'Instruction 71, product 1 (Einar, 2026-11-04). Genes of one compartment are made together in the cell cycle '
@@ -29,18 +33,18 @@ nb.code('import json, re, hashlib',
         'from pathlib import Path',
         'import numpy as np, pandas as pd',
         "SNAP_ROOT = Path('/nas_mnt/carruthers/Einar/parascape_omics/app_snapshots')",
-        "snap = sorted(p for p in SNAP_ROOT.iterdir() if re.fullmatch(r'\\d{8}T\\d{6}Z-\\d+', p.name) and (p / 'rna/snapshot.json').exists())[-1]",
+        snapshot_line(OPT.snapshot, "snap", "SNAP_ROOT"),
+        *rna_matrix_lines(OPT.matrices),
         "meta = json.loads((snap / 'rna/snapshot.json').read_text())",
-        "OUT = Path('results/coexpression_localization_2026_11_04'); OUT.mkdir(parents=True, exist_ok=True)",
+        f"OUT = Path({str(BASE_OUT / 'results' / NAME)!r}); OUT.mkdir(parents=True, exist_ok=True)",
         "print(snap.name, meta['verified_runs'], 'verified runs;', meta['normalization'])")
 nb.code('MIN_READS, MIN_SAMPLES = 1e6, 6',
         'studies = {}',
-        "for f in sorted((snap / 'rna/matrices').glob('*/salmon_ME49_host.parquet')):",
-        '    m = pd.read_parquet(f)',
-        "    counts, tpm = m['count'], m['tpm']",
+        "for study in sorted(HOST_BUILD):",
+        '    counts, tpm = load_salmon(study)[:2]',
         '    keep = counts.columns[counts.sum() >= MIN_READS]',
         '    if len(keep) >= MIN_SAMPLES:',
-        '        studies[f.parent.name] = np.log2(tpm[keep].astype(float) + 1)',
+        '        studies[study] = np.log2(tpm[keep].astype(float) + 1)',
         "summary = pd.DataFrame({'samples': {s: v.shape[1] for s, v in studies.items()}}).sort_values('samples', ascending=False)",
         "print(len(studies), 'studies,', int(summary.samples.sum()), 'samples')",
         'summary.T')
@@ -208,10 +212,10 @@ nb.code('rows = []',
         '    rows += [(g, genes[j], float(score[i, j]), int(support[i, j])) for j in top if np.isfinite(s[j])]',
         "neighbours = pd.DataFrame(rows, columns=['gene', 'partner', 'combined_percentile', 'study_support'])",
         "neighbours.to_parquet(OUT / 'coexpression_neighbours.parquet', index=False)",
-        "(OUT / 'provenance.json').write_text(json.dumps(dict(snapshot=snap.name, studies=list(studies), min_reads=MIN_READS,",
+        "(OUT / 'provenance.json').write_text(json.dumps(dict(snapshot=snap.name, studies=list(studies), matrices=MATRIX_MODE, host_builds={s: HOST_BUILD[s] for s in studies if HOST_BUILD[s] != 'ME49_host'}, min_reads=MIN_READS,",
         "    min_samples=MIN_SAMPLES, rule='per-study Pearson on log2(TPM+1), top 5000 variable expressed genes, percentile ranks, mean over studies',",
         "    provenance_family='uniform_rnaseq_coexpression', excluded_sources=['lopit_tgon (truth only)'],",
         "    truth='Barylyuk 2020 mmc5 markers (curation grade)'), indent=2) + '\\n')",
         "print(len(neighbours), 'neighbour rows for', neighbours.gene.nunique(), 'genes')")
 
-nb.write(str(ROOT / 'notebooks/coexpression_localization_2026_11_04.ipynb'))
+nb.write(str(BASE_OUT / 'notebooks' / (NAME + '.ipynb')))

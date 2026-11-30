@@ -7,11 +7,15 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
-from notebook_runner import ExecutedNotebook  # noqa: E402
+from notebook_runner import ExecutedNotebook, rna_matrix_lines, rna_run_options, snapshot_line  # noqa: E402
 
 #: The build date: names the notebook and the results folder; each rebuild keeps the older ones.
 DATE = '2026_11_06'
+OPT = rna_run_options()
+BASE_OUT = Path(OPT.out_root) if OPT.out_root else ROOT
+NAME = f'rna_sample_quality_{DATE}{OPT.suffix}'
 
 nb = ExecutedNotebook('Per-sample quality score for the uniform RNA-seq reprocessing', namespace={'DATE': DATE})
 nb.md('# Per-sample quality score for the uniform RNA-seq reprocessing',
@@ -52,34 +56,36 @@ nb.code('import json, re, gzip',
         'from scipy.stats import spearmanr',
         "BASE = Path('/nas_mnt/carruthers/Einar/parascape_omics')",
         "SNAP_ROOT = BASE / 'app_snapshots'",
-        "snap = sorted(p for p in SNAP_ROOT.iterdir() if re.fullmatch(r'\\d{8}T\\d{6}Z-\\d+', p.name) and (p / 'rna/snapshot.json').exists())[-1]",
+        snapshot_line(OPT.snapshot, "snap", "SNAP_ROOT"),
+        *rna_matrix_lines(OPT.matrices),
         "meta = json.loads((snap / 'rna/snapshot.json').read_text())",
         "RUNS = BASE / 'rnaseq'",
-        f"OUT = Path('results/rna_sample_quality_{DATE}'); OUT.mkdir(parents=True, exist_ok=True)",
+        f"OUT = Path({str(BASE_OUT / 'results' / NAME)!r}); OUT.mkdir(parents=True, exist_ok=True)",
         "design = pd.read_csv(snap / 'rna/sample_design.tsv', sep='\\t', dtype=str)",
         "design['key'] = design.study + '/' + design.run_accession; design = design.set_index('key')",
         "print(snap.name, meta['verified_runs'], 'verified runs in snapshot')",
-        "tx2gene = pd.read_csv(BASE / 'references/ME49_host/tx2gene.tsv', sep='\\t', header=None, names=['tx', 'gene']).set_index('tx').gene")
+        "# One transcript-to-gene table per host build (ME49_host, or the study own species build).",
+        "TX2GENE = {ref: pd.read_csv(BASE / f'references/{ref}/tx2gene.tsv', sep='\\t', header=None, names=['tx', 'gene']).set_index('tx').gene",
+        "           for ref in sorted(set(HOST_BUILD.values()))}")
 
 nb.md('## 3 · Raw metrics per run',
       'Matrix-derived metrics come from the snapshot (the numbers users actually get); mapping and library-type metrics come from the '
       'run salmon files. Kallisto transcripts are summed to genes with the same transcript-to-gene table; only parasite genes '
       'are compared (the kallisto index contains the host too), and TPM scale differences do not matter for a rank correlation.')
 nb.code("rows, logs, tpms = [], {}, {}",
-        "for f in sorted((snap / 'rna/matrices').glob('*/salmon_ME49_host.parquet')):",
-        "    study = f.parent.name; m = pd.read_parquet(f)",
-        "    smp = pd.read_csv(f.parent / 'salmon_ME49_host_samples.tsv', sep='\\t', dtype=str).set_index('run_accession')",
-        "    for run in m['count'].columns:",
-        "        cnt, tpm = m['count'][run].astype(float), m['tpm'][run].astype(float)",
+        "for study in sorted(HOST_BUILD):",
+        "    m_count, m_tpm, _, smp = load_salmon(study); smp = smp.set_index('run_accession')",
+        "    for run in m_count.columns:",
+        "        cnt, tpm = m_count[run].astype(float), m_tpm[run].astype(float)",
         "        hs = smp['host_share'].get(run) if 'host_share' in smp else None",
-        "        rows.append(dict(key=study + '/' + run, run=run, study=study, parasite_reads=cnt.sum(), genes_detected=int((tpm >= 1).sum()),",
+        "        rows.append(dict(key=study + '/' + run, run=run, study=study, host_build=HOST_BUILD[study], parasite_reads=cnt.sum(), genes_detected=int((tpm >= 1).sum()),",
         "                         n_genes=len(tpm), host_share=float(hs) if hs not in (None, '') and pd.notna(hs) else np.nan))",
         "        tpms[study + '/' + run] = tpm",
         "q = pd.DataFrame(rows).set_index('key')",
         "q['parasite_share'] = 1 - q.host_share",
         "q = q.join(design[['condition_group', 'replicate_label', 'control_role']])",
         "def salmon_stats(r):",
-        "    d = RUNS / q.loc[r, 'study'] / q.loc[r, 'run'] / 'salmon_ME49_host'",
+        "    d = RUNS / q.loc[r, 'study'] / q.loc[r, 'run'] / ('salmon_' + q.loc[r, 'host_build'])",
         "    out = dict(total_reads=np.nan, mapping_rate=np.nan, compatible_ratio=np.nan)",
         "    try:",
         "        mi = json.loads((d / 'aux_info/meta_info.json').read_text())",
@@ -90,12 +96,12 @@ nb.code("rows, logs, tpms = [], {}, {}",
         "    return out",
         "q = q.join(pd.DataFrame({r: salmon_stats(r) for r in q.index}).T.astype(float))",
         "def kallisto_corr(r):",
-        "    p = RUNS / q.loc[r, 'study'] / q.loc[r, 'run'] / 'kallisto_ME49_host' / 'abundance.tsv.gz'",
+        "    p = RUNS / q.loc[r, 'study'] / q.loc[r, 'run'] / ('kallisto_' + q.loc[r, 'host_build']) / 'abundance.tsv.gz'",
         "    if not p.exists(): p = p.with_suffix('')",
         "    if not p.exists(): return np.nan",
         "    try: k = pd.read_csv(p, sep='\\t', index_col=0)",
         "    except Exception: return np.nan",
-        "    g = k.tpm.groupby(tx2gene.reindex(k.index).values).sum()",
+        "    g = k.tpm.groupby(TX2GENE[q.loc[r, 'host_build']].reindex(k.index).values).sum()",
         "    both = tpms[r].index.intersection(g.index)",
         "    return spearmanr(tpms[r][both], g[both])[0] if len(both) > 100 else np.nan",
         "q['salmon_kallisto_rho'] = [kallisto_corr(r) for r in q.index]",
@@ -195,14 +201,14 @@ nb.md('**Reading it:** a positive correlation means the cheap, replicate-free me
       'See the numbers above and the README for the plain conclusion.')
 
 nb.md('## 8 · Write outputs')
-nb.code("cols = ['study', 'condition_group', 'total_reads', 'mapping_rate', 'parasite_reads', 'host_share', 'parasite_share', 'genes_detected',",
+nb.code("cols = ['study', 'host_build', 'condition_group', 'total_reads', 'mapping_rate', 'parasite_reads', 'host_share', 'parasite_share', 'genes_detected',",
         "        'compatible_ratio', 'salmon_kallisto_rho', 'replicate_rho', 'group_size'] + list(SC.values()) + ['n_components', 'quality', 'quality_no_replicate', 'flags']",
         "q.index.name = 'key'",
         "q[['run'] + cols].sort_values(['study', 'run']).to_csv(OUT / 'sample_quality.tsv', sep='\\t', index=False, float_format='%.5g')",
         "qs = q.quality.quantile([.25, .5, .75]).round(3).tolist()",
         "readme = f'''# Per-sample RNA-seq quality (v0, {DATE.replace(\"_\", \"-\")})",
         "",
-        "Built by scripts/build_rna_sample_quality_notebook.py (notebook: notebooks/rna_sample_quality_{DATE}.ipynb) from snapshot {snap.name}.",
+        "Built by scripts/build_rna_sample_quality_notebook.py (notebook: notebooks/{OUT.name}.ipynb) from snapshot {snap.name}; matrices: {MATRIX_MODE}.",
         "{len(q)} verified runs scored; quality quartiles {qs[0]} / {qs[1]} / {qs[2]}; {int((q['flags'] != '').sum())} flagged.",
         "",
         "## Formula",
@@ -234,5 +240,5 @@ nb.code("cols = ['study', 'condition_group', 'total_reads', 'mapping_rate', 'par
         "(OUT / 'README.md').write_text(readme)",
         "print(readme[:300])")
 
-nb.write(f'notebooks/rna_sample_quality_{DATE}.ipynb')
+nb.write(str(BASE_OUT / 'notebooks' / (NAME + '.ipynb')))
 print('wrote notebook')

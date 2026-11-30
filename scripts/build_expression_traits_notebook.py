@@ -11,8 +11,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
-from notebook_runner import ExecutedNotebook  # noqa: E402
+from notebook_runner import ExecutedNotebook, rna_matrix_lines, rna_run_options  # noqa: E402
 
+OPT = rna_run_options()
+BASE_OUT = Path(OPT.out_root) if OPT.out_root else ROOT
+NAME = 'expression_traits_2026_11_06' + OPT.suffix
 nb = ExecutedNotebook('Expression columns of the information map')
 
 nb.md('# Expression columns of the information map',
@@ -43,9 +46,10 @@ nb.code('import itertools, json, re, unicodedata',
         "SNAP_ROOT = Path('/nas_mnt/carruthers/Einar/parascape_omics/app_snapshots')",
         "snaps = sorted(p for p in SNAP_ROOT.iterdir()",
         "               if re.fullmatch(r'\\d{8}T\\d{6}Z-\\d+', p.name) and (p / 'rna/snapshot.json').exists())",
-        'SNAP = snaps[-1]',
+        f"SNAP = (SNAP_ROOT / {OPT.snapshot!r}) if {OPT.snapshot!r} else snaps[-1]",
+        *rna_matrix_lines(OPT.matrices, snap='SNAP'),
         "META = json.loads((SNAP / 'rna/snapshot.json').read_text())",
-        "OUT = Path('results/expression_traits_2026_11_06'); OUT.mkdir(parents=True, exist_ok=True)",
+        f"OUT = Path({str(BASE_OUT / 'results' / NAME)!r}); OUT.mkdir(parents=True, exist_ok=True)",
         "print('snapshot', SNAP.name)",
         "print(META['verified_runs'], 'verified runs of', META['planned_runs'], 'planned;', len(META['studies']), 'studies')",
         "print('normalization:', META['normalization'])",
@@ -55,7 +59,7 @@ nb.code("UNIVERSE = pd.read_parquet('parascape/data/nodes.parquet', columns=['ge
         "GENES = UNIVERSE.gene_id.tolist(); PRODUCT = dict(zip(UNIVERSE.gene_id, UNIVERSE['product'].astype(str)))",
         "design = pd.read_csv(SNAP / 'rna/sample_design.tsv', sep='\\t', low_memory=False)",
         "quality = pd.read_csv('results/rna_sample_quality_2026_11_04/sample_quality.tsv', sep='\\t')",
-        "MATRIX_STUDIES = sorted(p.name for p in (SNAP / 'rna/matrices').iterdir() if (p / 'salmon_ME49_host.parquet').exists())",
+        "MATRIX_STUDIES = sorted(HOST_BUILD)",
         "print(len(GENES), 'genes in the universe;', len(MATRIX_STUDIES), 'studies with a salmon ME49_host matrix')",
         "print(len(design), 'design rows;', len(quality), 'runs with a quality score')")
 
@@ -277,8 +281,7 @@ nb.code('MATRICES = SNAP / "rna/matrices"',
         '    return out',
         '',
         'def load_study(study, runs):',
-        '    m = pd.read_parquet(MATRICES / study / "salmon_ME49_host.parquet")',
-        '    tpm = m["tpm"].astype("float32").reindex(GENES)',
+        '    tpm = load_salmon(study)[1].astype("float32").reindex(GENES)',
         '    present = [r for r in runs if r in tpm.columns]',
         '    return np.log2(tpm[present].to_numpy(dtype="float64") + 1.0), present',
         '',
@@ -857,7 +860,7 @@ nb.code('def md_table(df):',
 
 nb.code('README = f"""# Expression tier-2 columns of the information map (2026-11-05)',
         '',
-        'Built by `scripts/build_expression_traits_notebook.py`; notebook `notebooks/expression_traits_2026_11_06.ipynb`.',
+        'Built by `scripts/build_expression_traits_notebook.py`; notebook `notebooks/{OUT.name}.ipynb`; matrices `{MATRIX_MODE}`.',
         'Snapshot `{SNAP.name}` ({META["verified_runs"]} verified runs of {META["planned_runs"]} planned).',
         'Values come from the uniform reprocessing only: salmon, ME49_host reference, parasite genes, TPM reclosed',
         'to a million within the parasite genes, `log2(TPM + 1)`. Author-deposited matrices are not mixed in.',
@@ -1015,5 +1018,5 @@ nb.code('passes = int((known.verdict == "pass").sum()); weak = int(known.verdict
         "print()",
         "print('written to', OUT)")
 
-nb.write(str(ROOT / 'notebooks/expression_traits_2026_11_06.ipynb'))
+nb.write(str(BASE_OUT / 'notebooks' / (NAME + '.ipynb')))
 print('notebook written')

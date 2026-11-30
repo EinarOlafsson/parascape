@@ -89,3 +89,59 @@ class ExecutedNotebook:
         with open(path, "w") as fh:
             json.dump(nb, fh, indent=1)
         return path
+
+
+# --------------------------------------------------------------------------- RNA matrix convention
+#: The suffix of the 2026-11-29 rebuilds that include the studies quantified against their own host
+#: species (rat, pig, hamster, cow); appended to each builder's results folder and notebook name so
+#: the earlier outputs are never overwritten.
+HOSTS_SUFFIX = "_hosts_2026_11_29"
+
+
+def rna_run_options(argv=None, suffix: str = HOSTS_SUFFIX):
+    """Options shared by the RNA notebook builders: output suffix, matrix selection, snapshot pin.
+
+    ``--matrices convention`` (default) reads every study under the ``ME49_host`` convention through
+    ``parascape.expression_contrast.load`` -- the study's own-species host build where it has no
+    human/mouse one. ``--matrices human_mouse`` keeps only studies with the combined human + mouse
+    ``ME49_host`` build, the selection used before 2026-11-29 (kept for like-for-like comparison).
+    Unknown arguments are an error, never ignored.
+    """
+    import argparse
+    p = argparse.ArgumentParser()
+    p.add_argument("--suffix", default=suffix,
+                   help="appended to the results folder and notebook name (default %(default)s)")
+    p.add_argument("--matrices", choices=("convention", "human_mouse"), default="convention")
+    p.add_argument("--snapshot", default="",
+                   help="app snapshot folder name to read (default: the newest complete one)")
+    p.add_argument("--out-root", default="",
+                   help="write results/ and notebooks/ under this folder instead of the repository")
+    return p.parse_args(argv)
+
+
+def rna_matrix_lines(mode: str, snap: str = "snap") -> list:
+    """Notebook code that selects studies and reads salmon matrices under the ME49_host convention.
+
+    Defines ``HOST_BUILD`` (study -> build on disk) and ``load_salmon(study)`` -> (counts, tpm,
+    lengths, samples), parasite genes only, TPM closed over parasite genes.
+    """
+    return [
+        "from parascape import expression_contrast as EC",
+        f"MATRIX_MODE = {mode!r}   # 'convention': own-species host build where a study has no human/mouse one; "
+        "'human_mouse': combined ME49_host build only (pre 2026-11-29 selection)",
+        f"_av = EC.available(str({snap} / 'rna'))",
+        "_av = _av[_av.quantifier == 'salmon']",
+        "_av = _av[_av.convention == 'ME49_host'] if MATRIX_MODE == 'convention' else _av[_av.reference == 'ME49_host']",
+        "HOST_BUILD = _av.drop_duplicates('study').set_index('study').reference.to_dict()",
+        f"def load_salmon(study): return EC.load(study, 'salmon', 'ME49_host', root=str({snap} / 'rna'))",
+        "print(len(HOST_BUILD), 'studies with a salmon ME49_host-convention matrix;',",
+        "      sum(v != 'ME49_host' for v in HOST_BUILD.values()), 'on their own host build:',",
+        "      {s: v for s, v in HOST_BUILD.items() if v != 'ME49_host'})",
+    ]
+
+
+def snapshot_line(pin: str, var: str, root: str, extra: str = "") -> str:
+    """``var = ...`` choosing the pinned snapshot, or the newest complete one as before."""
+    newest = (f"sorted(p for p in {root}.iterdir() if re.fullmatch(r'\\d{{8}}T\\d{{6}}Z-\\d+', p.name) "
+              f"and (p / 'rna/snapshot.json').exists(){extra})[-1]")
+    return f"{var} = ({root} / {pin!r}) if {pin!r} else {newest}"
