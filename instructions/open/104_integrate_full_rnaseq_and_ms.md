@@ -95,3 +95,14 @@ Einar's words: "Check the literature for more rna seq, ms, etc. after the releas
   - [x] ship in the next data release: ParaScape 0.0.15.0, 2026-11-29 (PyPI, Hugging Face, GitHub).
   - [x] design, implement and test: 1af132bd, full suite 7,902 passed. Live snapshot worker swapped 2026-11-29 (backup refresh_rna_snapshot.py.before-host-builds-20261129); host-aware snapshot building.
   - [ ] Decide with Einar: six analysis notebook builders still read only `salmon_ME49_host.parquet`, so they leave the 6 own-host studies out. Switching them to `expression_contrast.load(..., 'ME49_host')` would CHANGE published analyses (more studies), so they stay pinned until he says. The builders: build_expression_traits, build_strain_fingerprint, build_coexpression_components_localization, build_coexpression_localization, build_rna_sample_quality, build_condition_fingerprints.
+
+## 2026-11-29 evening, Einar's decisions on the rescan's other omics
+
+- Chromatin (20 studies, 185 runs, 698 GB; ChIP, ATAC, MNase, Hi-C): "Build a peak pipeline (Recommended)".
+  - Align to ME49, call peaks, and summarise per gene (promoter signal per study) as new columns.
+  - Start with the ATAC and ChIP studies; report before any release.
+  - [ ] tools and environment  [ ] pipeline + positive control  [ ] queue  [ ] per-gene columns  [ ] report
+- RNA binding/modification (16 studies): "Process the RIP/MeRIP ones".
+  - Quantify per-gene enrichment of IP over input for the RIP-seq and MeRIP studies (8) as new columns.
+  - The others (m5C, pseudouridine, MPRA, small RNA) stay recorded.
+  - [ ] pair IP and input runs  [ ] quantify (same salmon pipeline)  [ ] enrichment columns + positive control  [ ] report
