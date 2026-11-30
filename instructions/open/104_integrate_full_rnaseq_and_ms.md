@@ -116,3 +116,11 @@ Einar's words: "Check the literature for more rna seq, ms, etc. after the releas
   - 48 GB retries (PXD000297, PXD033120): after the MS queue, one at a time.
   - PXD052656: test each run, exclude the unreadable ones, search the rest.
   - Release 0.0.16.0: after MS + chromatin, with the RIP/MeRIP enrichment, each validated.
+
+## 2026-11-30 Einar: discovery watchdog, the progress list, inference strategies
+
+Einar's words, in short: keep downloading the new datasets; add a watchdog that checks for new datasets automatically, prepares and download-tests them, and keeps a catalogue of omics and IP-MS for Toxoplasma, other human-pathogenic apicomplexans, Giardia and Trypanosoma, and for the hosts human, mouse, rat, cat, dog, hamster, cow and sheep, each with a list of download-tested datasets; implement all ParaScape software items; keep working on inference strategies (clustering, feature importance for specific labels), consulting the spaCR sessions.
+
+- [ ] discovery watchdog: scripts/discovery, a daily systemd timer, per-organism catalogues in catalogue/discovery/. Host studies limited to infection-related ones (recommended default).
+- [ ] software inventory (instructions/open/SOFTWARE_INVENTORY_2026_11_30.md) and implementation, item by item.
+- [ ] inference: spaCR lessons requested from "spacr work"; then E17, per-label feature importance with stability and shuffled-label controls.
