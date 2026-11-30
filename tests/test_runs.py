@@ -196,3 +196,20 @@ def test_qcut_raising_outright_is_also_one_bin(monkeypatch):
     said = []
     v = R.bin_column(pd.Series([3.0] * 10), bins=4, log=said.append)
     assert set(v) == {"all one value"} and any("one bin" in m for m in said)
+
+
+def test_bin_labels_carry_no_float_noise_and_stay_distinct():
+    """53, 2026-11-14: the mouse parasite-facing legend read `(-2.2199999999999998, -0.24]`, because
+    qcut raises its own precision when two rounded edges would collide and writes the float noise."""
+    rng = np.random.default_rng(0)
+    values = pd.Series(np.r_[rng.normal(-1.0, 0.6, 500), [-2.2199999999999998, -0.2400001, -0.24]])
+    v = R.bin_column(values, bins=5)
+    labels = {x for x in v if x}
+    assert len(labels) == 5, "every bin keeps its own label"
+    for x in labels:
+        for edge in x.strip("(]").split(", "):
+            assert len(edge.lstrip("-").replace(".", "").lstrip("0")) <= 6, x
+    # Tight edges still read apart: more digits only where they are needed.
+    close = R.bin_column(pd.Series(np.linspace(1.0001, 1.0009, 90)), bins=3)
+    assert len({x for x in close if x}) == 3
+    assert all("e" not in x for x in close if x)

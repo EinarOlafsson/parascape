@@ -181,6 +181,23 @@ class RunStore:
         return self.runs
 
 
+def _interval_labels(intervals) -> list:
+    """Interval labels a person can read: `(-2.22, -0.24]`, not `(-2.2199999999999998, -0.24]`.
+
+    qcut is asked for two decimals but raises its own precision when rounding would collide two
+    edges, and its labels then carry the float noise of that raised precision. Here each edge is
+    written with the fewest significant digits (at least three) that keep every edge distinct, so
+    two bins never read the same and none reads like a typing error. The bins themselves are not
+    changed; only the words for them are.
+    """
+    edges = sorted({float(i.left) for i in intervals} | {float(i.right) for i in intervals})
+    for digits in range(3, 17):
+        shown = {e: f"{e:.{digits}g}" for e in edges}
+        if len(set(shown.values())) == len(edges):
+            break
+    return [f"({shown[float(i.left)]}, {shown[float(i.right)]}]" for i in intervals]
+
+
 def bin_column(values, bins: int = 5, log=None) -> pd.Series:
     """A numeric column as a categorical one, labeled by its ranges.
 
@@ -215,7 +232,7 @@ def bin_column(values, bins: int = 5, log=None) -> pd.Series:
         if log:
             log("every value is the same, so there is one bin")
         return out
-    text = cats.astype(str)
+    text = cats.map(dict(zip(cats.cat.categories, _interval_labels(cats.cat.categories)))).astype(str)
     # Any remaining unbinnable value is absence, not a bin named "nan".
     out[ok] = [("" if c == "nan" else c) for c in text]
     got = len(set(out[ok]))
