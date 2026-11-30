@@ -112,3 +112,7 @@ Einar's words: "Check the literature for more rna seq, ms, etc. after the releas
 - 2026-11-30, chromatin: pilot ATAC passes (rho 0.51-0.54 vs expression; shuffled 0; scripts/chromatin, 6ad0bca2).
   - Einar: "Keep peaks + tables only": BAMs are deleted after each run.
   - Einar: "ATAC + ChIP, no-input allowed": ChIP without input uses MACS3 local lambda and is flagged. MNase, Hi-C and CUT&RUN are recorded for later.
+- 2026-11-30 morning, Einar:
+  - 48 GB retries (PXD000297, PXD033120): after the MS queue, one at a time.
+  - PXD052656: test each run, exclude the unreadable ones, search the rest.
+  - Release 0.0.16.0: after MS + chromatin, with the RIP/MeRIP enrichment, each validated.
