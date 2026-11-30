@@ -23,6 +23,7 @@ any result is shipped.
 from __future__ import annotations
 
 from . import paths as _data_paths
+from . import store
 
 import gzip
 import json
@@ -202,8 +203,8 @@ def available(root: str = NAS) -> pd.DataFrame:
     """
     d = matrix_dir(root)
     rows = []
-    for study in sorted(os.listdir(d)) if os.path.isdir(d) else []:
-        for f in sorted(os.listdir(os.path.join(d, study))):
+    for study in store.subfolders(d):
+        for f in store.files_in(os.path.join(d, study)):
             if f.endswith(".parquet"):
                 q, ref = f[:-len(".parquet")].split("_", 1)
                 rows.append({"study": study, "quantifier": q, "reference": ref,
@@ -216,16 +217,25 @@ def matrix_reference(study: str, quantifier: str, reference: str, root: str = NA
     """The build on disk that answers a convention for one study: ``ME49_host`` resolves to the study's
     own-species competitive build when it has no human/mouse one. Two competing builds are refused."""
     d = os.path.join(matrix_dir(root), study)
-    if os.path.exists(os.path.join(d, f"{quantifier}_{reference}.parquet")):
+    if store.exists(os.path.join(d, f"{quantifier}_{reference}.parquet")):
         return reference
     if reference == COMPETITIVE:
         own = [r for r in HOST_REFERENCES if r != COMPETITIVE
-               and os.path.exists(os.path.join(d, f"{quantifier}_{r}.parquet"))]
+               and store.exists(os.path.join(d, f"{quantifier}_{r}.parquet"))]
         if len(own) > 1:
             raise ValueError(f"{study} has more than one competitive host build: {', '.join(own)}")
         if own:
             return own[0]
     raise FileNotFoundError(f"{study} has no {quantifier}/{reference} matrix in {matrix_dir(root)}")
+
+
+def _read_matrix(base: str) -> tuple:
+    """One built matrix and its sample sheet, from loose files or from the study's pack (instruction 102:
+    a release ships each study folder as `<study>.pack.parquet`; a snapshot keeps them loose)."""
+    import io
+    m = pd.read_parquet(io.BytesIO(store.read_bytes(base + ".parquet")))
+    samples = pd.read_csv(io.BytesIO(store.read_bytes(base + "_samples.tsv")), sep="\t")
+    return m, samples
 
 
 def _host_columns(samples: pd.DataFrame, reference: str) -> pd.DataFrame:
@@ -243,8 +253,8 @@ def load(study: str, quantifier: str = "salmon", reference: str = "ME49_host",
     """Read counts, TPM, lengths and samples; absent compact-pack lengths remain NaN."""
     reference = matrix_reference(study, quantifier, reference, root)
     base = os.path.join(matrix_dir(root), study, f"{quantifier}_{reference}")
-    m = pd.read_parquet(base + ".parquet")
-    samples = _host_columns(pd.read_csv(base + "_samples.tsv", sep="\t"), reference)
+    m, samples = _read_matrix(base)
+    samples = _host_columns(samples, reference)
     length = m["length"] if "length" in m.columns.get_level_values(0) else m["tpm"] * np.nan
     return m["count"], m["tpm"], length, samples
 
@@ -253,8 +263,8 @@ def host_available(root: str = NAS) -> pd.DataFrame:
     """Host-gene matrices of own-species competitive builds, by study, quantifier and species."""
     d = os.path.join(root, HOST_MATRIX_DIR)
     rows = []
-    for study in sorted(os.listdir(d)) if os.path.isdir(d) else []:
-        for f in sorted(os.listdir(os.path.join(d, study))):
+    for study in store.subfolders(d):
+        for f in store.files_in(os.path.join(d, study)):
             if f.endswith(".parquet"):
                 q, ref = f[:-len(".parquet")].split("_", 1)
                 rows.append({"study": study, "quantifier": q, "host_reference": ref,
@@ -272,8 +282,8 @@ def load_host(study: str, quantifier: str = "salmon", root: str = NAS) -> tuple:
         raise FileNotFoundError(f"{study} has no {quantifier} host-gene matrix in {os.path.join(root, HOST_MATRIX_DIR)}")
     reference = have.host_reference.iloc[0]
     base = os.path.join(root, HOST_MATRIX_DIR, study, f"{quantifier}_{reference}")
-    m = pd.read_parquet(base + ".parquet")
-    samples = _host_columns(pd.read_csv(base + "_samples.tsv", sep="\t"), reference)
+    m, samples = _read_matrix(base)
+    samples = _host_columns(samples, reference)
     length = m["length"] if "length" in m.columns.get_level_values(0) else m["tpm"] * np.nan
     return m["count"], m["tpm"], length, samples
 

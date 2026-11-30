@@ -18,6 +18,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from . import paths
+from . import store
 
 _VERIFIED: dict[tuple, bool] = {}
 
@@ -33,6 +34,12 @@ def _sha(path: Path) -> str:
 def _checked(path: Path, expected: str) -> None:
     if not re.fullmatch('[a-f0-9]{64}', expected):
         raise ValueError('Invalid sparse artifact digest')
+    if not path.is_file() and store.exists(path):
+        # A descriptor inside the packed `sparse_datasets` folder of a release (instruction 102): the pack
+        # checks every file's digest when it is read, and here the file must also be the one named.
+        if store.sha256(path) != expected:
+            raise ValueError('Sparse artifact changed: ' + path.name)
+        return
     stat = path.stat()
     key = (str(path.resolve()), stat.st_dev, stat.st_ino, stat.st_size,
            stat.st_mtime_ns, stat.st_ctime_ns, expected)
@@ -73,11 +80,11 @@ def data_root() -> Path:
 def catalogue(root: str | Path | None = None) -> tuple[list[dict], list[str]]:
     """List bound original-source datasets; missing collections have no entries."""
     root = Path(root) if root is not None else data_root()
-    if not (root / 'catalogue.json').exists():
+    if not store.exists(root / 'catalogue.json'):
         return [], []
     entries, errors = [], []
     try:
-        index = json.loads((root / 'catalogue.json').read_text())
+        index = json.loads(store.read_text(root / 'catalogue.json'))
         seen = set()
         for item in index['datasets']:
             try:
@@ -88,7 +95,7 @@ def catalogue(root: str | Path | None = None) -> tuple[list[dict], list[str]]:
                 if item['file'] != descriptor.name or descriptor.is_symlink():
                     raise ValueError('Invalid sparse descriptor path')
                 _checked(descriptor, item['sha256'])
-                info = json.loads(descriptor.read_text())
+                info = json.loads(store.read_text(descriptor))
                 if info['source_url'] != item['source_url']:
                     raise ValueError('Sparse catalogue source identity differs')
                 entries.append(dict(path=str(descriptor), source_url=info['source_url'],
@@ -151,7 +158,7 @@ class SparseDataset:
             raise ValueError('Sparse descriptor must be a regular collection artifact')
         _checked(descriptor, descriptor.stem)
         self.descriptor_sha256 = descriptor.stem
-        self.info = json.loads(descriptor.read_text())
+        self.info = json.loads(store.read_text(descriptor))
         info = self.info
         if (not info['numeric_payload_verified'] or info['numeric_transpose_applied']
                 or info['biological_or_comparative_admission']):

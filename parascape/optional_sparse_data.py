@@ -11,15 +11,16 @@ import os
 from pathlib import Path
 
 from . import data_components as C
+from . import store
 
 
 def plan(descriptor, *, coordinate_root=None, axis_root=None, index_path=None) -> dict:
     """Find missing shared components; explicit local roots are never replaced."""
     descriptor = Path(descriptor)
     C._digest(descriptor.stem)
-    if descriptor.is_symlink() or C._hash(descriptor) != descriptor.stem:
+    if descriptor.is_symlink() or store.sha256(descriptor) != descriptor.stem:
         raise ValueError('Sparse dataset descriptor checksum differs')
-    info = json.loads(descriptor.read_text())
+    info = json.loads(store.read_text(descriptor))
     index = C.read_index(index_path if index_path is not None else descriptor.parent.parent/'data_components.json')
     if not index['components']:
         return dict(registered=False, components=[], missing=[], coordinate_root=coordinate_root, axis_root=axis_root)

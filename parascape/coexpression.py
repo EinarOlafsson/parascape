@@ -23,6 +23,7 @@ from scipy.stats import rankdata
 
 from . import deposited_values as D
 from . import expression_contrast as X
+from . import store
 from .comparison_provenance import matrix_record
 
 
@@ -74,10 +75,11 @@ def load(source, rna_root=None):
         root = str(Path(X.NAS if rna_root is None else rna_root).resolve())
         built = X.matrix_reference(source['study'], source['quantifier'], source['reference'], root)
         base = Path(X.matrix_dir(root)) / source['study'] / f"{source['quantifier']}_{built}"
-        files = {str(path): D._sha(path) for path in
+        # Through the store: a release ships each study's matrices as one pack (instruction 102).
+        files = {str(path): store.sha256(path) for path in
                  (base.with_suffix('.parquet'), Path(str(base) + '_samples.tsv'))}
         _, values, _, samples = X.load(source['study'], source['quantifier'], built, root)
-        if any(D._sha(Path(path)) != digest for path, digest in files.items()):
+        if any(store.sha256(Path(path)) != digest for path, digest in files.items()):
             raise ValueError('RNA source files changed during loading')
         if 'run_accession' not in samples or samples.run_accession.duplicated().any():
             raise ValueError('RNA sample metadata must identify each run exactly once')

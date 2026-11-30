@@ -135,3 +135,20 @@ def test_UI_cancel_or_query_change_during_download_leaves_no_stale_result(qtbot,
     panel.features.setPlainText('001');panel.show_values()
     assert panel.result is None and panel.table.rowCount()==0 and not panel.export_button.isEnabled()
     assert ('changed' if changed else 'cancelled') in panel.summary.text()
+
+
+def test_a_packed_core_folder_resolves_and_installs_like_the_loose_one(optional):
+    """Instruction 102: a release ships each metadata-only `deposited_values/<kind>/` as one Parquet pack.
+    The catalogue, the plan, the install and every query must not notice."""
+    from parascape import store
+    x=optional;stub=x['stub'];kind=stub.parent
+    loose_rows,_=D.catalogue(x['core']/'deposited_values')
+    (kind.parent/(kind.name+store.SUFFIX)).write_bytes(store.pack_bytes(kind))
+    shutil.rmtree(kind);store.clear_cache()
+    assert not stub.exists()
+    rows,errors=D.catalogue(x['core']/'deposited_values');assert rows==loose_rows and not errors
+    with pytest.raises(FileNotFoundError,match='Download'):D.profiles(stub,'001')
+    plan=O.plan(stub);assert plan['missing']==[x['component']]
+    C.download(x['component'])
+    pd.testing.assert_frame_equal(D.profiles(stub,'001'),D.profiles(x['source'],'001'))
+    pd.testing.assert_frame_equal(D.technical_qc(stub),D.technical_qc(x['source']))

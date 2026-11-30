@@ -52,7 +52,7 @@
       pairs, 283 baits. Pairs are 9.3x enriched for STRING-measured pairs and 3.9x for StarPath crosslinks over the
       same baits with random prey (crosslinks are the independent check; STRING's Toxoplasma evidence may include
       some of these IPs). Next: join as an edge layer / partner feature.
-- [ ] (old item, superseded above) The 80 enrichment projects as INTERACTION evidence: bait (from the curated design) x prey enrichment over the
+- [x] (old item, superseded above; done as a020ddac and 8a9c27ca, the `pulldown_reprocessed` edge layer) The 80 enrichment projects as INTERACTION evidence: bait (from the curated design) x prey enrichment over the
       project's controls, into the binding-partner benchmark (E12) and the network layers.
 - [ ] Per-condition values for the 31 usable projects with an SDRF design
       (processing_audit/pride_sample_designs), then curated designs for the other 68 (Sonnet agents).
@@ -122,5 +122,5 @@ Einar's words: "Check the literature for more rna seq, ms, etc. after the releas
 Einar's words, in short: keep downloading the new datasets; add a watchdog that checks for new datasets automatically, prepares and download-tests them, and keeps a catalogue of omics and IP-MS for Toxoplasma, other human-pathogenic apicomplexans, Giardia and Trypanosoma, and for the hosts human, mouse, rat, cat, dog, hamster, cow and sheep, each with a list of download-tested datasets; implement all ParaScape software items; keep working on inference strategies (clustering, feature importance for specific labels), consulting the spaCR sessions.
 
 - [ ] discovery watchdog: scripts/discovery, a daily systemd timer, per-organism catalogues in catalogue/discovery/. Host studies limited to infection-related ones (recommended default).
-- [ ] software inventory (instructions/open/SOFTWARE_INVENTORY_2026_11_30.md) and implementation, item by item.
+- [~] software inventory (instructions/open/SOFTWARE_INVENTORY_2026_11_30.md) written; implementation item by item, recorded there.
 - [ ] inference: spaCR lessons requested from "spacr work"; then E17, per-label feature importance with stability and shuffled-label controls.

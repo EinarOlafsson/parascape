@@ -138,3 +138,20 @@ def test_panel_annotation_lookup_retains_original_probe_rows(qtbot, pack, identi
     panel.compare()
     assert panel.table.rowCount() == 4 and 'not matched' not in panel.summary.text()
     assert {panel.table.item(row, 1).text() for row in range(4)} == {'001', 'CaseID'}
+
+
+def test_packed_matrices_and_identifier_links_read_exactly_like_loose_ones(pack, identifier_index):
+    """Instruction 102: a release ships each matrix folder and each platform's links as one Parquet pack."""
+    import shutil
+    from parascape import store
+    expected = (S.catalogue(pack.parent)[0], S.profiles(pack, ['001', 'CaseID']), S.technical_qc(pack),
+                S.annotated_profiles(pack, 'GeneA', identifier_index))
+    for folder in (pack, identifier_index / 'GPL1-fixture'):
+        (folder.parent / (folder.name + store.SUFFIX)).write_bytes(store.pack_bytes(folder))
+        shutil.rmtree(folder)
+    store.clear_cache()
+    assert not pack.exists()
+    assert S.catalogue(pack.parent)[0] == expected[0]
+    pd.testing.assert_frame_equal(S.profiles(pack, ['001', 'CaseID']), expected[1])
+    pd.testing.assert_frame_equal(S.technical_qc(pack), expected[2])
+    pd.testing.assert_frame_equal(S.annotated_profiles(pack, 'GeneA', identifier_index), expected[3])

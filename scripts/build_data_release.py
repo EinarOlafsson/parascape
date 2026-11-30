@@ -52,13 +52,26 @@ def build(source: Path, output: Path, descriptor: Path):
                  and p.name != 'data_release.json')
     files.extend(p for p in (source / 'hf_release').glob('*') if p.suffix in ('.parquet', '.md'))
     files.extend((source / 'icons').glob('*.svg'))
-    files.extend(p for p in (source / 'rnaseq').rglob('*') if p.is_file() and p.suffix in ('.parquet', '.tsv', '.json'))
+    # Folders shipped one pack per sub-folder (instruction 102), read through the store: the built RNA
+    # matrices (`rnaseq/matrices/<study>.pack.parquet`, 1,544 files of 0.0.15.0 becoming about 180), the
+    # submitted GEO matrices and their platform identifier links (741 and 228 files, one pack each), and the
+    # metadata-only deposited tables (1,736 files, one pack per kind of table).
+    shipped = ('.parquet', '.tsv', '.csv', '.json', '.jsonl', '.py', '.md')
+    per_study = {}
+    for parent in store.PACKED_PER_SUBFOLDER:
+        if (source / parent).is_dir():
+            for study in sorted(p for p in (source / parent).iterdir() if p.is_dir() and not p.name.startswith('.')):
+                allowed = store.METADATA_ONLY.get(parent)
+                if allowed is not None and any(p.is_file() and p.name not in allowed for p in study.rglob('*')):
+                    continue                     # holds values, which their readers open from disk: ship loose
+                per_study[study.resolve()] = (parent, study)
+    files.extend(p for p in (source / 'rnaseq').rglob('*') if p.is_file() and p.suffix in ('.parquet', '.tsv', '.json')
+                 and not any(parent.resolve() in per_study for parent in p.parents))
     # The information map release: the three aligned tables, their evidence and pairs, and the tier-2
     # measurement tables the panel reads beside them. Without these the map panel ships with nothing to show.
     # Audit folders that no module of the application reads ship as ONE packed Parquet each, with
     # every file's exact bytes and digest (instruction 102, Einar 2026-11-25: "Parquet first"). The
     # set is worked out here, from the code, so a folder that gains a reader ships loose again.
-    shipped = ('.parquet', '.tsv', '.csv', '.json', '.jsonl', '.py', '.md')
     audit = source / 'processing_audit'
     packed = {}
     if audit.is_dir():
@@ -70,11 +83,28 @@ def build(source: Path, output: Path, descriptor: Path):
         keep = lambda p, f=folder: (p.suffix in shipped
                                     and not any(part.startswith('.') for part in p.relative_to(f).parts))
         in_memory[f'processing_audit/{folder.name}{store.SUFFIX}'] = store.pack_bytes(folder, keep)
+    for name in store.PACKED_WHOLE:
+        folder = source / name
+        if folder.is_dir():
+            if any(p.is_symlink() for p in [folder, *folder.rglob('*')]):
+                raise ValueError(f'Data release cannot contain symlinks: {folder}')
+            packed[folder.resolve()] = folder
+            keep = lambda p, f=folder: (p.suffix in shipped
+                                        and not any(part.startswith('.') for part in p.relative_to(f).parts))
+            in_memory[f'{name}{store.SUFFIX}'] = store.pack_bytes(folder, keep)
+    for parent, study in per_study.values():
+        inside = [study, *study.rglob('*'), *(p for p in study.parents if source in p.parents)]
+        if any(p.is_symlink() for p in inside):
+            raise ValueError(f'Data release cannot contain symlinks: {study}')
+        kinds = ('.parquet', '.tsv', '.json') if parent.startswith('rnaseq/') else shipped
+        keep = lambda p, s=kinds, f=study: (p.suffix in s
+                                               and not any(part.startswith('.') for part in p.relative_to(f).parts))
+        in_memory[f'{parent}/{study.name}{store.SUFFIX}'] = store.pack_bytes(study, keep)
     for folder in ('published_expression', 'processing_audit', 'source_matrices', 'platform_identifiers',
                    'deposited_values', 'sparse_datasets', 'information_map'):
         files.extend(p for p in (source / folder).rglob('*') if p.is_file()
                      and not any(part.startswith('.') for part in p.relative_to(source / folder).parts)
-                     and not any(parent.resolve() in packed for parent in p.parents)
+                     and not any(parent.resolve() in packed or parent.resolve() in per_study for parent in p.parents)
                      and p.suffix in shipped)
     # Workbook payloads are independent optional components. Only their discovery
     # and verification metadata belongs in the core download.

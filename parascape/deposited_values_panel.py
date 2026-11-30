@@ -20,6 +20,7 @@ from . import protein_identifier_evidence as I
 from . import source_flags as F
 from . import row_design_links as R
 from . import optional_deposited_data as O
+from . import store
 from .component_download_dialog import ComponentDownloadDialog
 
 
@@ -378,7 +379,7 @@ class DepositedValuesPanel(QtWidgets.QWidget):
             identifier_class_records = frame.attrs.get('indexed_identifier_class_records')
             original = frame
             manifest = D.manifest(info['path'], verify_outputs=False)
-            manifest_sha256 = hashlib.sha256((Path(info['path']) / 'manifest.json').read_bytes()).hexdigest()
+            manifest_sha256 = store.sha256(Path(info['path']) / 'manifest.json')
             if not frame.empty and not frame.manifest_sha256.eq(manifest_sha256).all():
                 raise ValueError('Source manifest changed after the original query')
             row_design = None

@@ -80,3 +80,16 @@ def test_query_namespaces_are_distinct_and_results_clear_when_selection_changes(
     assert panel.result is None and panel.table.rowCount()==0
     panel.show_values()
     assert panel.table.rowCount()==0
+
+
+def test_a_packed_collection_reads_exactly_like_the_loose_one(evidence):
+    """Instruction 102: a release ships `protein_identifier_evidence/` as one Parquet pack."""
+    import shutil
+    from parascape import store
+    pack, root, _ = evidence
+    expected = I.profiles(pack, 'G001', namespace='submitted_gene_label', root=root)
+    (root.parent / ('protein_identifier_evidence' + store.SUFFIX)).write_bytes(store.pack_bytes(root))
+    shutil.rmtree(root)
+    store.clear_cache()
+    pd.testing.assert_frame_equal(I.profiles(pack, 'G001', namespace='submitted_gene_label', root=root), expected)
+    assert I.profiles(pack, 'g001', namespace='submitted_gene_label', root=root).empty

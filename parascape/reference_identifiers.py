@@ -21,6 +21,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from . import paths
+from . import store
 
 
 def data_root() -> Path:
@@ -30,18 +31,20 @@ def data_root() -> Path:
 
 
 def _sha(path):
-    digest = hashlib.sha256()
-    with path.open('rb') as stream:
-        for block in iter(lambda: stream.read(1024*1024), b''):
-            digest.update(block)
-    return digest.hexdigest()
+    # From disk, or from the packed folder a release ships (instruction 102).
+    return store.sha256(path)
+
+
+def _buffer(path):
+    """A Parquet source from disk or from its folder's pack."""
+    return pa.BufferReader(store.read_bytes(path))
 
 
 def catalogue(root: str | Path | None = None) -> tuple[list[dict], dict]:
     """List all planned reference sources, keeping pending acquisition and source review explicit."""
     root = Path(root) if root is not None else data_root()
-    data = (root / 'catalogue.json').read_bytes()
-    status = json.loads((root / 'status.json').read_text())
+    data = store.read_bytes(root / 'catalogue.json')
+    status = json.loads(store.read_text(root / 'status.json'))
     if hashlib.sha256(data).hexdigest() != status['catalogue_sha256']:
         raise ValueError('Reference identifier catalogue is updating or its checksum differs')
     info = json.loads(data)
@@ -58,7 +61,7 @@ def _index(root, source):
     folder = root / source['pack']
     if folder.resolve().parent != root.resolve():
         raise ValueError('Reference identifier pack lies outside its collection')
-    receipt_bytes = (folder / 'validation.json').read_bytes()
+    receipt_bytes = store.read_bytes(folder / 'validation.json')
     if hashlib.sha256(receipt_bytes).hexdigest() != source['validation_sha256']:
         raise ValueError('Reference header reconciliation receipt checksum differs')
     receipt = json.loads(receipt_bytes)
@@ -69,8 +72,8 @@ def _index(root, source):
     for name, digest in receipt['outputs'].items():
         if _sha(folder / name) != digest:
             raise ValueError('Reference identifier output checksum differs')
-    info = json.loads((folder / 'manifest.json').read_text())
-    table = pq.ParquetFile(folder / 'headers.parquet')
+    info = json.loads(store.read_text(folder / 'manifest.json'))
+    table = pq.ParquetFile(_buffer(folder / 'headers.parquet'))
     schema = table.schema_arrow
     expected = ['header_row', 'primary_identifier', 'original_header', 'declared_identifier_fields']
     if (info.get('schema_version') != 1 or info['input_sha256'] != source['input_sha256']
@@ -94,7 +97,7 @@ def lookup(source_url: str, value: str, *, kind: str = 'primary', root: str | Pa
     source = matches[0]
     folder, info = _index(root, source)
     filters = [('primary_identifier', '=', value)] if kind == 'primary' else None
-    frame = pq.read_table(folder / 'headers.parquet', filters=filters).to_pandas()
+    frame = pq.read_table(_buffer(folder / 'headers.parquet'), filters=filters).to_pandas()
     fields = frame.declared_identifier_fields.map(json.loads)
     selected = fields.map(lambda rows: [row for row in rows if row['key'] in ('gene', 'gene_id') and row['literal_value'] == value])
     if kind == 'gene':

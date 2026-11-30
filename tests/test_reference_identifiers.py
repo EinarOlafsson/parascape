@@ -99,3 +99,20 @@ def test_reference_browser_exports_exact_rows_and_clears_stale_queries(qtbot,ref
     assert panel.table.rowCount()==2
     panel.query.setText('unavailable literal')
     assert panel.result is None and panel.table.rowCount()==0 and panel.save(str(path))==0
+
+
+def test_a_packed_collection_reads_exactly_like_the_loose_one(references, tmp_path):
+    """Instruction 102: a release ships `reference_identifiers/` as one `reference_identifiers.pack.parquet`."""
+    import shutil
+    from parascape import store
+    loose_root, source = references
+    root = tmp_path / 'audit' / 'reference_identifiers'
+    shutil.copytree(loose_root, root, ignore=shutil.ignore_patterns('audit'))
+    expected = (R.catalogue(root), R.lookup(source['source_url'], '001', root=root),
+                R.lookup(source['source_url'], 'G001', kind='gene', root=root))
+    (root.parent / ('reference_identifiers' + store.SUFFIX)).write_bytes(store.pack_bytes(root))
+    shutil.rmtree(root)
+    store.clear_cache()
+    assert R.catalogue(root) == expected[0]
+    pd.testing.assert_frame_equal(R.lookup(source['source_url'], '001', root=root), expected[1])
+    pd.testing.assert_frame_equal(R.lookup(source['source_url'], 'G001', kind='gene', root=root), expected[2])

@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 from . import data_components as C
+from . import store
 
 MARKER = 'optional_data.json'
 
@@ -20,17 +21,18 @@ def plan(pack, *, index_path=None) -> dict:
     from . import deposited_values as D
     pack = Path(pack)
     marker_path = pack / MARKER
-    if not marker_path.exists():
+    if not store.exists(marker_path):
         return dict(registered=False, components=[], missing=[], runtime_pack=pack)
     if pack.is_symlink() or any((pack / name).is_symlink() for name in (MARKER, 'manifest.json', 'validation.json')):
         raise ValueError('Optional measurement metadata must be ordinary files')
-    marker = json.loads(marker_path.read_text())
+    marker = json.loads(store.read_text(marker_path))
     if marker.get('schema_version') != 1:
         raise ValueError('Unsupported optional measurement metadata')
     identity = marker['component_id'];C._digest(identity)
     info = D.manifest(pack, verify_outputs=False)
-    manifest_sha = C._hash(pack / 'manifest.json')
-    validation_sha = C._hash(pack / 'validation.json')
+    # The core metadata may sit in a pack (instruction 102); the installed component files are on disk.
+    manifest_sha = store.sha256(pack / 'manifest.json')
+    validation_sha = store.sha256(pack / 'validation.json')
     if (marker['manifest_sha256'] != manifest_sha
             or marker['validation_sha256'] != validation_sha):
         raise ValueError('Optional measurement metadata checksum differs')

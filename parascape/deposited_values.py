@@ -11,7 +11,6 @@ normalization or missing-value imputation is performed during browsing.
 from __future__ import annotations
 
 import gzip
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -21,6 +20,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from . import paths
+from . import store
 from . import source_design_links
 
 
@@ -30,11 +30,8 @@ def data_root() -> Path:
 
 
 def _sha(path):
-    digest = hashlib.sha256()
-    with path.open('rb') as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b''):
-            digest.update(block)
-    return digest.hexdigest()
+    # From disk, or from the pack a release ships the metadata-only folders as (instruction 102).
+    return store.sha256(path)
 
 
 OUTPUTS = frozenset({'values.parquet', 'source_tokens.parquet', 'samples.json', 'source_metadata.json'})
@@ -46,10 +43,10 @@ ANNOTATIONS_FILE = 'row_annotations.json.gz'
 def manifest(pack: str | Path, *, verify_outputs: bool = True) -> dict:
     """Require complete source-cell reconciliation and pin every runtime output."""
     pack = Path(pack)
-    receipt = json.loads((pack / 'validation.json').read_text())
+    receipt = json.loads(store.read_text(pack / 'validation.json'))
     if receipt['status'] != 'source_cells_reconciled' or _sha(pack / 'manifest.json') != receipt['manifest_sha256']:
         raise ValueError('Deposited values lack matching independent source-cell reconciliation')
-    info = json.loads((pack / 'manifest.json').read_text())
+    info = json.loads(store.read_text(pack / 'manifest.json'))
     columns, samples = info['sample_columns'], info['source_samples']
     if (info.get('schema_version') != 1 or info['features'] <= 0 or not columns
             or len(columns) != len(set(columns)) or len(samples) != len(columns)
@@ -97,15 +94,16 @@ def catalogue(root: str | Path | None = None) -> tuple[list[dict], list[str]]:
     """List independently reconciled packs while retaining assay and source-analysis identity."""
     root = Path(root) if root is not None else data_root()
     packs, errors = [], []
-    indexes = [root / 'catalogue.json', *sorted(root.glob('*/catalogue.json'))]
+    # A release ships each metadata-only sub-folder as one pack (instruction 102), so list through the store.
+    indexes = [root / 'catalogue.json', *(root / name / 'catalogue.json' for name in store.subfolders(root))]
     for index in indexes:
         namespace = index.parent
-        if namespace.name.startswith('.') or not index.exists():
+        if namespace.name.startswith('.') or not store.exists(index):
             continue
         try:
             if namespace != root and namespace.resolve().parent != root.resolve():
                 raise ValueError('Deposited namespace lies outside its collection')
-            names = json.loads(index.read_text())['packs']
+            names = json.loads(store.read_text(index))['packs']
             if len(names) != len(set(names)):
                 raise ValueError('Duplicated pack identities in deposited catalogue')
             for name in names:

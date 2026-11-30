@@ -10,7 +10,6 @@ an unsupported gene-level or cross-study comparison.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -21,6 +20,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from . import paths
+from . import store
 
 
 def data_root() -> Path:
@@ -29,20 +29,26 @@ def data_root() -> Path:
 
 
 def _sha(path):
-    h = hashlib.sha256()
-    with path.open('rb') as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b''):
-            h.update(block)
-    return h.hexdigest()
+    # From disk, or from the pack a release ships each matrix folder as (instruction 102).
+    return store.sha256(path)
+
+
+def _json(path):
+    return json.loads(store.read_text(path))
+
+
+def _parquet(path):
+    """A Parquet source from disk or from its folder's pack."""
+    return pa.BufferReader(store.read_bytes(path))
 
 
 def manifest(pack: str | Path, *, verify_outputs: bool = True) -> dict:
     """Verify a conversion receipt and, by default, every pack output before reading values."""
     pack = Path(pack)
-    validation = json.loads((pack / 'validation.json').read_text())
+    validation = _json(pack / 'validation.json')
     if _sha(pack / 'manifest.json') != validation['manifest_sha256']:
         raise ValueError('Source-matrix manifest differs from its conversion validation')
-    info = json.loads((pack / 'manifest.json').read_text())
+    info = _json(pack / 'manifest.json')
     samples = info['sample_order']
     required = {'values.parquet', 'samples.json', 'original_scale_and_platform.json'}
     if (info.get('schema_version') != 1 or set(info['outputs']) != required or not samples
@@ -63,8 +69,9 @@ def catalogue(root: str | Path | None = None) -> tuple[list[dict], list[str]]:
     """List validated manifest metadata; selected value queries verify complete output hashes."""
     root = Path(root) if root is not None else data_root()
     packs, errors = [], []
-    for source in sorted(root.glob('*/manifest.json')):
-        if source.parent.name.startswith('.'):
+    for name in store.subfolders(root):
+        source = root / name / 'manifest.json'
+        if name.startswith('.') or not store.exists(source):
             continue
         try:
             info = manifest(source.parent, verify_outputs=False)
@@ -80,14 +87,14 @@ def _context(pack):
     """Verify complete source identities, schema and submitted sample metadata."""
     pack = Path(pack)
     info = manifest(pack)
-    source = pq.ParquetFile(pack / 'values.parquet')
+    source = pq.ParquetFile(_parquet(pack / 'values.parquet'))
     if source.metadata.num_rows != info['features'] or source.schema_arrow.names != ['probe_id', *info['sample_order']]:
         raise ValueError('Source-matrix row or sample-column identities differ')
     probe_type = source.schema_arrow.field('probe_id').type
     if (not (pa.types.is_string(probe_type) or pa.types.is_large_string(probe_type)) or
             any(not pa.types.is_float64(source.schema_arrow.field(s).type) for s in info['sample_order'])):
         raise ValueError('Unsupported source identifier or numeric value types')
-    metadata = json.loads((pack / 'samples.json').read_text())
+    metadata = _json(pack / 'samples.json')
     samples = metadata['samples']
     if metadata['study'] != info['study'] or [s['geo_accession'] for s in samples] != info['sample_order']:
         raise ValueError('Source sample metadata differs from matrix columns')
@@ -130,7 +137,7 @@ def profiles(pack: str | Path, probes) -> pd.DataFrame:
         raise ValueError('Enter exact source probe or gene identifiers, one per line')
     probes = list(dict.fromkeys(probes))
     info, source, samples = _context(pack)
-    matrix = pq.read_table(pack / 'values.parquet', filters=[('probe_id', 'in', probes)]).to_pandas()
+    matrix = pq.read_table(_parquet(pack / 'values.parquet'), filters=[('probe_id', 'in', probes)]).to_pandas()
     if matrix.probe_id.duplicated().any() or matrix.probe_id.isna().any():
         raise ValueError('Ambiguous source feature identity')
     frame = matrix.melt(id_vars='probe_id', var_name='geo_sample', value_name='value')
@@ -158,7 +165,7 @@ def annotated_profiles(pack: str | Path, identifiers, links_root: str | Path | N
     identifiers = identifiers.splitlines() if isinstance(identifiers, str) else list(identifiers)
     if not identifiers or any(not isinstance(value, str) or not value for value in identifiers):
         raise ValueError('Enter exact source annotation identifiers, one per line')
-    metadata = json.loads((pack / 'original_scale_and_platform.json').read_text())
+    metadata = _json(pack / 'original_scale_and_platform.json')
     platforms = set()
     for field in ('!Sample_platform_id', '!Series_platform_id'):
         platforms = {value for row in metadata.get(field, []) for value in row if value}
@@ -169,7 +176,7 @@ def annotated_profiles(pack: str | Path, identifiers, links_root: str | Path | N
     platform = next(iter(platforms))
     root = Path(links_root) if links_root is not None else Path(os.environ.get(
         'PARASCAPE_PLATFORM_IDENTIFIERS', str(Path(paths.data_dir()) / 'platform_identifiers')))
-    coverage = json.loads((root / 'independent_validation_coverage.json').read_text())
+    coverage = _json(root / 'independent_validation_coverage.json')
     candidates = [r for r in coverage if r['platform'] == platform and r['status'] == 'source_identifier_links_reconciled']
     if len(candidates) != 1:
         raise ValueError('No uniquely reconciled source identifier index for this platform')
@@ -179,10 +186,10 @@ def annotated_profiles(pack: str | Path, identifiers, links_root: str | Path | N
         raise ValueError('Source identifier index lies outside its collection')
     if _sha(folder / 'independent_validation.json') != candidate['independent_validation_sha256']:
         raise ValueError('Source identifier validation receipt checksum differs')
-    validation = json.loads((folder / 'independent_validation.json').read_text())
+    validation = _json(folder / 'independent_validation.json')
     if _sha(folder / 'manifest.json') != validation['manifest_sha256']:
         raise ValueError('Source identifier manifest differs from its independent reconciliation')
-    annotation = json.loads((folder / 'manifest.json').read_text())
+    annotation = _json(folder / 'manifest.json')
     if (annotation['platform'] != platform or validation['verified_links'] != annotation['identifier_link_records']
             or annotation['source_sha256'] != validation['source_sha256']):
         raise ValueError('Source identifier platform or validation coverage differs')
@@ -191,7 +198,7 @@ def annotated_profiles(pack: str | Path, identifiers, links_root: str | Path | N
     source = folder / 'links.parquet'
     if _sha(source) != annotation['outputs']['links.parquet']:
         raise ValueError('Source identifier links checksum differs')
-    links = pq.read_table(source, filters=[('identifier', 'in', list(dict.fromkeys(identifiers)))]).to_pandas()
+    links = pq.read_table(_parquet(source), filters=[('identifier', 'in', list(dict.fromkeys(identifiers)))]).to_pandas()
     if links.empty:
         return pd.DataFrame(columns=['query_identifier', 'probe_id', 'geo_sample', 'value', 'sample_title'])
     associations = []

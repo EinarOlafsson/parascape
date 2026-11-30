@@ -35,10 +35,17 @@ def test_portable_expression_and_audit_data_are_checksum_pinned(tmp_path):
     info = build(source,tmp_path/'output',descriptor)
     # rna_technical_qc is read by no module, and all_geo_samples only through the store, so each
     # ships as one pack with its exact bytes (instruction 102).
-    packed = {'processing_audit/rna_technical_qc/report.csv', 'processing_audit/all_geo_samples/GSE1/geo-samples.json'}
+    # Source matrices and platform identifier links ship one pack per sub-folder, read the same way.
+    packed = {'processing_audit/rna_technical_qc/report.csv', 'processing_audit/all_geo_samples/GSE1/geo-samples.json',
+              'source_matrices/source_pack/values.parquet', 'source_matrices/source_pack/manifest.json',
+              'platform_identifiers/GPL1-source/links.parquet',
+              'platform_identifiers/GPL1-source/independent_validation.json',
+              'sparse_datasets/catalogue.json', 'sparse_datasets/source-descriptor.json'}
     loose = {k: v for k, v in files.items() if k not in packed}
     pack_name = 'processing_audit/rna_technical_qc.pack.parquet'
-    packs = {pack_name, 'processing_audit/all_geo_samples.pack.parquet'}
+    packs = {pack_name, 'processing_audit/all_geo_samples.pack.parquet',
+             'source_matrices/source_pack.pack.parquet', 'platform_identifiers/GPL1-source.pack.parquet',
+             'sparse_datasets.pack.parquet'}
     assert set(info['files'])==set(loose)|packs
     asset=tmp_path/'output'/info['asset']
     assert hashlib.sha256(asset.read_bytes()).hexdigest()==info['sha256']
@@ -50,8 +57,11 @@ def test_portable_expression_and_audit_data_are_checksum_pinned(tmp_path):
             assert info['files'][name]['sha256']==hashlib.sha256(body).hexdigest()
         pack = tmp_path / 'rna.pack.parquet'
         pack.write_bytes(archive.extractfile(pack_name).read())
+        matrices = tmp_path / 'matrices.pack.parquet'
+        matrices.write_bytes(archive.extractfile('source_matrices/source_pack.pack.parquet').read())
     from parascape import store
     assert store.file_bytes(pack, 'report.csv') == files['processing_audit/rna_technical_qc/report.csv']
+    assert store.file_bytes(matrices, 'values.parquet') == files['source_matrices/source_pack/values.parquet']
 
 
 def test_release_builder_rejects_a_linked_runtime_data_directory(tmp_path):

@@ -384,7 +384,10 @@ WHAT TO DO NEXT
        the GitHub fallback it records now answers 404 for every published part;
        and the first line of the component downloader error should say to
        upgrade, for anyone running older than 0.0.12.0.
-    3. Add the Hugging Face upload to the release process so a release cannot
+    3. DONE (checked 2026-11-30): `scripts/build_data_release.py`
+       `_refuse_an_empty_primary_address` refuses a descriptor whose primary
+       address is empty, not https, not the asset, or off the known hosts.
+       Originally: add the Hugging Face upload to the release process so a release cannot
        ship a descriptor whose primary address is empty. Until then the manual
        step is in `docs/releases.md`.
     4. GEO-derived columns: ship the accession and the paper with the column, as

@@ -22,6 +22,7 @@ import pyarrow.parquet as pq
 
 from . import deposited_values as D
 from . import paths
+from . import store
 
 NAMESPACES = {
     'original_protein_group_component': 'Original protein-group component',
@@ -50,7 +51,14 @@ def data_root(assay='deposited protein-group quantities') -> Path:
 
 
 def _sha(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    # From disk, or from the packed folder a release ships (instruction 102).
+    return store.sha256(path)
+
+
+def _table(path, **kwargs):
+    """A Parquet table from disk or from its folder's pack, with the same filters either way."""
+    import pyarrow as pa
+    return pq.read_table(pa.BufferReader(store.read_bytes(path)), **kwargs)
 
 
 def records(pack: str | Path, queries, *, namespace: str, root: str | Path | None = None) -> pd.DataFrame:
@@ -65,22 +73,22 @@ def records(pack: str | Path, queries, *, namespace: str, root: str | Path | Non
     if namespace not in namespaces_for_assay(info['assay']):
         raise ValueError('This identifier class does not apply to the declared source assay')
     root = Path(root) if root is not None else data_root(info['assay'])
-    if not (root / 'collection.json').exists():
+    if not store.exists(root / 'collection.json'):
         raise ValueError('Protein identifier evidence is not installed; exact original feature-label lookup remains available')
-    pointer = json.loads((root / 'collection.json').read_text())
+    pointer = json.loads(store.read_text(root / 'collection.json'))
     directory = pointer['directory']
     if pointer.get('schema_version') != 1 or not re.fullmatch(r'[0-9a-f]{64}', directory):
         raise ValueError('Unsupported protein identifier collection identity')
     folder = root / directory
     if folder.resolve().parent != root.resolve():
         raise ValueError('Protein identifier collection lies outside its installed root')
-    receipt_bytes = (folder / 'validation.json').read_bytes()
+    receipt_bytes = store.read_bytes(folder / 'validation.json')
     if hashlib.sha256(receipt_bytes).hexdigest() != pointer['validation_sha256']:
         raise ValueError('Protein identifier reconciliation receipt checksum differs')
     receipt = json.loads(receipt_bytes)
     if receipt['status'] != 'all_identifier_evidence_reconciled' or _sha(folder / 'index.json') != receipt['outputs']['index.json']:
         raise ValueError('Protein identifier evidence has not been reconciled')
-    index = json.loads((folder / 'index.json').read_text())
+    index = json.loads(store.read_text(folder / 'index.json'))
     if index.get('schema_version') != 1 or len(index['measurements']) != receipt['measurement_packs']:
         raise ValueError('Protein identifier collection coverage differs')
     digest = _sha(pack / 'manifest.json')
@@ -96,7 +104,7 @@ def records(pack: str | Path, queries, *, namespace: str, root: str | Path | Non
     path = folder / source['file']
     if path.resolve().parent != folder.resolve() or _sha(path) != receipt['outputs'][source['file']]:
         raise ValueError('Protein identifier output checksum or location differs')
-    frame = pq.read_table(path, filters=[('query_namespace', '=', namespace), ('query_literal', 'in', list(dict.fromkeys(labels)))]).to_pandas()
+    frame = _table(path, filters=[('query_namespace', '=', namespace), ('query_literal', 'in', list(dict.fromkeys(labels)))]).to_pandas()
     if ((frame.source_row < 0).any() or (frame.source_row >= info['features']).any()
             or not frame.query_namespace.eq(namespace).all() or not frame.query_literal.isin(labels).all()):
         raise ValueError('Protein identifier source-row or query scope differs')

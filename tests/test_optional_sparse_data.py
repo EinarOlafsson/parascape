@@ -81,3 +81,27 @@ def test_legacy_index_absence_keeps_existing_roots(hosted):
     p=O.plan(item['descriptor'],coordinate_root=item['original_roots']['sparse_coordinates'])
     assert not p['registered'] and not p['missing']
     assert p['coordinate_root']==item['original_roots']['sparse_coordinates']
+
+
+def test_a_packed_descriptor_folder_plans_and_reads_like_the_loose_one(hosted, monkeypatch):
+    """Instruction 102: a release ships `sparse_datasets/` whole as `sparse_datasets.pack.parquet`."""
+    import shutil
+    from parascape import store
+    from parascape import sparse_values as V
+    item = hosted
+    folder = item['descriptor'].parent
+    loose = O.plan(item['descriptor'])
+    (folder.parent/(folder.name+store.SUFFIX)).write_bytes(store.pack_bytes(folder))
+    shutil.rmtree(folder);store.clear_cache()
+    assert not item['descriptor'].exists()
+    packed = O.plan(item['descriptor'])
+    assert packed['missing'] == loose['missing'] and packed['coordinate_root'] == loose['coordinate_root']
+    calls = transport(monkeypatch,item['payloads'])
+    for component in packed['missing']:
+        C.download(component)
+    ready = O.plan(item['descriptor'])
+    dataset = SparseDataset(item['descriptor'], coordinate_root=ready['coordinate_root'], axis_root=ready['axis_root'])
+    records = [r for batch in dataset.iter_entries([1,2]) for r in batch.to_pylist()]
+    assert len(records)==4 and records[1]['value']==2**53+1 and calls
+    with pytest.raises(ValueError, match='changed'):
+        V._checked(item['descriptor'], 'f'*64)

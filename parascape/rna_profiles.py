@@ -16,6 +16,7 @@ import re
 import pandas as pd
 
 from . import expression_contrast as X
+from . import store
 
 
 def snapshot(root: str = X.NAS) -> dict:
@@ -96,7 +97,7 @@ def technical_qc(quantifier: str = 'salmon', reference: str = 'ME49_host',
         hashes = {}
         for suffix in ('.parquet', '_samples.tsv'):
             path = root / (relative + suffix)
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            digest = store.sha256(path)          # loose, or inside the study's pack (instruction 102)
             declared = info.get('outputs', {}).get(relative + suffix)
             if 'outputs' in info and declared != digest:
                 raise ValueError('Snapshot matrix or sample metadata checksum differs: ' + relative + suffix)

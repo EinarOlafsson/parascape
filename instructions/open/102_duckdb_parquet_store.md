@@ -66,3 +66,48 @@ Steps 1 and 4 of the plan above wait. Steps 2 and 3 go ahead with pandas/pyarrow
   - `protein_column_design_links` (611, read by `source_design_links`);
   - `source_matrices` (741);
   - `rnaseq` (251).
+
+## Progress 2026-11-30
+
+Counted on the 0.0.15.0 manifest: **5,928 files; with these changes the next release would ship about
+1,100** (409 packs). Nothing is released by this; it takes effect at the next data release.
+
+- **Packs read one file without reading the rest.** A pack now has one Parquet row group per file, and
+  `store.read_bytes` reads the small `path` column, then only the row group it needs, checking that file's
+  digest. Listing the 147 source matrices reads 0.4 MB, not their 527 MB of values (0.26 s). A pack under
+  8 MB is read whole in one read. The footer of each pack is kept, so a row group is read without parsing
+  the footer again. The cache of row groups is bounded (256 MB). Packs from 0.0.14.0 and 0.0.15.0 (one row
+  group) still read.
+  New in `parascape/store.py`: `subfolders`, `files_in`, `sha256`, `clear_cache`, and `exists` reads only the index.
+- **One pack per sub-folder** (`store.PACKED_PER_SUBFOLDER`), built by `scripts/build_data_release.py`:
+  - `rnaseq/matrices` and `rnaseq/host_matrices`: 1,568 files become 186 packs. Readers:
+    `expression_contrast.available/load/matrix_reference/host_available/load_host`, `coexpression.load`,
+    `rna_profiles.technical_qc`. The snapshot digests in `snapshot.json` still hold, because the bytes are exact.
+  - `source_matrices` and `platform_identifiers`: 969 files become 159 packs plus the top-level records.
+    Reader: `source_matrices` (catalogue, profiles, technical QC, identifier lookup).
+  - `deposited_values`: the 1,736 files are the metadata of 574 tables whose values are optional components
+    installed elsewhere (`manifest.json`, `validation.json`, `optional_data.json`, `catalogue.json`); they become
+    20 packs. Only a metadata-only sub-folder is packed (`store.METADATA_ONLY`); one holding value files ships
+    loose, because the value readers open those from disk. Readers: `deposited_values.manifest/catalogue`,
+    `optional_deposited_data.plan`, `deposited_values_panel`. On the real metadata the catalogue lists the same
+    574 tables (0.33 s packed, 0.07 s loose) and the install plans are identical.
+  - `sparse_datasets` ships whole as `sparse_datasets.pack.parquet` (`store.PACKED_WHOLE`; 181 descriptor
+    files). Readers: `sparse_values.catalogue/_checked/SparseDataset`, `optional_sparse_data.plan`. The 180
+    real descriptors catalogue identically.
+- **Whole audit folders, read through the store** (`store.READ_THROUGH_STORE`):
+  `protein_identifier_evidence`, `accession_identifier_evidence`, `reference_identifiers` (799 files, 3 packs).
+- `scripts/smoke_installed_expression.py` reads the same files through the store.
+- **Dry run of the release builder on the 0.0.15.0 staging folder** (nothing published; output in a scratch
+  folder): **1,103 files** (was 5,928), 1,607 MB (was 1,673 MB). Extracted, it lists the same 772 RNA matrices,
+  574 deposited tables, 147 source matrices, 180 sparse descriptors and 54 reference sources as the loose
+  staging folder, and the RNA QC of PRJNA1008424 gives its 16 rows.
+- Checked on real data: 16 RNA matrices and a host matrix, 6 reference-identifier sources and 5 source
+  matrices read identically from loose files and from packs.
+- Tests: `tests/test_store.py` (loose and packed RNA matrices, listing, bounded cache, one row group read,
+  old one-group packs, a damaged file refused, the release packing per study, a symlinked study refused),
+  `tests/test_source_matrices.py`, `tests/test_reference_identifiers.py`,
+  `tests/test_protein_identifier_evidence.py`, `tests/test_optional_deposited_data.py` (a packed core folder
+  catalogues, plans, installs and queries like the loose one), `tests/test_optional_sparse_data.py` (a packed
+  descriptor folder plans, installs and reads), `tests/test_data_release_builder.py`.
+- **Still to do for "under 500":** `workbook_cells` (167, component metadata), the 301 loose audit files, and 52
+  icons; about 1,100 files are left, of which about 130 are the top-level tables.

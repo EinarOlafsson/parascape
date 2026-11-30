@@ -23,13 +23,13 @@ def _offline(event, args):
 
 def _prepare_optional_quantities(root):
     """Install and verify every quantitative dependency before offline assertions."""
-    from parascape import data_components as C, deposited_values as D, optional_deposited_data as O
+    from parascape import data_components as C, deposited_values as D, optional_deposited_data as O, store
     rows, errors = D.catalogue(root / 'deposited_values')
     assert not errors
     components = {}
     for row in rows:
         pack = Path(row['path'])
-        if not (pack / O.MARKER).exists():
+        if not store.exists(pack / O.MARKER):
             continue
         selected = O.plan(pack)
         for component in selected['components']:
@@ -59,8 +59,14 @@ def main():
     from parascape import deposited_values as D
     from parascape import reference_identifiers as F
     from parascape import protein_identifier_evidence as I
+    from parascape import store
     import pandas as pd
-    import pyarrow.dataset as ds
+    import pyarrow as pa
+    import pyarrow.compute  # noqa: F401  (pa.compute)
+
+    def buffer(path):
+        # Packed folders ship as one Parquet each (instruction 102); read through the store, as the app does.
+        return pa.BufferReader(store.read_bytes(path))
     import pyarrow.parquet as pq
 
     root = Path(paths.data_dir())
@@ -88,34 +94,34 @@ def main():
     assert len(sources) >= 147 and not errors
     for source in sources:
         path = Path(source['path'])
-        probe = pq.ParquetFile(path / 'values.parquet').read_row_group(0, columns=['probe_id']).column(0)[0].as_py()
+        probe = pq.ParquetFile(buffer(path / 'values.parquet')).read_row_group(0, columns=['probe_id']).column(0)[0].as_py()
         values = S.profiles(path, [probe])
         assert len(values) == source['samples'] and values.geo_sample.nunique() == source['samples']
     identifiers = root / 'platform_identifiers'
-    records = json.loads((identifiers / 'independent_validation_coverage.json').read_text())
+    records = json.loads(store.read_text(identifiers / 'independent_validation_coverage.json'))
     assert sum(r['status']=='source_identifier_links_reconciled' for r in records) >= 54
     annotated_rows = 0
     for record in records:
         if record['status'] != 'source_identifier_links_reconciled':
             continue
         folder = identifiers / Path(record['path']).name
-        annotation = json.loads((folder / 'manifest.json').read_text())
-        table = pq.ParquetFile(folder / 'links.parquet')
+        annotation = json.loads(store.read_text(folder / 'manifest.json'))
+        table = pq.ParquetFile(buffer(folder / 'links.parquet'))
         if not table.metadata.num_rows:
             continue
         query_candidates = table.read_row_group(0, columns=['identifier']).column(0).to_pylist()
-        dataset = ds.dataset(folder / 'links.parquet')
+        links = pq.read_table(buffer(folder / 'links.parquet'), columns=['identifier', 'probe_id'])
         for identifier in list(dict.fromkeys(query_candidates))[:10]:
-            if dataset.count_rows(filter=ds.field('identifier') == identifier) > 4:
+            matched = links.filter(pa.compute.equal(links['identifier'], identifier))
+            if matched.num_rows > 4:
                 continue
-            probes = pq.read_table(folder / 'links.parquet', columns=['probe_id'],
-                                  filters=[('identifier', '=', identifier)]).column(0).to_pylist()
+            probes = matched.column('probe_id').to_pylist()
             for name in annotation['observed_matrix_pack_manifests']:
                 pack = root / 'source_matrices' / name
                 info = S.manifest(pack, verify_outputs=False)
                 if len(info['sample_order']) > 200:
                     continue
-                present = pq.read_table(pack / 'values.parquet', columns=['probe_id'],
+                present = pq.read_table(buffer(pack / 'values.parquet'), columns=['probe_id'],
                                         filters=[('probe_id', 'in', probes)])
                 if not present.num_rows:
                     continue
@@ -139,17 +145,17 @@ def main():
     filename_matches = filename_gaps = factor_occurrences = experiment_candidates = 0
     chosen_pack = reference_choice = None
     identifier_root = root / 'processing_audit/protein_identifier_evidence'
-    identifier_pointer = json.loads((identifier_root / 'collection.json').read_text())
+    identifier_pointer = json.loads(store.read_text(identifier_root / 'collection.json'))
     identifier_folder = identifier_root / identifier_pointer['directory']
-    identifier_index = json.loads((identifier_folder / 'index.json').read_text())
+    identifier_index = json.loads(store.read_text(identifier_folder / 'index.json'))
     identifier_sources = {entry['measurement_manifest_sha256']: entry for entry in identifier_index['measurements']}
     assert len(identifier_sources) == 334
     identifier_occurrences = sum(entry['evidence_records'] for entry in identifier_sources.values())
     assert identifier_occurrences == 1236097
     accession_root = root / 'processing_audit/accession_identifier_evidence'
-    accession_pointer = json.loads((accession_root / 'collection.json').read_text())
+    accession_pointer = json.loads(store.read_text(accession_root / 'collection.json'))
     accession_folder = accession_root / accession_pointer['directory']
-    accession_index = json.loads((accession_folder / 'index.json').read_text())
+    accession_index = json.loads(store.read_text(accession_folder / 'index.json'))
     accession_sources = {entry['measurement_manifest_sha256']: entry for entry in accession_index['measurements']}
     assert len(accession_sources) == 3
     accession_occurrences = sum(entry['evidence_records'] for entry in accession_sources.values())
@@ -172,11 +178,11 @@ def main():
         missing += int(sample_qc.missing.sum())
         if info['assay'] in ('deposited protein-group quantities', 'deposited protein-accession quantities'):
             protein_packs += 1
-            digest = hashlib.sha256((folder / 'manifest.json').read_bytes()).hexdigest()
+            digest = store.sha256(folder / 'manifest.json')
             group = info['assay'] == 'deposited protein-group quantities'
             namespace = 'original_protein_group_component' if group else 'original_accession_cell_component'
             identifier_source = (identifier_sources if group else accession_sources)[digest]
-            evidence = pq.read_table((identifier_folder if group else accession_folder) / identifier_source['file'],
+            evidence = pq.read_table(pa.BufferReader(store.read_bytes((identifier_folder if group else accession_folder) / identifier_source['file'])),
                                      filters=[('query_namespace', '=', namespace)])
             query = evidence.column('query_literal')[0].as_py()
             matches = I.records(folder, [query], namespace=namespace)
@@ -220,7 +226,7 @@ def main():
     acquired = [row for row in reference_sources if row['status'] == 'all_header_cells_reconciled']
     assert len(acquired) >= 47
     for source in acquired:
-        table = pq.read_table(root / 'processing_audit/reference_identifiers' / source['pack'] / 'headers.parquet')
+        table = pq.read_table(pa.BufferReader(store.read_bytes(root / 'processing_audit/reference_identifiers' / source['pack'] / 'headers.parquet')))
         primary = table.column('primary_identifier')[0].as_py()
         assert not F.lookup(source['source_url'], primary).empty
         for literal in table.column('declared_identifier_fields').to_pylist():
@@ -231,7 +237,6 @@ def main():
                 reference_choice = source['source_url'], value
                 break
     # Audit folders ship packed as one Parquet each (instruction 102); read them through the store, as the app does.
-    from parascape import store
     projects = json.loads(store.read_text(root / 'processing_audit/pride_projects/coverage.json'))
     designs = {}
     for project in projects:
