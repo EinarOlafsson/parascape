@@ -62,6 +62,23 @@
   agents. See `docs/work-watchdog.md` and completed action 67.01. The systemd
   timer observes actual runtime events independently; preserve its private log.
 
+- Token budget and token-independent analyses (user, 2026-11-30): sessions now run
+  on 5-hour token windows, so spend tokens carefully and never let an analysis depend
+  on tokens to keep going.
+  - Spend sparingly: read only the lines you need, keep reports short, don't poll in
+    loops (wait on a file or exit status instead), give routine subagent work to Sonnet,
+    and run fewer agents in parallel.
+  - Every analysis, download or build that is started must keep running to the end
+    with no agent turn: launch it detached (`setsid nohup` through `sched run`, or a
+    systemd unit or timer), never as a foreground or session-bound process.
+  - Make it resumable: checkpoint to disk, skip finished pieces on restart, and write a
+    DONE marker plus a summary file when it ends.
+  - Chain the follow-up steps in the same script or unit (analysis, then figure data,
+    then the next queued item), so the work continues when the session ends or runs out
+    of tokens.
+  - The watchdog and self-healing timers must restart a dead chain without an agent. An
+    agent only reviews, commits and decides when tokens are available again.
+
 ## Hugging Face: where ParaScape data is hosted, and how to authenticate (2026-11-19)
 
 All ParaScape data is hosted on Hugging Face in Einar's own account, not on GitHub
