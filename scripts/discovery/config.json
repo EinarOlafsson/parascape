@@ -1,0 +1,59 @@
+{
+ "paths": {
+  "out": "/nas_mnt/carruthers/Einar/parascape_omics/catalogue/discovery",
+  "cache": "/media/carruthers/mnt2/parascape/discovery_cache",
+  "nas": "/nas_mnt/carruthers/Einar/parascape_omics",
+  "plan_dir": "~/.cache/parascape-downloads/automation",
+  "omics_catalogue": "/media/carruthers/mnt2/parascape/wt-ui/parascape/data/omics_catalogue.tsv",
+  "rescan_dir": "/nas_mnt/carruthers/Einar/parascape_omics/processing_audit/literature_rescan_2026-11-29"
+ },
+ "organisms": {
+  "Toxoplasma_gondii":        {"kind": "parasite", "taxon": 5811,   "name": "Toxoplasma gondii", "rx": "toxoplasm|gondii|tachyzoite|bradyzoite"},
+  "Plasmodium_falciparum":    {"kind": "parasite", "taxon": 5833,   "name": "Plasmodium falciparum", "rx": "falciparum"},
+  "Plasmodium_vivax":         {"kind": "parasite", "taxon": 5855,   "name": "Plasmodium vivax", "rx": "vivax"},
+  "Plasmodium_knowlesi":      {"kind": "parasite", "taxon": 5850,   "name": "Plasmodium knowlesi", "rx": "knowlesi"},
+  "Plasmodium_malariae":      {"kind": "parasite", "taxon": 5858,   "name": "Plasmodium malariae", "rx": "p\\. malariae|plasmodium malariae"},
+  "Plasmodium_ovale":         {"kind": "parasite", "taxon": 36330,  "name": "Plasmodium ovale", "rx": "\\bovale\\b|p\\. ovale"},
+  "Cryptosporidium_parvum":   {"kind": "parasite", "taxon": 5807,   "name": "Cryptosporidium parvum", "rx": "cryptosporidium parvum|c\\. parvum"},
+  "Cryptosporidium_hominis":  {"kind": "parasite", "taxon": 237895, "name": "Cryptosporidium hominis", "rx": "cryptosporidium hominis|c\\. hominis"},
+  "Babesia_microti":          {"kind": "parasite", "taxon": 5868,   "name": "Babesia microti", "rx": "babesia microti|b\\. microti"},
+  "Cyclospora_cayetanensis":  {"kind": "parasite", "taxon": 88456,  "name": "Cyclospora cayetanensis", "rx": "cyclospora"},
+  "Cystoisospora_belli":      {"kind": "parasite", "taxon": 482538, "name": "Cystoisospora belli", "rx": "cystoisospora|isospora belli"},
+  "Giardia":                  {"kind": "parasite", "taxon": 5740,   "name": "Giardia (genus)", "rx": "giardia"},
+  "Trypanosoma":              {"kind": "parasite", "taxon": 5690,   "name": "Trypanosoma (genus)", "rx": "trypanosom|t\\. brucei|t\\. cruzi"},
+  "Human":   {"kind": "host", "taxon": 9606,  "name": "Homo sapiens", "rx": "homo sapiens|human"},
+  "Mouse":   {"kind": "host", "taxon": 10090, "name": "Mus musculus", "rx": "mus musculus|mouse"},
+  "Rat":     {"kind": "host", "taxon": 10116, "name": "Rattus norvegicus", "rx": "rattus|\\brat\\b"},
+  "Cat":     {"kind": "host", "taxon": 9685,  "name": "Felis catus", "rx": "felis catus|\\bcat\\b|feline"},
+  "Dog":     {"kind": "host", "taxon": 9615,  "name": "Canis lupus familiaris", "rx": "canis|\\bdog\\b|canine"},
+  "Golden_hamster": {"kind": "host", "taxon": 10036, "name": "Mesocricetus auratus", "rx": "mesocricetus|hamster"},
+  "Cow":     {"kind": "host", "taxon": 9913,  "name": "Bos taurus", "rx": "bos taurus|bovine|\\bcow\\b|cattle"},
+  "Sheep":   {"kind": "host", "taxon": 9940,  "name": "Ovis aries", "rx": "ovis aries|\\bsheep\\b|ovine"}
+ },
+ "fallback_groups": {
+  "Plasmodium_spp": "plasmodium|malaria",
+  "Cryptosporidium_spp": "cryptosporidium",
+  "Babesia_spp": "babesia"
+ },
+ "parasite_keywords": ["toxoplasma", "gondii", "plasmodium", "malaria", "cryptosporidium", "babesia", "cyclospora", "cystoisospora", "giardia", "trypanosom"],
+ "ena": {
+  "base": "https://www.ebi.ac.uk/ena/portal/api",
+  "strategies": ["RNA-Seq", "ssRNA-seq", "miRNA-Seq", "ncRNA-Seq", "Ribo-Seq", "RIP-Seq", "ChIP-Seq", "ATAC-seq", "MNase-Seq", "Hi-C", "Bisulfite-Seq", "MeDIP-Seq", "DNase-Hypersensitivity", "FAIRE-seq"],
+  "sources": ["TRANSCRIPTOMIC", "TRANSCRIPTOMIC SINGLE CELL"],
+  "host_chunk": 40,
+  "full_refresh_days": 60,
+  "overlap_days": 21
+ },
+ "pride": {"base": "https://www.ebi.ac.uk/pride/ws/archive/v3", "keywords": ["toxoplasma", "gondii", "plasmodium", "falciparum", "malaria", "cryptosporidium", "babesia", "cyclospora", "cystoisospora", "giardia", "trypanosoma", "tachyzoite", "bradyzoite"], "ftp_host": "ftp.pride.ebi.ac.uk"},
+ "massive": {"list_url": "http://massive.ucsd.edu/ProteoSAFe/datasets_json.jsp", "ftp_host": "massive-ftp.ucsd.edu"},
+ "jpost": {"proxi": "https://repository.jpostdb.org/proxi/datasets", "ftp_host": "ftp.jpostdb.org"},
+ "refresh_days": 7,
+ "pause_s": 0.4,
+ "retries": 4,
+ "geo_per_run": 400,
+ "ms_listing_per_run": 400,
+ "max_tests_per_run": 4000,
+ "test_workers": 4,
+ "test_bytes": 1048576,
+ "test_timeout_s": 90
+}
