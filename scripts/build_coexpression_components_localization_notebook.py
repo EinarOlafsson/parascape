@@ -22,7 +22,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from notebook_runner import ExecutedNotebook, rna_matrix_lines, rna_run_options, snapshot_line  # noqa: E402
+from notebook_runner import ExecutedNotebook, exclusion_note, rna_matrix_lines, rna_run_options, snapshot_line  # noqa: E402
 
 DATE = "2026_11_06"
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -44,6 +44,7 @@ def main(argv=None) -> None:
     sys.path.insert(0, REPO)
     nb = ExecutedNotebook("Co-expression places proteins: localization from RNA alone",
                           namespace={"REPO": REPO, "OUT": OUT, "MARKERS": MARKERS, "HOLDOUT": holdout})
+    exclusion_note(nb, opt)
     nb.md(
         "**The question.** Can co-expression across the uniformly reprocessed RNA-seq, and nothing "
         "else, tell which compartment a protein is in? (instruction 71, product 1; instruction 70.08).",
@@ -68,7 +69,7 @@ def main(argv=None) -> None:
         "BASE = Path('/nas_mnt/carruthers/Einar/parascape_omics')",
         snapshot_line(opt.snapshot, "snap", "(BASE / 'app_snapshots')",
                       " and (p / 'rna/sample_design.tsv').exists()") + "   # a snapshot still being written is skipped",
-        *rna_matrix_lines(opt.matrices),
+        *rna_matrix_lines(opt.matrices, exclude=opt.exclude, reason=opt.exclude_reason),
         "design = pd.read_csv(snap / 'rna/sample_design.tsv', sep='\\t', dtype=str)",
         "design = design[design.processing_status == 'verified'].drop_duplicates('run_accession')",
         "SINGLE_CELL = {'GSE229505', 'GSE346252', 'PRJNA1047766', 'PRJDB12314', 'PRJNA1053644', 'GSE145800', 'GSE145080'}",

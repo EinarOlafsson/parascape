@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
-from notebook_runner import ExecutedNotebook, rna_matrix_lines, rna_run_options, snapshot_line  # noqa: E402
+from notebook_runner import ExecutedNotebook, exclusion_note, rna_matrix_lines, rna_run_options, snapshot_line  # noqa: E402
 
 #: The build date: names the notebook and the results folder; each rebuild keeps the older ones.
 DATE = '2026_11_06'
@@ -18,6 +18,7 @@ BASE_OUT = Path(OPT.out_root) if OPT.out_root else ROOT
 NAME = f'rna_sample_quality_{DATE}{OPT.suffix}'
 
 nb = ExecutedNotebook('Per-sample quality score for the uniform RNA-seq reprocessing', namespace={'DATE': DATE})
+exclusion_note(nb, OPT)
 nb.md('# Per-sample quality score for the uniform RNA-seq reprocessing',
       'Instruction 72 (Einar, 2026-11-04): "there should also be a quality score for each expression sample." '
       'Every verified bulk RNA-seq run gets seven raw metrics, all measured the same way for every study, '
@@ -57,7 +58,7 @@ nb.code('import json, re, gzip',
         "BASE = Path('/nas_mnt/carruthers/Einar/parascape_omics')",
         "SNAP_ROOT = BASE / 'app_snapshots'",
         snapshot_line(OPT.snapshot, "snap", "SNAP_ROOT"),
-        *rna_matrix_lines(OPT.matrices),
+        *rna_matrix_lines(OPT.matrices, exclude=OPT.exclude, reason=OPT.exclude_reason),
         "meta = json.loads((snap / 'rna/snapshot.json').read_text())",
         "RUNS = BASE / 'rnaseq'",
         f"OUT = Path({str(BASE_OUT / 'results' / NAME)!r}); OUT.mkdir(parents=True, exist_ok=True)",

@@ -1,0 +1,10 @@
+columns: 1522 total -- 704 relative_to_control, 645 internal_reference, 173 library_size
+studies with a usable control group: 53; without: 121
+known biology: 8 pass, 0 weak pass, 0 inconclusive, 1 miss, 17 not available
+misses: expr_rel_GSE208647_ME49_Tir1_strain_pH8_2_48hrs / BAG1 (expected up, got 0.0)
+replicate split-half Spearman: median 0.792 over 84 splittable columns, 18 below 0.3
+cross-study, same normalization: 6701 pairs, median Spearman 0.013, range -0.680 to 0.862 -- but most themed pairs perturb different genes, so see the named pairs
+by theme (same normalization, median Spearman): alkaline_bradyzoite_induction 0.165 (n=312); bfd1_gain_of_function 0.344 (n=15); bfd_loss 0.007 (n=460); bradyzoite_stage 0.080 (n=108); inducible_depletion 0.014 (n=4484); tachyzoite_stage -0.001 (n=1322)
+named cross-study pairs: BFD1 stabilised, two independent studies = nan; BFD1 stabilised, the second GSE223877 replicate set = nan; BFD1 stabilised with BFD2 removed = nan; Shield-1 in a line with no BFD1 to stabilise = nan; BFD1 lost, two independent studies = nan; BFD1 lost against BFD1 stabilised = nan; alkaline stress against normal medium, wild type, two independent studies, both relative to control = 0.439; bradyzoites, two independent studies, internal reference = nan
+absolute study profiles: median pairwise Spearman 0.855 over 15051 study pairs
+coverage: 8140 of 8140 genes, grid 99.9 % filled

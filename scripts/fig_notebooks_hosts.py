@@ -2,7 +2,8 @@
 
 DEVELOPMENT FIGURE made by a script. For each analysis, its headline metric in three runs: the published run
 (old snapshot), today's snapshot with the old human + mouse study selection (ref.: isolates snapshot growth), and
-today's snapshot with the six rat/pig/hamster/cow studies added. Values from the re-run notebooks
+today's snapshot with all six rat/pig/hamster/cow studies, and with four of them (the hamster and one cow study,
+99-100 % host reads, dropped), which is the paper version. Values from the re-run notebooks
 (results/*_hosts_2026_11_29 and the human+mouse-only scratch runs, 2026-11-29), passed in as a table.
 
     python scripts/fig_notebooks_hosts.py OUT_DIR
@@ -22,14 +23,14 @@ sys.path.insert(0, ROOT)
 from parascape import figstyle as F  # noqa: E402
 
 MM = 1 / 25.4
-ROWS = [  # analysis, metric, published, human+mouse today, with the six
-    ("strain fingerprint", "leave-one-study-out accuracy", 0.876, 0.927, 0.934),
-    ("condition: response", "pooled AUC", 0.934, 0.945, 0.911),
-    ("condition: conversion", "pooled AUC", 0.922, 0.937, 0.893),
-    ("expression traits", "replicate split-half r", 0.766, 0.790, 0.792),
-    ("co-expression kNN", "coarse localisation accuracy", 0.466, 0.513, 0.511),
-    ("co-expression components", "median CV AUC", 0.897, 0.895, 0.896),
-    ("RNA sample quality", "leave-out Spearman", 0.496, 0.606, 0.611),
+ROWS = [  # analysis, metric, published, human+mouse today, with the six, with four (paper: hamster + cow dropped)
+    ("strain fingerprint", "leave-one-study-out accuracy", 0.876, 0.927, 0.934, 0.934),
+    ("condition: response", "pooled AUC", 0.934, 0.945, 0.911, 0.945),
+    ("condition: conversion", "pooled AUC", 0.922, 0.937, 0.893, 0.937),
+    ("expression traits", "replicate split-half r", 0.766, 0.790, 0.792, 0.792),
+    ("co-expression kNN", "coarse localisation accuracy", 0.466, 0.513, 0.511, 0.511),
+    ("co-expression components", "median CV AUC", 0.897, 0.895, 0.896, 0.893),
+    ("RNA sample quality", "leave-out Spearman", 0.496, 0.606, 0.611, 0.607),
 ]
 
 
@@ -37,10 +38,11 @@ def main(argv=None) -> int:
     out = (argv if argv is not None else sys.argv[1:])[0]
     os.makedirs(out, exist_ok=True)
     F.use()
-    T = pd.DataFrame(ROWS, columns=["analysis", "metric", "published", "human_mouse_today", "with_six_hosts"])
+    T = pd.DataFrame(ROWS, columns=["analysis", "metric", "published", "human_mouse_today", "with_six_hosts", "with_four_hosts"])
     T.to_csv(os.path.join(out, "notebooks_hosts.csv"), index=False)
     series = [("published (old snapshot)", "published", F.CONTROL), ("today, human + mouse studies",
-              "human_mouse_today", F.ACCENT_LIGHT), ("today, + rat/pig/hamster/cow", "with_six_hosts", F.ACCENT)]
+              "human_mouse_today", F.ACCENT_LIGHT), ("today, + all six own-host studies", "with_six_hosts", F.ACCENT_LIGHT if False else F.NAVY),
+              ("today, + four (hamster and cow dropped; paper)", "with_four_hosts", F.ACCENT)]
     k = len(series)
     slot = F.SLOT_IN * 25.4
     pw = slot * (k * len(T) + len(T) - 1)

@@ -11,12 +11,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
-from notebook_runner import ExecutedNotebook, rna_matrix_lines, rna_run_options  # noqa: E402
+from notebook_runner import ExecutedNotebook, exclusion_note, rna_matrix_lines, rna_run_options  # noqa: E402
 
 OPT = rna_run_options()
 BASE_OUT = Path(OPT.out_root) if OPT.out_root else ROOT
 NAME = 'expression_traits_2026_11_06' + OPT.suffix
 nb = ExecutedNotebook('Expression columns of the information map')
+exclusion_note(nb, OPT)
 
 nb.md('# Expression columns of the information map',
       'Instruction 72, tier 2 (measurements). The map had 355 columns and not one expression column, although '
@@ -47,7 +48,7 @@ nb.code('import itertools, json, re, unicodedata',
         "snaps = sorted(p for p in SNAP_ROOT.iterdir()",
         "               if re.fullmatch(r'\\d{8}T\\d{6}Z-\\d+', p.name) and (p / 'rna/snapshot.json').exists())",
         f"SNAP = (SNAP_ROOT / {OPT.snapshot!r}) if {OPT.snapshot!r} else snaps[-1]",
-        *rna_matrix_lines(OPT.matrices, snap='SNAP'),
+        *rna_matrix_lines(OPT.matrices, exclude=OPT.exclude, reason=OPT.exclude_reason, snap='SNAP'),
         "META = json.loads((SNAP / 'rna/snapshot.json').read_text())",
         f"OUT = Path({str(BASE_OUT / 'results' / NAME)!r}); OUT.mkdir(parents=True, exist_ok=True)",
         "print('snapshot', SNAP.name)",

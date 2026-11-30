@@ -1,0 +1,40 @@
+{
+ "summary": {
+  "runs": 752,
+  "studies": 72,
+  "accuracy": 0.934,
+  "chance": 0.54,
+  "study_majority_right": 0.944,
+  "recall": {
+   "I": 0.929,
+   "II": 0.933,
+   "III": 1.0
+  },
+  "studies_per_type": {
+   "I": 50,
+   "II": 24,
+   "III": 3
+  },
+  "validated_types": [
+   "I",
+   "II",
+   "III"
+  ],
+  "accuracy_validated_types": 0.934
+ },
+ "snapshot": "20261129T172056Z-2582",
+ "version": "v1",
+ "annotated_runs": 1722,
+ "stated": {
+  "I": 406,
+  "II": 312,
+  "III": 34
+ },
+ "matrices": "convention",
+ "host_builds": {
+  "GSE146715": "ME49_pig",
+  "GSE153330": "ME49_pig",
+  "GSE168465": "ME49_rat",
+  "PRJNA646376": "ME49_cow"
+ }
+}

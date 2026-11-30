@@ -10,12 +10,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
-from notebook_runner import ExecutedNotebook, rna_matrix_lines, rna_run_options, snapshot_line  # noqa: E402
+from notebook_runner import ExecutedNotebook, exclusion_note, rna_matrix_lines, rna_run_options, snapshot_line  # noqa: E402
 
 OPT = rna_run_options()
 BASE_OUT = Path(OPT.out_root) if OPT.out_root else ROOT
 NAME = 'coexpression_localization_2026_11_04' + OPT.suffix
 nb = ExecutedNotebook('Co-expression across studies as localization evidence')
+exclusion_note(nb, OPT)
 nb.md('# Co-expression across studies as localization evidence',
       'Instruction 71, product 1 (Einar, 2026-11-04). Genes of one compartment are made together in the cell cycle '
       'and respond together to perturbation, so genes that are co-expressed across many independent studies may share '
@@ -34,7 +35,7 @@ nb.code('import json, re, hashlib',
         'import numpy as np, pandas as pd',
         "SNAP_ROOT = Path('/nas_mnt/carruthers/Einar/parascape_omics/app_snapshots')",
         snapshot_line(OPT.snapshot, "snap", "SNAP_ROOT"),
-        *rna_matrix_lines(OPT.matrices),
+        *rna_matrix_lines(OPT.matrices, exclude=OPT.exclude, reason=OPT.exclude_reason),
         "meta = json.loads((snap / 'rna/snapshot.json').read_text())",
         f"OUT = Path({str(BASE_OUT / 'results' / NAME)!r}); OUT.mkdir(parents=True, exist_ok=True)",
         "print(snap.name, meta['verified_runs'], 'verified runs;', meta['normalization'])")

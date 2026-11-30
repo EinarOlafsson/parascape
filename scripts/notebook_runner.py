@@ -80,8 +80,10 @@ class ExecutedNotebook:
 
     def write(self, path: str):
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        preface = [{"cell_type": "markdown", "metadata": {}, "source": text.splitlines(keepends=True)}
+                   for text in getattr(self, "preface", [])]
         nb = {"cells": [{"cell_type": "markdown", "metadata": {},
-                         "source": [f"# {self.title}\n"]}] + self.cells,
+                         "source": [f"# {self.title}\n"]}] + preface + self.cells,
               "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python",
                                           "name": "python3"},
                            "language_info": {"name": "python"}},
@@ -116,10 +118,32 @@ def rna_run_options(argv=None, suffix: str = HOSTS_SUFFIX):
                    help="app snapshot folder name to read (default: the newest complete one)")
     p.add_argument("--out-root", default="",
                    help="write results/ and notebooks/ under this folder instead of the repository")
-    return p.parse_args(argv)
+    p.add_argument("--exclude-studies", default="",
+                   help="comma-separated studies removed from the matrix selection, e.g. PRJNA394179,PRJNA785130")
+    p.add_argument("--exclude-reason", default=EXCLUDE_REASON,
+                   help="why the excluded studies are removed; stated in the notebook")
+    opt = p.parse_args(argv)
+    opt.exclude = tuple(sorted({x.strip() for x in opt.exclude_studies.split(",") if x.strip()}))
+    return opt
 
 
-def rna_matrix_lines(mode: str, snap: str = "snap") -> list:
+#: Why PRJNA394179 (hamster) and PRJNA785130 (cow) are left out of the paper versions (Einar, 2026-11-29).
+EXCLUDE_REASON = ("almost all reads are host reads (median host share 0.99 and 1.00), so the parasite "
+                  "profile is too thin to measure: median per-sample quality 0.10 and 0.06 "
+                  "(results/rna_sample_quality_2026_11_06_hosts_2026_11_29)")
+
+
+def exclusion_note(nb, opt) -> None:
+    """State in the notebook, right under the title, which studies were removed and why."""
+    if getattr(opt, "exclude", ()):
+        if not hasattr(nb, "preface"):
+            nb.preface = []
+        nb.preface.append(f"**Studies removed from this build:** {', '.join(opt.exclude)}. Why: "
+                          f"{opt.exclude_reason}. Every other study is read under the ME49_host "
+                          f"convention (matrices: `{opt.matrices}`).")
+
+
+def rna_matrix_lines(mode: str, snap: str = "snap", exclude: tuple = (), reason: str = "") -> list:
     """Notebook code that selects studies and reads salmon matrices under the ME49_host convention.
 
     Defines ``HOST_BUILD`` (study -> build on disk) and ``load_salmon(study)`` -> (counts, tpm,
@@ -132,7 +156,10 @@ def rna_matrix_lines(mode: str, snap: str = "snap") -> list:
         f"_av = EC.available(str({snap} / 'rna'))",
         "_av = _av[_av.quantifier == 'salmon']",
         "_av = _av[_av.convention == 'ME49_host'] if MATRIX_MODE == 'convention' else _av[_av.reference == 'ME49_host']",
+        f"EXCLUDED_STUDIES = {tuple(exclude)!r}   # removed on purpose; reason: {reason if exclude else '-'}",
+        "_av = _av[~_av.study.isin(EXCLUDED_STUDIES)]",
         "HOST_BUILD = _av.drop_duplicates('study').set_index('study').reference.to_dict()",
+        "print('studies removed on purpose:', list(EXCLUDED_STUDIES) or 'none')",
         f"def load_salmon(study): return EC.load(study, 'salmon', 'ME49_host', root=str({snap} / 'rna'))",
         "print(len(HOST_BUILD), 'studies with a salmon ME49_host-convention matrix;',",
         "      sum(v != 'ME49_host' for v in HOST_BUILD.values()), 'on their own host build:',",

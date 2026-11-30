@@ -16,7 +16,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from notebook_runner import ExecutedNotebook, rna_matrix_lines, rna_run_options, snapshot_line  # noqa: E402
+from notebook_runner import ExecutedNotebook, exclusion_note, rna_matrix_lines, rna_run_options, snapshot_line  # noqa: E402
 
 DATE = "2026_11_06"
 VERSION = "v1"
@@ -32,6 +32,7 @@ def main(argv=None) -> None:
     os.makedirs(OUT, exist_ok=True)
     nb = ExecutedNotebook("Condition fingerprints: cell cycle and bradyzoite conversion",
                           namespace={"REPO": REPO, "OUT": OUT, "VERSION": VERSION})
+    exclusion_note(nb, opt)
     nb.md(
         "**What this is.** Two condition fingerprints, each built on one study and used to annotate every "
         "bulk RNA-seq run of the uniform reprocessing with something its authors did not publish: where "
@@ -54,7 +55,7 @@ def main(argv=None) -> None:
         "GENES = nodes.gene_id.astype(str).tolist()",
         "BASE = Path('/nas_mnt/carruthers/Einar/parascape_omics')",
         snapshot_line(opt.snapshot, "snap", "(BASE / 'app_snapshots')"),
-        *rna_matrix_lines(opt.matrices),
+        *rna_matrix_lines(opt.matrices, exclude=opt.exclude, reason=opt.exclude_reason),
         "design = pd.read_csv(snap / 'rna/sample_design.tsv', sep='\\t', dtype=str)",
         "design = design[design.processing_status == 'verified']",
         "SINGLE_CELL = {'GSE229505', 'GSE346252', 'PRJNA1047766', 'PRJDB12314', 'PRJNA1053644', 'GSE145800', 'GSE145080'}",

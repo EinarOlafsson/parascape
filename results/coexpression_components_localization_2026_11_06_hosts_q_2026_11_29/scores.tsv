@@ -1,0 +1,14 @@
+niche	markers	with_components	coexp_cv_auc	coexp_test_auc	coexp_test_ap	may_fill	all_evidence_cv_auc	all_evidence_test_auc
+ribosome	59	59	1.0	1.0	1.0	False	0.998	1.0
+rhoptries	47	47	0.985	0.996	0.943	False	0.974	0.99
+proteasome	28	28	0.962	0.943	0.346	False	0.978	1.0
+apical	41	41	0.93	0.95	0.567	False	0.943	0.96
+IMC	38	38	0.923	0.995	0.917	False	0.879	0.846
+dense granules	40	40	0.915	0.982	0.784	False	0.957	0.993
+nucleus	109	109	0.893	0.916	0.679	False	0.94	0.964
+micronemes	29	29	0.884	0.965	0.534	False	0.932	0.985
+ER	39	39	0.847	0.887	0.228	False	0.831	0.863
+apicoplast	48	48	0.818	0.876	0.573	False	0.927	0.997
+mitochondrion	68	68	0.794	0.755	0.165	False	0.844	0.925
+cytosol	62	62	0.794	0.774	0.553	False	0.913	0.933
+plasma membrane	66	66	0.711	0.888	0.189	False	0.934	0.895
