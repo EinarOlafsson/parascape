@@ -175,7 +175,11 @@ class Landing(QtWidgets.QWidget):
 
     def _from_dock(self, key: str) -> None:
         if key == "home":
-            self.show_page(self.home_page())
+            route = getattr(self, "go_home", None)
+            if route is not None:
+                route()
+            else:
+                self.show_page(self.home_page())
         else:
             self.module_chosen.emit(key)
 

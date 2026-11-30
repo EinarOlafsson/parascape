@@ -50,7 +50,13 @@ CARD_GAP = 20
 ICON_PX = 96
 GROW_MS = 220                 # the cards grow into place, as spaCR's do
 GROW_STAGGER_MS = 35
-DETAILS_H = 150
+DETAILS_H = 150              # the old fixed height; kept for callers that read it
+#: The panel below the field, sized as spaCR sizes its Navigator description: a default of
+#: 176 px plus two lines, a floor of 96 px, and as tall as the page allows when dragged by the
+#: grip on its upper edge. A dragged height is remembered, in px at 100 % text size.
+DETAILS_BASE_H = 176
+DETAILS_MIN_H = 96
+DETAILS_KEY = "navigator/details_height"
 MAX_CARDS = 24
 #: The longest name a card draws before it is shortened. Three lines of an 18 px font
 #: across a 224 px square, measured on the render rather than chosen: see `card_name`.
@@ -787,6 +793,9 @@ class NavigatorPage(QtWidgets.QWidget):
         self.details.setObjectName("NavigatorDetails")
         self.details.setOpenLinks(False)
         self.details.hide()
+        #: The height Einar dragged the panel to, or None for the default.
+        self._details_h = _stored_details_height()
+        self.details_grip = DetailsGrip(self)
 
         self._scroll = QtWidgets.QScrollBar(QtCore.Qt.Orientation.Horizontal, self)
         self._scroll.setObjectName("NavigatorRowScroll")
@@ -838,8 +847,7 @@ class NavigatorPage(QtWidgets.QWidget):
         self._place_ai()
         self.feedback.setGeometry(field.left(), field.bottom() + 10, field.width(), 44)
 
-        details_w = field.width()
-        self.details.setGeometry((w - details_w) // 2, h - DETAILS_H - 16, details_w, DETAILS_H)
+        self._place_details()
 
         room = max(64, field.top() - 40)
         side = min(CARD_SIDE, room, max(96, w - 64))
@@ -1460,7 +1468,7 @@ class NavigatorPage(QtWidgets.QWidget):
         self._place_back()
         self.flow_hint.setGeometry(140, 22, max(100, w - 160), 28)
         top = 70
-        bottom = h - DETAILS_H - 32
+        bottom = h - self.details_height() - 32
         room = max(120, bottom - top)
         xs, sides, wraps = [], [], []
         x = 32
@@ -1504,10 +1512,50 @@ class NavigatorPage(QtWidgets.QWidget):
                     self._grow(card, i)
                 elif card._animation is None:
                     card.setGeometry(card._final)
-        self.details.setGeometry((w - self._field_rect().width()) // 2, h - DETAILS_H - 16,
-                                 self._field_rect().width(), DETAILS_H)
+        self._place_details()
         self.details.raise_()
         self.update()
+
+    # ------------------------------------------------------------------ the panel below
+    def default_details_height(self) -> int:
+        """spaCR's default: 176 px and two lines of the panel's own font."""
+        return DETAILS_BASE_H + 2 * self.details.fontMetrics().lineSpacing()
+
+    def max_details_height(self) -> int:
+        """As tall as the page allows: from under the feedback line to 16 px off the bottom."""
+        if self._path:
+            return max(DETAILS_MIN_H, self.height() // 2)
+        field = self._field_rect()
+        return max(DETAILS_MIN_H, self.height() - (field.bottom() + 10 + 44) - 16 - 16)
+
+    def details_height(self) -> int:
+        """The panel's height now: the dragged one if any, else the default, kept in bounds."""
+        wanted = self.default_details_height() if self._details_h is None else self._details_h
+        return int(min(self.max_details_height(), max(DETAILS_MIN_H, wanted)))
+
+    def set_details_height(self, height, remember: bool = True) -> int:
+        """Resize the panel, keeping its lower edge where it is, and remember the choice."""
+        self._details_h = int(min(self.max_details_height(), max(DETAILS_MIN_H, int(height))))
+        if remember:
+            QtCore.QSettings("parascape", "parascape").setValue(DETAILS_KEY, self._details_h)
+        self._place_details()
+        return self.details.height()
+
+    def reset_details_height(self) -> int:
+        """Back to the default, and forget the dragged height."""
+        self._details_h = None
+        QtCore.QSettings("parascape", "parascape").remove(DETAILS_KEY)
+        self._place_details()
+        return self.details.height()
+
+    def _place_details(self) -> None:
+        w, h = self.width(), self.height()
+        width = self._field_rect().width()
+        dh = self.details_height()
+        self.details.setGeometry((w - width) // 2, h - dh - 16, width, dh)
+        grip = getattr(self, "details_grip", None)
+        if grip is not None:
+            grip.place()
 
     def _place_back(self) -> None:
         hint = self.back.sizeHint()
@@ -1643,6 +1691,114 @@ class NavigatorPage(QtWidgets.QWidget):
                 self._open(self._current)
                 return True
         return False
+
+
+def _stored_details_height():
+    """The remembered height of the panel below the field, or None when none was dragged."""
+    try:
+        value = float(QtCore.QSettings("parascape", "parascape").value(DETAILS_KEY, 0) or 0)
+    except (TypeError, ValueError):
+        return None
+    return int(value) if DETAILS_MIN_H <= value < 100000 else None
+
+
+class DetailsGrip(QtWidgets.QWidget):
+    """The handle along the upper edge of the panel below the Navigator field, as spaCR's.
+
+    Dragging it up makes the panel taller while its lower edge stays put; the height is written
+    to the settings on release, so the panel opens at that height next time. Up and Down move it
+    by 12 px from the keyboard, Page Up and Page Down by 60, and a right-click or a double-click
+    puts it back to the default. It is a child of the panel, so it shows and hides with it.
+    """
+
+    BAR_H = 9
+    STEP = 12
+
+    def __init__(self, page: "NavigatorPage"):
+        super().__init__(page.details)
+        self._page = page
+        self._from_y = None
+        self._from_h = 0
+        self._hovered = False
+        self.setObjectName("NavigatorDetailsHeightGrip")
+        self.setFixedHeight(self.BAR_H)
+        self.setCursor(QtCore.Qt.CursorShape.SizeVerCursor)
+        self.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
+        self.setAccessibleName("Resize this panel")
+        self.setToolTip("Drag up or down to resize this panel; the height is remembered. "
+                        "Arrow keys move it too; right-click or double-click for the default.")
+        self.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(lambda _p: self._page.reset_details_height())
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TranslucentBackground, True)
+
+    def place(self) -> None:
+        """Lie along the upper edge of the panel, inset from its rounded corners."""
+        d = self._page.details
+        self.setGeometry(12, 0, max(1, d.width() - 24), self.BAR_H)
+        self.raise_()
+
+    def paintEvent(self, _event):                                   # noqa: N802
+        p = QtGui.QPainter(self)
+        lit = self._hovered or self.hasFocus() or self._from_y is not None
+        colour = QtGui.QColor("#4a90e2" if lit else "#8a8f98")
+        colour.setAlphaF(1.0 if lit else 0.55)
+        p.setPen(QtGui.QPen(colour, 2 if lit else 1))
+        y = self.height() // 2
+        mid = self.width() // 2
+        p.drawLine(mid - 24, y, mid + 24, y)
+        p.end()
+
+    def enterEvent(self, event):                                    # noqa: N802
+        self._hovered = True
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):                                    # noqa: N802
+        self._hovered = False
+        self.update()
+        super().leaveEvent(event)
+
+    def mousePressEvent(self, event):                               # noqa: N802
+        if event.button() == QtCore.Qt.MouseButton.LeftButton:
+            self._from_y = event.globalPosition().y()
+            self._from_h = self._page.details.height()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):                                # noqa: N802
+        if self._from_y is None:
+            return super().mouseMoveEvent(event)
+        grow = int(self._from_y - event.globalPosition().y())
+        self._page.set_details_height(self._from_h + grow, remember=False)
+        event.accept()
+
+    def mouseReleaseEvent(self, event):                             # noqa: N802
+        if self._from_y is None:
+            return super().mouseReleaseEvent(event)
+        self._from_y = None
+        self._page.set_details_height(self._page.details.height())
+        self.update()
+        event.accept()
+
+    def mouseDoubleClickEvent(self, event):                         # noqa: N802
+        self._page.reset_details_height()
+        event.accept()
+
+    def keyPressEvent(self, event):                                 # noqa: N802
+        K = QtCore.Qt.Key
+        moves = {K.Key_Up: self.STEP, K.Key_Down: -self.STEP,
+                 K.Key_PageUp: 5 * self.STEP, K.Key_PageDown: -5 * self.STEP}
+        h = self._page.details.height()
+        if event.key() in moves:
+            self._page.set_details_height(h + moves[event.key()])
+        elif event.key() == K.Key_Home:
+            self._page.set_details_height(self._page.max_details_height())
+        elif event.key() == K.Key_End:
+            self._page.set_details_height(DETAILS_MIN_H)
+        else:
+            return super().keyPressEvent(event)
+        event.accept()
 
 
 def _motion_allowed() -> bool:

@@ -483,7 +483,8 @@ def panel_entries(window) -> list:
             out.append(entry("panel", label.split("·")[-1].strip(), "Analysis ▸ tab",
                              f"analysis panel {label} {plain(tabs.tabToolTip(i))}",
                              dock="analysis", tab=label))
-    for label in ("Appearance", "Display", "Window"):
+    from .preferences_window import CATEGORIES
+    for label in CATEGORIES:
         out.append(entry("panel", f"Preferences: {label}", "File ▸ Preferences",
                          f"preferences settings {label}", preferences=label))
     return out

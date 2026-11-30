@@ -1989,9 +1989,13 @@ class Window(QtWidgets.QMainWindow):
         a = f.addAction("Preferences…")
         a.setShortcut("Ctrl+,")
         a.setMenuRole(QtWidgets.QMenu.__mro__ and QtGui.QAction.MenuRole.PreferencesRole)
-        a.setToolTip("Theme, colour map, points, lighting, background, text size, window size and "
-                     "logging, in a window that stays open beside the map while you change them.")
+        a.setToolTip("Every setting ParaScape has -- general, appearance, map and lighting, "
+                     "background, window, performance, data, AI, privacy and logging -- in a "
+                     "window of its own on top. The page underneath stays where it is.")
+        # Opens a window on top; the landing watcher must not treat it as navigation.
+        a.setProperty("keepsPage", True)
         a.triggered.connect(self.open_preferences)
+        self.preferences_action = a
         f.addSeparator()
         # Results are the expensive thing this program produces -- a search is minutes to hours --
         # and until now they lived only until the window closed.
@@ -2671,17 +2675,17 @@ class Window(QtWidgets.QMainWindow):
         self.status.showMessage(f"coloring by {n} clusters, kept as a run you can come back to; "
                                 f"gray is unclustered, which is a real answer and not a missing one")
 
-    def _window_tab(self):
+    def _window_tab(self, form=None):
         """How large the window opens, and whether it opens full screen.
 
-        Its own tab rather than a row in Display, because these two are the only settings that take
+        Its own page rather than a row in Map, because these two are the only settings that take
         effect before anything is drawn, and they are the ones to reach for when the window is the
-        wrong size for the monitor -- which has to be findable without scrolling a tab that is mostly
-        lighting controls.
+        wrong size for the monitor -- which has to be findable without scrolling a page that is
+        mostly lighting controls. Fills `form` (a Preferences page) or a new widget's.
         """
         cfg = self.window_settings()
         w = QtWidgets.QWidget()
-        form = QtWidgets.QFormLayout(w)
+        form = form if form is not None else QtWidgets.QFormLayout(w)
 
         self.window_size_box = QtWidgets.QComboBox()
         self.window_size_box.addItems(WINDOW_SIZES)
@@ -2729,13 +2733,19 @@ class Window(QtWidgets.QMainWindow):
                                  f"{area.width()} × {area.height()}")
         return text
 
-    def _display_tab(self):
-        """Scenery and lighting: the two settings that change how the map LOOKS rather than what it
+    def _display_tab(self, background=None, lights=None, appearance=None):
+        """Scenery and lighting: the settings that change how the map LOOKS rather than what it
         says. Kept apart from Appearance because everything here costs frames, and a control that
-        costs frames should be somewhere a person can find it again to turn it off."""
+        costs frames should be somewhere a person can find it again to turn it off.
+
+        Fills three Preferences pages -- the text size and panel opacity go to `appearance`, the
+        blobs to `background`, the lights to `lights` -- or, given none, one new widget's form.
+        """
         from . import ambient, lighting
         w = QtWidgets.QWidget()
-        form = QtWidgets.QFormLayout(w)
+        form = QtWidgets.QFormLayout(w) if background is None else background
+        lights = form if lights is None else lights
+        appearance = form if appearance is None else appearance
 
         self.ambient_box = QtWidgets.QComboBox()
         self.ambient_box.addItems(["none", "blobs"])
@@ -2869,20 +2879,19 @@ class Window(QtWidgets.QMainWindow):
         zoom_lay.addWidget(self.zoom_box, 1)
         zoom_lay.addWidget(self.zoom_label)
 
-        form.addRow("text size", zoom_row)
+        appearance.addRow("text size", zoom_row)
+        appearance.addRow("panel opacity", self.container_opacity)
         form.addRow("background", self.ambient_box)
         form.addRow("blob speed", self.ambient_speed)
         form.addRow("blob size", self.ambient_size)
         form.addRow("blob density", self.ambient_density)
-        form.addRow("panel opacity", self.container_opacity)
-        form.addRow(QtWidgets.QLabel(""))
-        form.addRow("light render mode", self.light_box)
-        form.addRow("light target", self.light_source)
-        form.addRow("pointer beam", self.pointer_mode)
-        form.addRow("pointer response", self.light_response)
-        form.addRow("target marker", self.target_marker)
-        form.addRow("light mood", self.light_mood)
-        form.addRow("point render mode", self.point_render)
+        lights.addRow("light render mode", self.light_box)
+        lights.addRow("light target", self.light_source)
+        lights.addRow("pointer beam", self.pointer_mode)
+        lights.addRow("pointer response", self.light_response)
+        lights.addRow("target marker", self.target_marker)
+        lights.addRow("light mood", self.light_mood)
+        lights.addRow("point render mode", self.point_render)
         return w
 
     def set_ui_scale(self, scale: float) -> float:
@@ -3722,14 +3731,11 @@ class Window(QtWidgets.QMainWindow):
         modal event loop: exec() blocks until a human closes the window, so a test that called it hung
         forever rather than failing.
         """
-        d = QtWidgets.QDialog(self)
-        d.setWindowTitle("Preferences")
-        outer = QtWidgets.QVBoxLayout(d)
-        self.pref_tabs = QtWidgets.QTabWidget()
-        outer.addWidget(self.pref_tabs)
-        appearance = QtWidgets.QWidget()
-        form = QtWidgets.QFormLayout(appearance)
-        self.pref_tabs.addTab(appearance, "Appearance")
+        from . import preferences_window as PW
+        d = PW.PreferencesWindow(self)
+        self.pref_tabs = d.tabs
+        pages = {name: d.page(name) for name in PW.CATEGORIES}
+        form = pages["Appearance"]
 
         self.theme_box = QtWidgets.QComboBox()
         self.theme_box.addItems(TH.THEMES)
@@ -3853,21 +3859,31 @@ class Window(QtWidgets.QMainWindow):
         form.addRow("color map", self.cmap_box)
         form.addRow("points", self.point_box)
         form.addRow("rendering", self.mode_box)
-        form.addRow("GPU acceleration", self.gpu_switch)
-        form.addRow("", self.gpu_note)
-        form.addRow("", self.gpu_test)
-        form.addRow("spin speed", self.spin_speed)
-        form.addRow("depth", self.depth_box)
-        form.addRow("reference", self.ground_box)
-        form.addRow("logging", self.log_box)
-        form.addRow("keep at level", self.log_file_level)
-        form.addRow("show at level", self.log_console_level)
-        form.addRow("log file", self.log_path)
-        self.pref_tabs.addTab(self._display_tab(), "Display")
-        self.pref_tabs.addTab(self._window_tab(), "Window")
-        close = QtWidgets.QPushButton("close")
-        close.clicked.connect(d.accept)
-        outer.addWidget(close)
+        perf = pages["Performance"]
+        perf.addRow("GPU acceleration", self.gpu_switch)
+        perf.addRow("", self.gpu_note)
+        perf.addRow("", self.gpu_test)
+        mapf = pages["Map"]
+        mapf.addRow("spin speed", self.spin_speed)
+        mapf.addRow("depth", self.depth_box)
+        mapf.addRow("reference", self.ground_box)
+        logf = pages["Logging"]
+        logf.addRow("logging", self.log_box)
+        logf.addRow("keep at level", self.log_file_level)
+        logf.addRow("show at level", self.log_console_level)
+        logf.addRow("log file", self.log_path)
+        self._display_tab(background=pages["Background"], lights=mapf, appearance=form)
+        self._window_tab(pages["Window"])
+        from . import preferences_pages as PP
+        PP.build_general(self, d, pages["General"])
+        PP.build_appearance_extra(self, d, form)
+        PP.build_background_extra(self, d, pages["Background"])
+        PP.build_performance_extra(self, d, perf)
+        PP.build_data(self, d, pages["Data"])
+        PP.build_ai(self, d, pages["AI"])
+        PP.build_privacy(self, d, pages["Privacy"])
+        PP.bind_window_controls(self, d)
+        d.take_snapshot()
         # The dialog is built after the window's own pass, so its tooltips are wrapped here.
         TH.wrap_tooltips(d)
         return d

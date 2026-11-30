@@ -302,7 +302,12 @@ class ChatPanel(QtWidgets.QWidget):
             self.provider_box.addItem(p.label if p.available() else f"{p.label} — not installed",
                                       p.name)
         first = next((i for i, p in enumerate(PROVIDERS) if p.available()), 0)
-        self.provider_box.setCurrentIndex(first)
+        # The assistant chosen in Preferences ▸ AI (or on the Navigator's AI symbol) answers
+        # here too, so the two places cannot disagree about who is answering.
+        saved = str(QtCore.QSettings("parascape", "parascape").value("navigator/ai_provider", "")
+                    or "")
+        chosen = next((i for i, p in enumerate(PROVIDERS) if p.name == saved), first)
+        self.provider_box.setCurrentIndex(chosen)
         self.provider_box.setEnabled(True)
 
     def current_provider(self) -> Optional[Provider]:

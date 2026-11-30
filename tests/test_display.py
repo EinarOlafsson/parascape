@@ -174,8 +174,8 @@ def test_an_empty_map_shades_to_nothing_rather_than_raising():
 # --------------------------------------------------------------------------- in the window
 def test_the_display_tab_exists_with_both_controls(win):
     d = win.build_preferences()
-    assert [win.pref_tabs.tabText(i) for i in range(win.pref_tabs.count())] == \
-        ["Appearance", "Display", "Window"]
+    from parascape.preferences_window import CATEGORIES
+    assert [win.pref_tabs.tabText(i) for i in range(win.pref_tabs.count())] == list(CATEGORIES)
     assert win.ambient_box.currentText() in ("none", "blobs")
     assert win.light_box.currentText() in L.MODES
     d.close()

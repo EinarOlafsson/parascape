@@ -590,6 +590,12 @@ def _watch(window) -> None:
     stay = set()
 
     def on_menu(action):
+        # A command that opens a window of its own on top -- Preferences -- leaves the page
+        # where it is. It used to take the landing away like any other menu command, which
+        # dropped Einar from the Navigator or a module onto whatever panel lay underneath
+        # (the gene card) every time he opened Preferences (2026-11-30).
+        if action.property("keepsPage"):
+            return
         if action in stay or action.parent() in (getattr(window, "landing_animation_menu", None),
                                                  getattr(window, "landing_opacity_menu", None)):
             return
@@ -604,15 +610,27 @@ def _watch(window) -> None:
         from . import help_search as HS
         field = HS.field_of(window)
         if field is not None:
-            field.opened.connect(lambda *_: leave_landing(window))
+            field.opened.connect(
+                lambda e=None, *_: None if "preferences" in (getattr(e, "data", None) or {})
+                else leave_landing(window))
     except Exception:                                     # the overlay works without it
         pass
 
 
 def go_home(window) -> None:
-    """Back to the landing, from anywhere -- and off a module shell onto the home page."""
+    """Back to the landing, from anywhere, on the home page.
+
+    In Navigator mode the home page IS the Navigator, as in spaCR, whose Home page is the
+    Navigator page when the Navigator is on (Einar, 2026-11-30: "if i press home in navigator
+    mode i should go to the navigator screen"). It used to move only off a module shell, so
+    Home from the module tiles stayed on the tiles, and Home in the tree lent to the main
+    window changed the hidden landing's page without bringing the landing back.
+    `enter_landing` resets the Navigator, so it opens on its main screen, not on old results.
+    """
     landing = getattr(window, "landing", None)
-    if landing is not None and landing.page == "Module":
+    if landing is None:
+        return
+    if landing.page != landing.home_page():
         landing.show_page(landing.home_page())
     enter_landing(window)
 
@@ -639,6 +657,9 @@ def install(window):
                       genes=gene_lookup(window), index=lambda: _index(window),
                       resolve_list=resolve_list, parent=window)
     window.landing = landing
+    # Home in the tree goes through the same route as every other Home: the tree is lent to
+    # the main window while the landing is away, and choosing Home there must bring it back.
+    landing.go_home = lambda: go_home(window)
     # Back and Forward at the top of the tree, and the tree lent to the main window while
     # the landing is away (Einar, 2026-11-24): a dock with no title bar and no cross.
     if landing.rail is not None:
