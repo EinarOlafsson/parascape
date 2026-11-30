@@ -11,6 +11,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from parascape import expression_contrast as X
+from parascape.rna_organisms import ORGANISMS
 from scripts.build_rna_snapshot import sha256
 
 
@@ -20,12 +21,18 @@ def main():
     p.add_argument('--root', type=Path, required=True)
     p.add_argument('--snapshot', type=Path, required=True)
     p.add_argument('--verified', type=Path, required=True)
+    p.add_argument('--organism', choices=sorted(ORGANISMS), default='toxoplasma',
+                   help='the parasite of the snapshot; its parasite-only builds are added')
     a = p.parse_args()
+    o = ORGANISMS[a.organism]
+    manifest_organism = json.loads((a.snapshot / 'snapshot.json').read_text()).get('organism', 'toxoplasma')
+    if manifest_organism != o.name:
+        raise ValueError(f'{a.snapshot} holds {manifest_organism}, not {o.name}')
     manifest = json.loads((a.snapshot / 'snapshot.json').read_text())
     evidence = json.loads(a.verified.read_text())
     identities = {tuple(key.split('/')[:2]) for key in manifest['inputs']}
     variants = {}
-    for reference in ('ME49', 'GT1', 'VEG'):
+    for reference in o.alternatives:
         mapping = a.root / 'references' / reference
         variants[reference] = {'reference': json.loads((mapping / 'reference.json').read_text()),
                                'tx2gene_sha256': sha256(mapping / 'tx2gene.tsv')}
@@ -60,8 +67,8 @@ def main():
                 samples.to_csv(str(base) + '_samples.tsv', sep='\t', index=False)
             print(f'{reference} / {study}: {len(allowed)} verified runs', flush=True)
     # Conventions plus the own-species competitive builds (ME49_rat, ...) this snapshot holds.
-    own = sorted(set(manifest.get('study_host_reference', {}).values()) - set(X.REFERENCES))
-    manifest['references'] = list(X.REFERENCES) + own
+    own = sorted(set(manifest.get('study_host_reference', {}).values()) - set(o.references))
+    manifest['references'] = list(o.references) + own
     manifest['reference_variants'] = variants
     manifest['scope'] = f"Partial queue snapshot; all already-verified quantifier/reference conventions for its frozen {manifest['verified_runs']} study/run entries"
     manifest['limitations'] = 'Descriptive expression. Partial studies may lack controls. Cross-study TPM is not batch-corrected. Alternative strain references retain their own exact gene identifiers.'
