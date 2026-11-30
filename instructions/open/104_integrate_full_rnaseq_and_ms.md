@@ -106,3 +106,6 @@ Einar's words: "Check the literature for more rna seq, ms, etc. after the releas
   - Quantify per-gene enrichment of IP over input for the RIP-seq and MeRIP studies (8) as new columns.
   - The others (m5C, pseudouridine, MPRA, small RNA) stay recorded.
   - [ ] pair IP and input runs  [ ] quantify (same salmon pipeline)  [ ] enrichment columns + positive control  [ ] report
+- 2026-11-29 late, Einar:
+  - Paper notebooks: "Switch, drop 2 low-quality (Recommended)". Use today's snapshot with the own-host studies but without PRJNA394179 (hamster) and PRJNA785130 (cow), which are almost all host reads; re-run as the paper versions (suffix _hosts_q_2026_11_29).
+  - Chromatin env: "Allow micromamba (Recommended)". micromamba 2.10.0 at ~/.local/share/micromamba builds parascape-chromatin, capped at 12 GB, after conda 4.12's solver went past 30 GB of RAM.
