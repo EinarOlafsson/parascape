@@ -131,3 +131,14 @@ Decisions (question tool): two figures (Fig 1: schematic, normalisation, coarse 
 Also Einar: the leave-one-data-type-out loss must account for how many columns each data type has (size-matched random-column null); new knowledge = the best clusters have several known genes plus some unknown new genes, ranked and validated prospectively (time split, held-out crosslinks/IP-MS).
 - [ ] control curation (Sonnet agent, controls_curation/) -> merge into contrast_reference_decisions.tsv
 - [ ] Fig 1 / Fig 2 / development drafts (cluster_fig_v2/) -> Einar feedback -> rerun on curated controls -> final
+
+### 2026-12-01 Einar: clustering figures v3 -> v4 (cluster_fig_v4/, scripts/infer_bench/fig_cluster_v4.py)
+- Schematic: spaCR-paper Figure 2 style. A strip of workflow icons (Download, Quantify, Normalise, Integrate, Cluster, Annotate, Predict; steps shown in colour), then small data-type tiles -> matrix -> map -> modules -> new. One-word labels, no sentences.
+- Normalisation violins (old 1B) move to a confounder supplementary figure, built separately.
+- Positive-control sets become a heatmap (fold over shuffled genes, colour bar), with ROP/GRA/MIC merged in (old 2B removed).
+- Held-out recovery: both a precision/recall/F1 heatmap and a precision-vs-recall square scatter, for Einar to choose.
+- Leave-one-out heatmap: blue = low, no x marks.
+- New-members bars: abbreviated names at 45 degrees, self-explanatory stack names, abbreviations in the legend.
+- IP-MS (Einar idea): stratify pairs by bait prey rank (top 5/10/20/all; scripts/infer_bench/ipms_strata.py, pairs from ms_enrichment/pairs.parquet). Recovery falls with depth (top 5 2.2x shuffled, all 1.3x), so the panel stays in Fig 2.
+- General: one statistic for the error bars in a panel; seed points never mixed with 95 % bars; n = 3 clustering restarts (technical), said in every legend.
+- [ ] Einar: choose 1C (i) heatmap or (ii) scatter.
