@@ -1,0 +1,263 @@
+"""Expression data as clustering views: QC, filters and four representations (Einar, 2026-11-30).
+
+"Normalise to control or use samples as is?" The verified RNA-seq runs of the snapshot (salmon, the
+competitive ME49 + host build, parasite genes only) are turned into gene x column views in four ways,
+benchmarked in `scripts/infer_bench/cluster_all_normalisation.py`:
+
+  (a) samples      log2(TPM + 1) of every run that passes QC, as is (no collapsing, no study weight);
+  (a2) conditions  replicate runs collapsed to condition means, every study weighted equally;
+  (b) centred      condition means with each gene z-scored within its study (study identity removed);
+  (c) contrasts    log2 fold change of each condition against its study control (curated in
+                   contrast_reference_decisions.tsv, else the runs sample_design.tsv labels control);
+  (d) b + c        as two separate views.
+
+QC, every threshold shown by a panel of the normalisation figure:
+  * run: parasite-assigned reads >= MIN_PARASITE_READS; correlation with the other replicates of its
+    condition (Spearman over expressed genes) >= MIN_REPLICATE_R where the condition has replicates;
+  * study: >= MIN_STUDY_RUNS passing runs (and >= 2 conditions for centring or contrasts);
+  * gene: expressed (TPM >= 1) in >= MIN_GENE_STUDIES studies, measured in most columns, and not
+    flat (standard deviation across columns above the 5th percentile of genes).
+
+Equal study weight: within one view, the columns of a study are scaled by 1/sqrt(columns of the study)
+after z-scoring, so a study of 40 conditions counts as much as one of 2.
+"""
+from __future__ import annotations
+
+import os
+
+import numpy as np
+import pandas as pd
+
+MIN_PARASITE_READS = 1_000_000
+MIN_REPLICATE_R = 0.8
+MIN_STUDY_RUNS = 3
+MIN_GENE_STUDIES = 3
+EXPRESSED_TPM = 1.0
+FLAT_QUANTILE = 0.05
+QUANTIFIER, REFERENCE = "salmon", "ME49_host"
+CONTROL_WORDS = ("control", "wt", "wild type", "wildtype", "parental", "untreated", "mock", "dmso", "vehicle",
+                 "uninfected", "non treated", "untreat", "unstress", "-aux", "0h", "etoh", "bystander")
+
+
+def default_root() -> str:
+    """The rnaseq folder of the installed data release."""
+    from . import expression_contrast as X
+    return X.NAS
+
+
+# ------------------------------------------------------------------------------------------- loading
+def condition_key(label: str) -> str:
+    """A condition label with its replicate number removed ("KO_stress_24h_array2" -> "KO_stress_24h"),
+    so replicate runs are collapsed together."""
+    import re
+    x = str(label).strip()
+    x = re.sub(r"(?i)[\s_\-.,]*(bio(logical)?[\s_\-]*)?(rep(licate)?|array|br|tr|run|#)[\s_\-]*\d+$", "", x)
+    return x.strip() or str(label)
+
+
+def load_runs(root: str | None = None, genes=None, log=None):
+    """All runs of the snapshot: (log2 TPM + 1 genes x runs, run table with QC numbers).
+
+    The run table: run, study, condition, read_count, parasite_reads, parasite_rate, host_share."""
+    from . import expression_contrast as X
+    root = root or default_root()
+    log = log or (lambda *_a: None)
+    have = X.available(root)
+    have = have[(have.quantifier == QUANTIFIER) & ((have.reference == REFERENCE) | (have.convention == REFERENCE))]
+    mats, runs = [], []
+    for study, built in zip(have.study, have.reference):
+        try:
+            counts, tpm, _len, samples = X.load(study, QUANTIFIER, built, root)
+        except Exception as error:                      # a study that does not load is reported, not fatal
+            log(f"{study}: not loaded ({error})")
+            continue
+        tpm = tpm.groupby(level=0).sum()
+        counts = counts.groupby(level=0).sum()
+        if genes is not None:
+            tpm = tpm.reindex(genes)
+            counts = counts.reindex(genes)
+        lt = np.log2(tpm.astype(float) + 1.0)
+        lt.columns = [f"{study}|{c}" for c in lt.columns]
+        mats.append(lt.astype(np.float32))
+        s = samples.set_index("run_accession").reindex([c.split("|", 1)[1] for c in lt.columns])
+        reads = pd.to_numeric(s.get("read_count"), errors="coerce").to_numpy(float)
+        par = counts.sum(axis=0).reindex(s.index).to_numpy(float)
+        runs.append(pd.DataFrame({"column": lt.columns, "run": s.index, "study": study,
+                                  "condition": s.get("condition", pd.Series(index=s.index, dtype=object)).astype(str)
+                                  .map(condition_key).to_numpy(),
+                                  "read_count": reads, "parasite_reads": par,
+                                  "parasite_rate": par / np.where(reads > 0, reads, np.nan),
+                                  "host_share": pd.to_numeric(s.get("host_share"), errors="coerce").to_numpy(float)}))
+    M = pd.concat(mats, axis=1)
+    R = pd.concat(runs, ignore_index=True).set_index("column")
+    return M, R
+
+
+# ------------------------------------------------------------------------------------------- QC
+def replicate_r(M: pd.DataFrame, R: pd.DataFrame) -> pd.Series:
+    """Spearman correlation of each run with the mean of the other runs of its condition (NaN alone)."""
+    out = pd.Series(np.nan, index=R.index)
+    for (_s, _c), g in R.groupby(["study", "condition"]):
+        cols = list(g.index)
+        if len(cols) < 2:
+            continue
+        X = M[cols]
+        expressed = (X > 1).any(axis=1)
+        X = X[expressed].rank()
+        for c in cols:
+            others = X[[o for o in cols if o != c]].mean(axis=1)
+            out[c] = float(np.corrcoef(X[c], others)[0, 1])
+    return out
+
+
+def qc(M: pd.DataFrame, R: pd.DataFrame) -> pd.DataFrame:
+    """The run table with replicate correlation and pass / fail per rule; studies under MIN_STUDY_RUNS fail."""
+    R = R.copy()
+    R["replicate_r"] = replicate_r(M, R)
+    R["pass_depth"] = R["parasite_reads"] >= MIN_PARASITE_READS
+    R["pass_replicate"] = R["replicate_r"].isna() | (R["replicate_r"] >= MIN_REPLICATE_R)
+    ok = R["pass_depth"] & R["pass_replicate"]
+    n = ok.groupby(R["study"]).transform("sum")
+    R["pass_study"] = n >= MIN_STUDY_RUNS
+    R["pass"] = ok & R["pass_study"]
+    return R
+
+
+def condition_means(M: pd.DataFrame, R: pd.DataFrame) -> tuple:
+    """Replicate runs collapsed to condition means: (genes x conditions, condition table)."""
+    R = R[R["pass"]]
+    cols, rows = [], []
+    for (s, c), g in R.groupby(["study", "condition"], sort=False):
+        cols.append(M[list(g.index)].mean(axis=1).rename(f"{s}|{c}"))
+        rows.append({"column": f"{s}|{c}", "study": s, "condition": c, "runs": len(g)})
+    return pd.concat(cols, axis=1), pd.DataFrame(rows).set_index("column")
+
+
+def gene_filter(C: pd.DataFrame, cond: pd.DataFrame) -> pd.DataFrame:
+    """Per gene: studies expressed in, share measured, spread, and whether it is kept."""
+    expressed = (C >= np.log2(EXPRESSED_TPM + 1)).T.groupby(cond["study"]).any().sum(axis=0)
+    measured = C.notna().mean(axis=1)
+    sd = C.std(axis=1)
+    flat = sd.quantile(FLAT_QUANTILE)
+    keep = (expressed >= MIN_GENE_STUDIES) & (measured >= 0.5) & (sd > flat)
+    return pd.DataFrame({"studies_expressed": expressed, "measured_share": measured, "sd": sd, "keep": keep})
+
+
+# ------------------------------------------------------------------------------------------- controls
+def control_columns(cond: pd.DataFrame, decisions: pd.DataFrame | None = None, design: pd.DataFrame | None = None) -> dict:
+    """{study: [control condition columns]} from the curated reference decisions, else the design labels,
+    else the words in CONTROL_WORDS. A study with no recognisable control has no contrasts."""
+    out = {}
+    for study, g in cond.groupby("study"):
+        names = g["condition"].astype(str).str.lower()
+        hit = pd.Series(False, index=g.index)
+        if decisions is not None:
+            for ref in decisions.loc[decisions["study"] == study, "reference"].dropna().astype(str).str.lower():
+                if ref and ref not in ("unstated", "nan"):
+                    hit |= names.str.contains(ref, regex=False)
+        if not hit.any() and design is not None:
+            d = design[(design["study"] == study) & design["control_role"].astype(str).str.startswith("control")]
+            labels = set(d.get("condition_group", pd.Series(dtype=str)).astype(str).str.lower())
+            hit |= names.isin(labels)
+        if not hit.any():
+            for w in CONTROL_WORDS:
+                hit |= names.str.fullmatch(rf".*\b{w}\b.*") if w.isalnum() else names.str.contains(w, regex=False)
+        if hit.any() and not hit.all():
+            out[study] = list(g.index[hit])
+    return out
+
+
+def _tokens(name: str) -> set:
+    import re
+    return {t for t in re.split(r"[^a-z0-9]+", str(name).lower()) if t}
+
+
+def matched_control(column: str, controls: list, cond: pd.DataFrame) -> list:
+    """The control conditions that share the most name tokens with this condition (KO_stress_24h ->
+    KO_unstress_24h rather than every control of the study); all controls when none shares any."""
+    mine = _tokens(cond.loc[column, "condition"])
+    score = {c: len(mine & _tokens(cond.loc[c, "condition"])) for c in controls}
+    best = max(score.values())
+    return [c for c in controls if score[c] == best] if best > 0 else list(controls)
+
+
+# ------------------------------------------------------------------------------------------- representations
+def _study_scale(columns, cond: pd.DataFrame) -> np.ndarray:
+    st = cond.loc[columns, "study"]
+    return (1.0 / np.sqrt(st.map(st.value_counts()))).to_numpy(float)
+
+
+def representations(M, R, cond_mat, cond, keep_genes, controls) -> dict:
+    """{name: (genes x columns DataFrame, per-column scale or None)} for a, a2, b, c."""
+    genes = keep_genes
+    out = {}
+    runs = R.index[R["pass"]]
+    out["a"] = (M.loc[genes, runs], None)
+    C = cond_mat.loc[genes]
+    out["a2"] = (C, _study_scale(C.columns, cond))
+    multi = cond.groupby("study").size()
+    multi = multi[multi >= 2].index
+    cols = cond.index[cond["study"].isin(multi)]
+    B = []
+    for s, g in cond.loc[cols].groupby("study"):
+        X = C[list(g.index)]
+        sd = X.std(axis=1).replace(0, np.nan)
+        B.append(X.sub(X.mean(axis=1), axis=0).div(sd, axis=0))
+    Bm = pd.concat(B, axis=1)
+    out["b"] = (Bm, _study_scale(Bm.columns, cond))
+    F = []
+    for s, ctrl in controls.items():
+        for c in cond.index[cond["study"] == s]:
+            if c in ctrl:
+                continue
+            F.append((C[c] - C[matched_control(c, ctrl, cond)].mean(axis=1)).rename(c))
+    Fm = pd.concat(F, axis=1)
+    out["c"] = (Fm, _study_scale(Fm.columns, cond))
+    return out
+
+
+def study_variance(X: pd.DataFrame, cond_or_runs: pd.DataFrame) -> float:
+    """Median over genes of the share of variance across columns explained by study (one-way R^2)."""
+    st = cond_or_runs.loc[X.columns, "study"].to_numpy()
+    A = X.to_numpy(float)
+    ok = ~np.isnan(A)
+    mean_all = np.nanmean(A, axis=1, keepdims=True)
+    tot = np.nansum((A - mean_all) ** 2, axis=1)
+    between = np.zeros(len(A))
+    for s in np.unique(st):
+        m = st == s
+        sub = A[:, m]
+        n = (~np.isnan(sub)).sum(axis=1)
+        mu = np.nanmean(sub, axis=1) if m.sum() else 0
+        between += n * (np.nan_to_num(mu) - mean_all[:, 0]) ** 2
+    r2 = between / np.where(tot > 0, tot, np.nan)
+    return float(np.nanmedian(r2))
+
+
+def as_view(frame: pd.DataFrame, scale, gene_ids):
+    """An ExtraView over the gene table order."""
+    from .cluster_all import ExtraView
+    X = frame.reindex(pd.Index(gene_ids).astype(str)).to_numpy(np.float32)
+    return ExtraView(X, scale=None if scale is None else np.asarray(scale, float), fill=True)
+
+
+def build(gene_ids, root: str | None = None, which=("b", "c"), log=None) -> dict:
+    """The expression views for the app: {view name: ExtraView} for the chosen representations."""
+    log = log or (lambda *_a: None)
+    root = root or default_root()
+    M, R = load_runs(root, genes=None, log=log)
+    R = qc(M, R)
+    C, cond = condition_means(M, R)
+    gf = gene_filter(C, cond)
+    dec = _read(os.path.join(os.path.dirname(root), "contrast_reference_decisions.tsv"))
+    des = _read(os.path.join(root, "sample_design.tsv"))
+    reps = representations(M, R, C, cond, gf.index[gf["keep"]], control_columns(cond, dec, des))
+    names = {"a": "rna_samples", "a2": "rna_conditions", "b": "rna_centred", "c": "rna_contrasts"}
+    return {names[k]: as_view(reps[k][0], reps[k][1], gene_ids) for k in which}
+
+
+def _read(path):
+    try:
+        return pd.read_csv(path, sep="\t")
+    except (OSError, ValueError):
+        return None

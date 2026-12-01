@@ -1,0 +1,651 @@
+"""Cluster genes on ALL the information ParaScape holds, or on a chosen part of it (Einar, 2026-11-30).
+
+"In parascape i want to be able to take all the information or all the relevant information and
+cluster it." This is that: every numeric column of the gene table, grouped into kinds of
+information (`information_categories`), plus the protein-language, secondary-structure and 3Di
+views when their files are present, clustered with the strategy that won the Infer benchmark on
+genes it had never seen (E15, `scripts/infer_bench/e15_global_search.py`, 2026-11-28):
+
+* one block per kind of information: median fill inside the genes the block covers (half its
+  columns measured), z-scored, then scaled by ``weight / sqrt(columns)`` so a kind with many
+  columns does not outvote one with few;
+* the blocks side by side, PCA-whitened to 99 % of the variance;
+* a cosine 10-nearest-neighbour graph, Louvain at resolution 3.97 with 5 seeds, and the consensus
+  cut from the co-association of the seeds (average linkage on 1 - co-association).
+
+E15 chose the weights for the kinds it tested; every kind it did not test (place, modification,
+domain, measured structure, host response, phenotype) starts at 1. All are adjustable.
+
+Never features: names and accessions (`identity`), study effort (`attention`), what a protein is
+held to do (`function`, a label), the literature findings and their counts (``lit_*``), and every
+column of a slot whose role is not ``feature`` (`slots.json`: targets such as the STRING / CORUM
+modules, metadata such as adjusted p-values, and the slots marked never). Labels are read AGAINST
+the clusters, never used to make them.
+
+Per gene: the cluster and a confidence (mean co-association with the rest of its cluster, as in
+`methods.benchmarked`). Per cluster: size, cohesion, the known labels it is enriched for
+(hypergeometric, Benjamini-Hochberg), each with its enrichment over what the same choice gives on
+shuffled labels (not over 1: a small cluster wins a best-class fold by its shape alone), and the
+kinds of information that drive it (how far the cluster stands from the other genes in each block,
+in standard deviations, against a random group of the same size).
+
+Validation on untouched gene families: `scripts/infer_bench/cluster_all_validate.py`.
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+
+import numpy as np
+import pandas as pd
+
+#: The kinds of information that become views, in the order they are shown. A column with several
+#: categories joins the first of these it carries (the rule `methods.view_scale` uses).
+VIEW_ORDER = ("transcript", "translation", "chromatin", "protein_abundance", "modification", "fitness",
+              "place", "interaction", "sequence", "structure_computed", "structure_measured",
+              "conservation", "domain", "host_response", "phenotype")
+#: Views that are not columns of the gene table.
+EXTRA_VIEWS = ("esm", "secondary_structure", "3di")
+#: Categories that never make a cluster: names, study effort, and the functional annotations that
+#: are themselves labels.
+NOT_FEATURE_CATEGORIES = ("identity", "attention", "function")
+#: Column prefixes that are labels or literature counts, whatever category they carry.
+LABEL_PREFIXES = ("lit_",)
+
+#: Plain names for the views, for the screen.
+VIEW_NAMES = {
+    "transcript": "RNA levels", "translation": "translation", "chromatin": "chromatin",
+    "protein_abundance": "protein amounts", "modification": "modifications", "fitness": "fitness screens",
+    "place": "location", "interaction": "partners", "sequence": "sequence features",
+    "structure_computed": "predicted structure", "structure_measured": "measured structure",
+    "conservation": "conservation", "domain": "domains", "host_response": "host response",
+    "phenotype": "phenotypes", "esm": "protein language model", "secondary_structure": "secondary structure",
+    "3di": "fold alphabet (3Di)", "rna_samples": "RNA-seq runs", "rna_conditions": "RNA-seq conditions",
+    "rna_centred": "RNA-seq, centred within each study", "rna_contrasts": "RNA-seq, against controls",
+}
+
+#: E15 chosen strategy (infer_bench/e15_2026_11_28/real/final.json, the finalist with the best F1 x stability).
+E15_WEIGHTS = {"transcript": 2.0, "translation": 2.0, "chromatin": 0.0, "protein_abundance": 0.0,
+               "fitness": 0.0, "interaction": 2.0, "sequence": 1.5, "structure_computed": 1.5,
+               "conservation": 1.0, "esm": 1.5, "secondary_structure": 0.5, "3di": 0.5}
+E15_KNN = 10
+E15_RESOLUTION = 3.972487570387013
+E15_CONSENSUS = 5
+#: Weight of a view E15 did not test.
+#: Weight of a view E15 did not test (modification, domain, measured structure, host response, phenotype,
+#: place). 0.5 was chosen on development genes by cluster_all_select.py (2026-11-30; 1.0 before).
+NEW_VIEW_WEIGHT = 0.5
+
+#: The views E17 (leave-one-view-out, infer_bench/e17_2026_11_30/view_importance.csv) found to count,
+#: stably and above the shuffled-label control, for each known label. "Relevant" is their union.
+USEFUL_FOR = {
+    "KEGG pathway (copied by orthology)": ("conservation", "esm", "structure_computed"),
+    "cell-cycle phase": ("interaction", "transcript"),
+    "compartment (papers)": ("3di", "conservation", "secondary_structure", "sequence", "structure_computed",
+                             "transcript", "translation"),
+    "complex (CORUM human, copied by orthology)": ("esm", "translation"),
+    "effect on host": ("3di", "conservation", "interaction", "secondary_structure", "translation"),
+    "enzymatic function (EC class)": ("3di", "esm"),
+    "host-facing (papers)": ("3di", "interaction", "transcript"),
+    "hyperLOPIT niche": ("3di", "conservation", "esm", "structure_computed", "transcript"),
+    "hyperLOPIT niche (copied by orthology)": ("esm",),
+    "interaction module (STRING, copied by orthology)": ("esm", "structure_computed"),
+    "interaction module (STRING, measured in Toxoplasma)": ("conservation", "interaction", "structure_computed",
+                                                            "transcript"),
+}
+RELEVANT = tuple(v for v in VIEW_ORDER + EXTRA_VIEWS if any(v in s for s in USEFUL_FOR.values()))
+
+#: RNA-seq representations added by default (`expression_views`); () = the published table columns only.
+#: Set from the normalisation benchmark (scripts/infer_bench/cluster_all_normalisation.py).
+#: 2026-11-30 selection: the runs against their matched controls ("c") replace the table columns.
+DEFAULT_EXPRESSION = ("c",)
+MIN_GENES = 50
+#: Share of genes a column must measure to be used (E15 and figure 6 used 0.2). Set by the selection on
+#: development genes (scripts/infer_bench/cluster_all_select.py).
+MIN_COVER = 0.2
+STRUCTURE_DIR = os.environ.get("PARASCAPE_STRUCTURE_SEQS", "/media/carruthers/mnt2/parascape/structure_seqs")
+
+
+# ------------------------------------------------------------------------------------------- columns
+def excluded_columns(nodes: pd.DataFrame) -> dict:
+    """Every column of `nodes` that may never make a cluster, with the reason, in plain words."""
+    from . import information_categories as IC
+    out = {}
+    for c in nodes.columns:
+        cats = set(IC.categories_of(str(c)))
+        if str(c).startswith(LABEL_PREFIXES):
+            out[c] = "a literature finding or count: a label, never a feature"
+        elif cats & set(NOT_FEATURE_CATEGORIES):
+            out[c] = f"{', '.join(sorted(cats & set(NOT_FEATURE_CATEGORIES)))}: never a feature"
+    try:
+        from . import slots as SL
+        for slot in SL.all_slots():
+            if slot.role == "feature":
+                continue
+            for c in SL.declared_columns(nodes, slot):
+                out.setdefault(c, f"{slot.name}: a {slot.role} slot, never a feature")
+    except Exception:                                   # the catalogue is optional in a bare checkout
+        pass
+    return out
+
+
+def _view_of(column: str):
+    from . import information_categories as IC
+    own = IC.categories_of(str(column))
+    return next((v for v in VIEW_ORDER if v in own), None)
+
+
+def feature_views(nodes: pd.DataFrame, exclude=(), min_genes: int = MIN_GENES, min_cover: float | None = None) -> dict:
+    """{view: [columns]} over every usable numeric column: measured for >= `min_genes` genes and at least
+    `min_cover` of all genes (None: MIN_COVER), not constant, not excluded (`excluded_columns`, plus
+    `exclude`)."""
+    min_cover = MIN_COVER if min_cover is None else min_cover
+    min_genes = max(min_genes, int(np.ceil(min_cover * len(nodes))))
+    banned = set(excluded_columns(nodes)) | set(exclude)
+    views: dict = {}
+    for c in nodes.columns:
+        if c in banned or pd.api.types.is_bool_dtype(nodes[c]) or not pd.api.types.is_numeric_dtype(nodes[c]):
+            continue
+        x = nodes[c]
+        if x.notna().sum() < min_genes or x.nunique(dropna=True) < 2:
+            continue
+        v = _view_of(c)
+        if v is not None:
+            views.setdefault(v, []).append(c)
+    return {v: views[v] for v in VIEW_ORDER if v in views}
+
+
+def extra_views(gene_ids, which=EXTRA_VIEWS, structure_dir: str = STRUCTURE_DIR) -> dict:
+    """{view: genes x features} for the views that are not columns, where their files exist.
+
+    The same features as figure 6 and E15 (`scripts/build_information_matrix.extra_views`): the
+    ESM-2 embedding, helix / strand / coil composition with its nine transitions, and the 20-letter
+    3Di composition of the predicted fold. A missing file leaves the view out, quietly."""
+    ids = pd.Index(pd.Series(gene_ids).astype(str))
+    out = {}
+    if "esm" in which:
+        try:
+            from . import paths
+            path = paths.cache_file("esm_features.parquet")
+            if not os.path.exists(path):
+                path = os.path.join(os.path.dirname(__file__), "data", "esm_features.parquet")
+            e = pd.read_parquet(path)
+            if "gene_id" in e.columns:
+                e = e.set_index("gene_id")
+            out["esm"] = e.reindex(ids).to_numpy(float)
+        except Exception:
+            pass
+    ssp = os.path.join(structure_dir, "secondary_structure.parquet")
+    if "secondary_structure" in which and os.path.exists(ssp):
+        s = pd.read_parquet(ssp).drop_duplicates("gene_id").set_index("gene_id")
+        di = ["HH", "HE", "HC", "EH", "EE", "EC", "CH", "CE", "CC"]
+
+        def comp(seq):
+            n = max(len(seq), 1)
+            pairs = [seq[i:i + 2] for i in range(len(seq) - 1)]
+            m = max(len(pairs), 1)
+            return [seq.count(c) / n for c in "HEC"] + [pairs.count(d) / m for d in di]
+        ss = np.array([comp(x) for x in s["ss"]])
+        out["secondary_structure"] = pd.DataFrame(ss, index=s.index).reindex(ids).to_numpy(float)
+    fa = os.path.join(structure_dir, "3di.fasta")
+    if "3di" in which and os.path.exists(fa) and os.path.exists(ssp):
+        seqs, name = {}, None
+        with open(fa) as fh:
+            for ln in fh:
+                ln = ln.strip()
+                if ln.startswith(">"):
+                    name = ln[1:].split()[0]
+                elif name:
+                    seqs[name] = seqs.get(name, "") + ln
+        sp = pd.read_parquet(ssp)
+        acc2gene = dict(zip(sp["uniprot"], sp["gene_id"]))
+        rows = {}
+        for k, v in seqs.items():
+            g = acc2gene.get(k.split("-")[1] if k.startswith("AF-") else k)
+            if g:
+                n = max(len(v), 1)
+                rows[g] = [v.count(c) / n for c in "ACDEFGHIKLMNPQRSTVWY"]
+        if rows:
+            out["3di"] = pd.DataFrame.from_dict(rows, orient="index").reindex(ids).to_numpy(float)
+    return out
+
+
+def default_weights(views) -> dict:
+    """E15 weights for the views E15 tested; NEW_VIEW_WEIGHT for every other view."""
+    return {v: float(E15_WEIGHTS.get(v, NEW_VIEW_WEIGHT)) for v in views}
+
+
+# ------------------------------------------------------------------------------------------- blocks
+def block(X: np.ndarray, extra: bool = False, scale=None) -> np.ndarray:
+    """One view prepared as E15 prepares it: rows outside its coverage NaN, median fill, z-score.
+
+    Coverage: a table view covers a gene with at least half its columns measured; an extra view a
+    gene with every feature present. `scale` multiplies the z-scored columns (per-column weights, e.g.
+    1/sqrt(columns of a study) so that every study counts the same inside one view)."""
+    X = np.asarray(X, float)
+    cover = ~np.isnan(X).any(axis=1) if extra else (~np.isnan(X)).mean(axis=1) >= 0.5
+    Xc = X[cover].copy()
+    if not extra:
+        med = np.nanmedian(Xc, axis=0) if len(Xc) else np.zeros(X.shape[1])
+        med = np.where(np.isfinite(med), med, 0.0)
+        holes = np.isnan(Xc)
+        Xc[holes] = np.take(med, np.where(holes)[1])
+    sd = Xc.std(axis=0) if len(Xc) else np.ones(X.shape[1])
+    sd[sd == 0] = 1.0
+    Xc = (Xc - (Xc.mean(axis=0) if len(Xc) else 0)) / sd
+    if scale is not None:
+        Xc = Xc * np.asarray(scale, float)[None, :]
+    out = np.full(X.shape, np.nan, dtype=np.float32)
+    out[cover] = Xc
+    return out
+
+
+@dataclass
+class ExtraView:
+    """A view that is not columns of the gene table, with how to prepare it.
+
+    `fill`: treat it like a table view (cover = half the columns measured, median fill) rather than
+    requiring every feature. `scale`: per-column multipliers after z-scoring."""
+    X: np.ndarray
+    scale: np.ndarray | None = None
+    fill: bool = False
+
+
+def _unpack(X):
+    if isinstance(X, ExtraView):
+        return X.X, X.scale, X.fill
+    return X, None, False
+
+
+def _covered(X) -> int:
+    A, _s, fill = _unpack(X)
+    ok = (~np.isnan(A)).mean(axis=1) >= 0.5 if fill else ~np.isnan(A).any(axis=1)
+    return int(ok.sum())
+
+
+def view_blocks(nodes: pd.DataFrame, views: dict, extras: dict) -> dict:
+    """{view: prepared block} for the table views then the extra views."""
+    out = {v: block(nodes[cols].to_numpy(float)) for v, cols in views.items()}
+    for v, X in extras.items():
+        A, scale, fill = _unpack(X)
+        out[v] = block(A, extra=not fill, scale=scale)
+    return out
+
+
+def embed(blocks: dict, weights: dict):
+    """The weighted blocks side by side, whitened. Returns (embedding, rows it covers)."""
+    from sklearn.decomposition import PCA
+    parts = [b * weights.get(v, 0.0) / np.sqrt(max(b.shape[1], 1))
+             for v, b in blocks.items() if weights.get(v, 0.0) > 0 and b.shape[1]]
+    if not parts:
+        raise ValueError("no information left to cluster: every chosen view has weight 0")
+    E = np.hstack(parts)
+    rows = np.flatnonzero((~np.isnan(E)).mean(axis=1) >= 0.5)
+    E = np.nan_to_num(E[rows]).astype(np.float64)
+    if E.shape[1] > 2:
+        E = PCA(n_components=0.99, whiten=True, random_state=0).fit_transform(E)
+    return E, rows
+
+
+# ------------------------------------------------------------------------------------------- partition
+def _louvain(A, resolution: float, seed: int) -> np.ndarray:
+    import networkx as nx
+    g = nx.from_scipy_sparse_array(A)
+    out = np.empty(A.shape[0], int)
+    for c, m in enumerate(nx.community.louvain_communities(g, weight="weight", resolution=resolution,
+                                                           seed=seed)):
+        out[list(m)] = c
+    return out
+
+
+def consensus_partition(E: np.ndarray, knn: int = E15_KNN, resolution: float = E15_RESOLUTION,
+                        consensus: int = E15_CONSENSUS, seed: int = 0):
+    """E15 clustering: cosine kNN graph, Louvain with `consensus` seeds, average-linkage cut of
+    1 - co-association at the median seed group count. Returns (partition, confidence per gene,
+    cohesion per cluster)."""
+    from scipy.cluster.hierarchy import fcluster, linkage
+    from scipy.sparse import csr_matrix
+    from scipy.spatial.distance import squareform
+    from sklearn.neighbors import NearestNeighbors
+    n = len(E)
+    k = min(knn, n - 1)
+    _, ind = NearestNeighbors(n_neighbors=k + 1, metric="cosine").fit(E).kneighbors(E)
+    r = np.repeat(np.arange(n), k)
+    A = csr_matrix((np.ones(len(r)), (r, ind[:, 1:].ravel())), shape=(n, n))
+    A = ((A + A.T) > 0).astype(float)
+    runs = [_louvain(A, resolution, seed + 97 * b) for b in range(max(consensus, 1))]
+    C = np.zeros((n, n), np.float32)
+    for lab in runs:
+        C += lab[:, None] == lab[None, :]
+    C /= len(runs)
+    if len(runs) == 1:
+        part = runs[0]
+    else:
+        kk = max(int(np.median([len(np.unique(lab)) for lab in runs])), 2)
+        D = 1.0 - C
+        np.fill_diagonal(D, 0.0)
+        part = fcluster(linkage(squareform(D, checks=False), method="average"), t=kk, criterion="maxclust") - 1
+        del D
+    confidence = np.full(n, np.nan)
+    cohesion = {}
+    for c in np.unique(part):
+        m = np.flatnonzero(part == c)
+        if len(m) < 2:
+            cohesion[int(c)] = np.nan
+            continue
+        per = (C[np.ix_(m, m)].sum(axis=1) - 1.0) / (len(m) - 1)
+        confidence[m] = per
+        cohesion[int(c)] = float(per.mean())
+    # Renumber by size, largest first, so cluster 0 is the largest everywhere it is shown.
+    order = np.argsort(-np.bincount(part), kind="stable")
+    new = np.empty_like(order)
+    new[order] = np.arange(len(order))
+    return new[part], confidence, {int(new[c]): v for c, v in cohesion.items()}
+
+
+# ------------------------------------------------------------------------------------------- labels
+def known_labels(nodes: pd.DataFrame) -> dict:
+    """{plain label name: object array (None = unknown)} for the known labels in the gene table."""
+    out = {}
+
+    def col(name, c, transform=None):
+        if c in nodes.columns:
+            v = nodes[c].astype(object)
+            if transform is not None:
+                v = v.map(lambda x: transform(x) if pd.notna(x) else None)
+            v = v.where(v.notna() & (v.astype(str).str.strip() != "") & ~v.astype(str).isin(
+                ["nan", "None", "unassigned"]), None)
+            if v.notna().sum() >= 10:
+                out[name] = v.to_numpy(object)
+    col("hyperLOPIT niche", "lopit_unified")
+    col("hyperLOPIT niche (copied by orthology)", "ortholopit_label")
+    col("cell-cycle phase", "cellcycle_phase")
+    col("compartment (papers)", "lit_compartment", lambda x: None if "|" in str(x) else x)
+    col("host-facing (papers)", "lit_host_facing", lambda x: "host-facing" if str(x) == "True" else None)
+    col("enzymatic function (EC class)", "ec_number",
+        lambda x: f"EC {str(x)[0]}" if str(x)[:1].isdigit() else None)
+    col("interaction module (STRING, measured in Toxoplasma)", "string_module_measured")
+    col("interaction module (STRING, copied by orthology)", "string_module_orthology")
+    col("complex (CORUM human, copied by orthology)", "corum_complex_orthology")
+    path = os.path.join(os.path.dirname(__file__), "data", "interaction_labels", "kegg_pathway_label.tsv")
+    if os.path.exists(path) and "gene_id" in nodes.columns:
+        t = pd.read_csv(path, sep="\t").drop_duplicates("gene_id").set_index("gene_id")["label"]
+        v = t.reindex(nodes["gene_id"].astype(str)).astype(object)
+        out["KEGG pathway (copied by orthology)"] = v.where(v.notna(), None).to_numpy(object)
+    return out
+
+
+#: Labels whose own measurements sit in a view: with that view in the clustering, the label is partly an input.
+LABEL_INPUTS = {"hyperLOPIT niche": ("place",), "hyperLOPIT niche (copied by orthology)": ("place",),
+                "compartment (papers)": ("place",), "cell-cycle phase": ("transcript",)}
+
+
+def _bh(p: np.ndarray) -> np.ndarray:
+    p = np.asarray(p, float)
+    if not len(p):
+        return p
+    order = np.argsort(p)
+    ranked = p[order] * len(p) / (np.arange(len(p)) + 1)
+    ranked = np.minimum.accumulate(ranked[::-1])[::-1]
+    q = np.empty_like(p)
+    q[order] = np.minimum(ranked, 1)
+    return q
+
+
+def _counts(part, y_codes, n_clusters, n_classes):
+    M = np.zeros((n_clusters, n_classes))
+    np.add.at(M, (part, y_codes), 1)
+    return M
+
+
+def enrichment(partition: np.ndarray, labels: dict, shuffles: int = 20, seed: int = 0,
+               q_max: float = 0.05) -> pd.DataFrame:
+    """Every (cluster, label, class) enriched at BH q < `q_max` (hypergeometric, BH within each label).
+
+    `fold` is the share of the cluster labelled genes in the class over the share overall.
+    `fold_vs_shuffled` divides it by the fold the SAME choice (the class with the smallest p in that
+    cluster) reaches when the label is shuffled among labelled genes, averaged over `shuffles` seeds:
+    in a small cluster the best class beats 1 by shape alone, and that is the baseline to beat."""
+    from scipy.stats import hypergeom
+    rows = []
+    rng = np.random.default_rng(seed)
+    for name, y in labels.items():
+        y = np.asarray(y, object)
+        lab = np.flatnonzero((partition >= 0) & pd.notna(y))
+        if len(lab) < 20:
+            continue
+        classes, codes = np.unique(y[lab].astype(str), return_inverse=True)
+        if len(classes) < 1:
+            continue
+        part = partition[lab]
+        nc = int(partition.max()) + 1
+        N = len(lab)
+        K = np.bincount(codes, minlength=len(classes)).astype(float)
+        n_c = np.bincount(part, minlength=nc).astype(float)
+
+        def best_fold(M):
+            P = hypergeom.sf(M - 1, N, K[None, :], n_c[:, None])
+            P = np.where(M > 0, P, 1.0)
+            j = P.argmin(axis=1)
+            with np.errstate(invalid="ignore", divide="ignore"):
+                f = (M[np.arange(nc), j] / n_c) / (K[j] / N)
+            return P, f
+
+        M = _counts(part, codes, nc, len(classes))
+        P, _ = best_fold(M)
+        null = np.zeros(nc)
+        for _b in range(shuffles):
+            null += best_fold(_counts(part, rng.permutation(codes), nc, len(classes)))[1]
+        null /= max(shuffles, 1)
+        tested = M > 0
+        q = np.ones_like(P)
+        q[tested] = _bh(P[tested])
+        for c, j in zip(*np.nonzero(tested & (q < q_max))):
+            fold = (M[c, j] / n_c[c]) / (K[j] / N)
+            rows.append({"cluster": int(c), "label": name, "class": classes[j], "genes": int(M[c, j]),
+                         "labelled_in_cluster": int(n_c[c]), "fold": float(fold),
+                         "fold_vs_shuffled": float(fold / null[c]) if null[c] > 0 else np.nan,
+                         "p": float(P[c, j]), "q": float(q[c, j])})
+    cols = ["cluster", "label", "class", "genes", "labelled_in_cluster", "fold", "fold_vs_shuffled", "p", "q"]
+    return pd.DataFrame(rows, columns=cols).sort_values(["cluster", "q", "fold"], ascending=[True, True, False],
+                                                        ignore_index=True)
+
+
+def drivers(partition: np.ndarray, blocks: dict) -> pd.DataFrame:
+    """How far each cluster stands from the other genes in each view, against a random group.
+
+    `separation` is the distance between the cluster mean and the mean of the other genes in the
+    view (z-scored, so in standard deviations per feature: norm / sqrt(features)), over the genes
+    the view covers. `vs_random` divides it by what a random group of the same size gives,
+    sqrt(1/m + 1/(N - m)): 1 means "no more apart than chance", 3 means three times that."""
+    rows = []
+    nc = int(partition.max()) + 1 if (partition >= 0).any() else 0
+    for v, b in blocks.items():
+        cov = ~np.isnan(b).any(axis=1) & (partition >= 0)
+        if cov.sum() < 10:
+            continue
+        X = b[cov].astype(np.float64)
+        p = partition[cov]
+        N = len(p)
+        tot = X.sum(axis=0)
+        sums = np.zeros((nc, X.shape[1]))
+        np.add.at(sums, p, X)
+        m = np.bincount(p, minlength=nc).astype(float)
+        for c in range(nc):
+            if m[c] < 2 or N - m[c] < 2:
+                continue
+            d = sums[c] / m[c] - (tot - sums[c]) / (N - m[c])
+            sep = float(np.linalg.norm(d) / np.sqrt(X.shape[1]))
+            rows.append({"cluster": c, "view": v, "covered": int(m[c]), "separation": sep,
+                         "vs_random": sep / np.sqrt(1 / m[c] + 1 / (N - m[c]))})
+    return pd.DataFrame(rows, columns=["cluster", "view", "covered", "separation", "vs_random"])
+
+
+# ------------------------------------------------------------------------------------------- the whole
+@dataclass
+class Result:
+    """The clustering of all information and its reading."""
+    partition: np.ndarray                    # cluster per gene, -1 = too little information
+    confidence: np.ndarray                   # mean co-association with the rest of its cluster
+    table: pd.DataFrame                      # one row per cluster
+    enrichment: pd.DataFrame
+    drivers: pd.DataFrame
+    views: dict                              # view -> columns used (extra views: [])
+    weights: dict
+    settings: dict = field(default_factory=dict)
+    embedding: np.ndarray | None = None      # the whitened profile of the clustered genes (rows)
+    rows: np.ndarray | None = None           # which genes the embedding rows are
+    blocks: dict | None = None               # the prepared views (z-scored, NaN where not covered)
+
+    def genes(self, gene_ids) -> pd.DataFrame:
+        """One row per gene: its cluster and how firmly it sits there."""
+        return pd.DataFrame({"gene_id": list(gene_ids), "cluster": self.partition,
+                             "confidence": np.round(self.confidence, 3)})
+
+
+def choose_views(available, choice="all") -> list:
+    """The views for a choice: "all", "relevant" (E17 found them useful), a label name from
+    USEFUL_FOR, or an explicit list of view names."""
+    available = list(available)
+    if choice in (None, "all"):
+        return available
+    def kind(v):                                        # the RNA-seq run views are RNA levels
+        return "transcript" if str(v).startswith("rna_") else v
+    if choice == "relevant":
+        return [v for v in available if kind(v) in RELEVANT]
+    if isinstance(choice, str) and choice in USEFUL_FOR:
+        return [v for v in available if kind(v) in USEFUL_FOR[choice]]
+    if isinstance(choice, str):
+        raise ValueError(f"unknown view choice {choice!r}")
+    wanted = set(choice)
+    unknown = wanted - set(VIEW_ORDER) - set(EXTRA_VIEWS) - set(available)
+    if unknown:
+        raise ValueError(f"unknown views: {', '.join(sorted(unknown))}")
+    return [v for v in available if v in wanted or kind(v) in wanted]
+
+
+def cluster_all(nodes: pd.DataFrame, views="all", weights: dict | None = None, extras: dict | None = None,
+                exclude=(), labels: dict | None = None, seed: int = 0, knn: int = E15_KNN,
+                resolution: float = E15_RESOLUTION, consensus: int = E15_CONSENSUS, shuffles: int = 20,
+                expression=None, min_cover: float | None = None, log=None) -> Result:
+    """Cluster the genes of `nodes` on all information, or the chosen views.
+
+    :param views: "all", "relevant", a label name (the views useful for it), or a list of views.
+    :param weights: per-view weights over the defaults (`default_weights`); 0 leaves a view out.
+    :param extras: {view: genes x features} for the views that are not columns; None loads them
+        (`extra_views`), {} uses none.
+    :param exclude: further columns to keep out (the benchmark passes the circular ones).
+    :param labels: {name: per-gene labels} to read the clusters by; None reads `known_labels`.
+    :param expression: which RNA-seq representations to add from the runs of the data release
+        (`expression_views`: "b" centred within study, "c" against matched controls); they then replace
+        the published expression columns of the table. None takes DEFAULT_EXPRESSION; () uses the table.
+    """
+    log = log or (lambda *_a: None)
+    table_views = feature_views(nodes, exclude, min_cover=min_cover)
+    if extras is None:
+        log("Reading the sequence and structure views")
+        extras = extra_views(nodes["gene_id"] if "gene_id" in nodes else nodes.index)
+    expression = DEFAULT_EXPRESSION if expression is None else tuple(expression)
+    if expression:
+        try:
+            from . import expression_views as EV
+            log("Reading the RNA-seq runs (quality checks, condition means)")
+            more = EV.build(nodes["gene_id"].astype(str), which=expression, log=log)
+            extras = {**extras, **more}
+            # The runs replace the published expression columns: the weight asked for "transcript" (RNA
+            # levels) goes to the runs, and the table columns are left out.
+            given = dict(weights or {})
+            w_rna = given.pop("transcript", E15_WEIGHTS["transcript"])
+            weights = {**given, "transcript": 0.0, **{v: w_rna for v in more}}
+        except Exception as error:                      # the runs are an optional part of the data
+            log(f"RNA-seq runs not used ({error}); the published expression columns stand in")
+    extras = {v: X for v, X in extras.items() if _covered(X) >= MIN_GENES}
+    chosen = choose_views(list(table_views) + list(extras), views)
+    w = default_weights(chosen)
+    for v, x in (weights or {}).items():
+        if v in w:
+            w[v] = float(x)
+    used = {v: table_views[v] for v in chosen if v in table_views}
+    used_extra = {v: extras[v] for v in chosen if v in extras}
+    log(f"Preparing {len(used) + len(used_extra)} kinds of information "
+        f"({sum(len(c) for c in used.values())} columns)")
+    blocks = view_blocks(nodes, used, used_extra)
+    E, rows = embed(blocks, w)
+    log(f"Clustering {len(rows):,} genes ({E.shape[1]} whitened components)")
+    part_r, conf_r, cohesion = consensus_partition(E, knn, resolution, consensus, seed)
+    n = len(nodes)
+    part = np.full(n, -1)
+    part[rows] = part_r
+    conf = np.full(n, np.nan)
+    conf[rows] = conf_r
+    log("Reading the clusters against the known labels")
+    labels = known_labels(nodes) if labels is None else labels
+    enr = enrichment(part, labels, shuffles=shuffles, seed=seed)
+    log("Finding what drives each cluster")
+    drv = drivers(part, {v: b for v, b in blocks.items() if w.get(v, 0) > 0})
+    inputs = {name for name, vs in LABEL_INPUTS.items() if any(w.get(v, 0) > 0 for v in vs)}
+    table = summarise(part, cohesion, enr, drv, inputs)
+    settings = {"knn": knn, "resolution": resolution, "consensus": consensus, "seed": seed,
+                "genes_clustered": int(len(rows)), "whitened_components": int(E.shape[1]),
+                "clusters": int(len(cohesion)), "labels_among_inputs": sorted(inputs),
+                "source": "Infer benchmark E15 strategy (2026-11-28), all information (2026-11-30)"}
+    return Result(part, conf, table, enr, drv, {**used, **{v: [] for v in used_extra}}, w, settings,
+                  embedding=E.astype(np.float32), rows=rows,
+                  blocks={v: b for v, b in blocks.items() if w.get(v, 0) > 0})
+
+
+def gene_evidence(result: "Result", genes) -> pd.DataFrame:
+    """For each gene, the views that pull it toward its cluster.
+
+    Per view: the cosine between the gene (minus the other genes' mean) and its cluster mean (minus
+    the same): 1 = the gene sits in the direction its cluster departs from the rest, 0 = unrelated.
+    Only views that cover the gene. Rows: gene, cluster, view, toward_cluster, cluster_vs_random."""
+    part = result.partition
+    rows = []
+    drv = result.drivers.set_index(["cluster", "view"])["vs_random"] if len(result.drivers) else pd.Series(dtype=float)
+    for v, b in (result.blocks or {}).items():
+        cov = ~np.isnan(b).any(axis=1) & (part >= 0)
+        if cov.sum() < 10:
+            continue
+        cache: dict = {}
+        for g in genes:
+            c = part[g]
+            if c < 0 or not cov[g]:
+                continue
+            if c not in cache:
+                inn = cov & (part == c)
+                out = cov & (part != c)
+                cache[c] = None if inn.sum() < 2 or out.sum() < 2 else (
+                    b[out].mean(axis=0), b[inn].mean(axis=0) - b[out].mean(axis=0))
+            if cache[c] is None:
+                continue
+            rest, d = cache[c]
+            x = b[g] - rest
+            den = float(np.linalg.norm(d) * np.linalg.norm(x))
+            rows.append({"gene": int(g), "cluster": int(c), "view": v,
+                         "toward_cluster": float(x @ d / den) if den > 0 else np.nan,
+                         "cluster_vs_random": float(drv.get((c, v), np.nan))})
+    return pd.DataFrame(rows, columns=["gene", "cluster", "view", "toward_cluster", "cluster_vs_random"])
+
+
+#: "Known for" lists a label only when the cluster holds it at least this many times more than the same
+#: choice on shuffled labels: a significant class that shuffled labels match (1.0x) says nothing.
+KNOWN_FOR_MIN = 1.25
+
+
+def summarise(partition, cohesion, enr, drv, inputs=()) -> pd.DataFrame:
+    """One row per cluster: size, cohesion, the top three labels and the top three drivers, in words."""
+    rows = []
+    sizes = np.bincount(partition[partition >= 0])
+    for c in range(len(sizes)):
+        e = enr[(enr["cluster"] == c) & (enr["fold_vs_shuffled"] >= KNOWN_FOR_MIN)].head(3)
+        known = "; ".join(
+            f"{r['class']} ({r['label']}{', partly an input' if r['label'] in inputs else ''}): "
+            f"{r['genes']} of {r['labelled_in_cluster']}, {r['fold_vs_shuffled']:.1f}x shuffled"
+            for _i, r in e.iterrows())
+        d = drv[drv["cluster"] == c].sort_values("vs_random", ascending=False).head(3)
+        drives = ", ".join(f"{VIEW_NAMES.get(r['view'], r['view'])} ({r['vs_random']:.1f}x)"
+                           for _i, r in d.iterrows())
+        rows.append({"cluster": c, "genes": int(sizes[c]), "cohesion": round(float(cohesion.get(c, np.nan)), 3),
+                     "known for": known or "nothing enriched", "driven by": drives})
+    return pd.DataFrame(rows, columns=["cluster", "genes", "cohesion", "known for", "driven by"])

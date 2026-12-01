@@ -171,6 +171,9 @@ class InferModule(QtCore.QObject):
         shell.add_section("The answer", answer, extent=360, stretch=3)
         shell.link_style(panel.question_report)
         shell.add_section("How far to trust it", panel.question_report, extent=180, stretch=1)
+        # Cluster all information (Einar 2026-11-30): its settings group and result sections.
+        from .cluster_all_panel import install as install_cluster_all
+        install_cluster_all(self)
 
         # What follows an answer (instruction 98, WP11, found by rendering the two side by
         # side). Infer and Predict are the two halves of one thing -- a question whose holdout
@@ -202,6 +205,7 @@ class InferModule(QtCore.QObject):
                              "the question, the purity and the control's verdict. Kept claims show "
                              "in the Gene module as kept, never as facts, and are never training "
                              "data.")
+        self.cluster_all.add_actions()
         shell.borrow("Console and AI chat", [("Console", getattr(window, "console_dock", None)),
                                              ("AI chat", getattr(window, "chat_dock", None))],
                      folded=True)
