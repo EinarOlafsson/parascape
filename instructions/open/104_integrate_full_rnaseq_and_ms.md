@@ -124,3 +124,10 @@ Einar's words, in short: keep downloading the new datasets; add a watchdog that 
 - [ ] discovery watchdog: scripts/discovery, a daily systemd timer, per-organism catalogues in catalogue/discovery/. Host studies limited to infection-related ones (recommended default).
 - [~] software inventory (instructions/open/SOFTWARE_INVENTORY_2026_11_30.md) written; implementation item by item, recorded there.
 - [ ] inference: spaCR lessons requested from "spacr work"; then E17, per-label feature importance with stability and shuffled-label controls.
+
+### 2026-12-01 Einar: clustering figures for the paper
+Feedback on figure_cluster_all: A, B, C, D, F need work; E, G good but could be better. A paper figure tells a story (data, then proper processing, then the method works on known biology, then new knowledge); intermediate steps go to a development figure. Start with COARSE multi-member sets (complexes, organelles), not pairs.
+Decisions (question tool): two figures (Fig 1: schematic, normalisation, coarse positive controls, held-out recovery; Fig 2: data-type contribution, host-facing labels, map, networks, new genes) plus a development figure; curate matched controls for the ~102 RNA-seq studies without one BEFORE the final figures (drafts first with the 31 studies); cell cycle: test regressing out the phase axis as a development arm.
+Also Einar: the leave-one-data-type-out loss must account for how many columns each data type has (size-matched random-column null); new knowledge = the best clusters have several known genes plus some unknown new genes, ranked and validated prospectively (time split, held-out crosslinks/IP-MS).
+- [ ] control curation (Sonnet agent, controls_curation/) -> merge into contrast_reference_decisions.tsv
+- [ ] Fig 1 / Fig 2 / development drafts (cluster_fig_v2/) -> Einar feedback -> rerun on curated controls -> final
