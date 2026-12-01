@@ -727,3 +727,162 @@ def benchmarked(X: np.ndarray, seed: int = 42, k_target: int = BENCH_K, seeds: i
                      "largest_group_share": round(float(sizes.max() / n), 4)})
     return {"partition": part, "classes": [], "model": None, "unsupervised": True, "settings": settings,
             "cohesion": cohesion, "confidence": confidence}
+
+
+# ------------------------------------------------------------------------------------- label transfer
+#: E18 of the Infer benchmark (2026-12-01): learning each label directly from the views beat naming
+#: unsupervised clusters on untouched gene families (macro F1 0.46 vs 0.29, same information, same
+#: split; shuffled labels 0.07, shuffled genes 0.08) and on annotations first published 2024-26
+#: (compartments: 0.12 vs 0.04, paired bootstrap CI of the gain 0.03-0.13). The recipe below is the
+#: E18 `stack_all` arm: per-view kNN votes, boosting on every view, kNN and label spreading on the
+#: integrated embedding, combined per label by a logistic regression fitted on out-of-fold predictions
+#: (a learned, per-label weighting of the views), and an isotonic map from confidence to the chance the
+#: call is right, fitted out of fold. Orthology-copied annotations are labels, never inputs here.
+TRANSFER_K = 15
+TRANSFER_VIEW_PCA = 20
+
+
+def _prior(y, classes):
+    return np.array([(y == c).mean() for c in classes])
+
+
+def _knn_votes(X, y, train, test, classes, k=TRANSFER_K):
+    from sklearn.neighbors import NearestNeighbors
+    P = np.tile(_prior(y[train], classes), (int(test.sum()), 1))
+    ok = ~np.isnan(X).any(axis=1)
+    tr = np.flatnonzero(train & ok)
+    te = np.flatnonzero(ok[test])
+    if len(tr) <= k or not len(te):
+        return P
+    _d, ind = NearestNeighbors(n_neighbors=k, metric="cosine").fit(X[tr]).kneighbors(X[np.flatnonzero(test)[te]])
+    P[te] = np.stack([(y[tr][ind] == c).mean(axis=1) for c in classes], axis=1)
+    return P
+
+
+def _spread(E, rows, y, train, test, classes):
+    from sklearn.semi_supervised import LabelSpreading
+    P = np.tile(_prior(y[train], classes), (int(test.sum()), 1))
+    if E is None or len(rows) <= TRANSFER_K:
+        return P
+    code = {c: i for i, c in enumerate(classes)}
+    lab = np.array([code[v] if t else -1 for v, t in zip(y[rows], train[rows])])
+    if len(set(lab) - {-1}) < 2:
+        return P
+    m = LabelSpreading(kernel="knn", n_neighbors=TRANSFER_K, alpha=0.5, max_iter=60).fit(E, lab)
+    full = np.full((len(y), len(classes)), np.nan)
+    D = np.zeros((len(rows), len(classes)))
+    D[:, m.classes_] = m.label_distributions_
+    full[rows] = D
+    sub = full[test]
+    good = ~np.isnan(sub).any(axis=1) & (sub.sum(axis=1) > 0)
+    P[good] = sub[good] / sub[good].sum(axis=1, keepdims=True)
+    return P
+
+
+def _fit_proba(model, X, y, train, test, classes, min_n):
+    P = np.tile(_prior(y[train], classes), (int(test.sum()), 1))
+    keep = [c for c in classes if (y[train] == c).sum() >= min_n]
+    if len(keep) < 2:
+        return P
+    tr = train & np.isin(y, keep)
+    model.fit(X[tr], y[tr].astype(str))
+    pr = model.predict_proba(X[test])
+    P[:] = 0.0
+    for j, c in enumerate(model.classes_):
+        P[:, classes.index(c)] = pr[:, j]
+    return P
+
+
+def _boost(X, y, train, test, classes, seed=0):
+    from sklearn.ensemble import HistGradientBoostingClassifier
+    m = HistGradientBoostingClassifier(max_iter=150, learning_rate=0.08, max_leaf_nodes=15, min_samples_leaf=15,
+                                       l2_regularization=1.0, class_weight="balanced", early_stopping=False,
+                                       random_state=seed)
+    return _fit_proba(m, X, y, train & ~np.isnan(X).all(axis=1), test, classes, 3)
+
+
+def _stacker(Z, y, train, test, classes):
+    from sklearn.linear_model import LogisticRegression
+    return _fit_proba(LogisticRegression(C=0.5, class_weight="balanced", max_iter=3000), Z, y, train, test,
+                      classes, 2)
+
+
+def view_components(blocks: dict, n: int = TRANSFER_VIEW_PCA) -> dict:
+    """Each prepared view reduced to <= n principal components on the genes it covers (others NaN)."""
+    from sklearn.decomposition import PCA
+    out = {}
+    for v, B in blocks.items():
+        B = np.asarray(B, float)
+        ok = ~np.isnan(B).any(axis=1)
+        k = min(n, B.shape[1], max(int(ok.sum()) - 1, 1))
+        Z = np.full((len(B), k), np.nan)
+        if ok.sum() > k:
+            Z[ok] = PCA(n_components=k, random_state=0).fit_transform(B[ok]) if B.shape[1] > k else B[ok]
+        out[v] = Z
+    return out
+
+
+def label_transfer(blocks: dict, labels, groups, embedding=None, rows=None, folds: int = FOLDS,
+                   seed: int = 0) -> dict:
+    """Predict one label for every gene from the prepared views, with a calibrated confidence.
+
+    :param blocks: {view: genes x features}, rows outside a view's coverage NaN (`cluster_all.view_blocks`).
+    :param labels: the known label per gene (None/NaN where unknown); the genes that carry one train.
+    :param groups: a gene family per gene; out-of-fold predictions keep every family on one side, so a
+        paralog never vouches for its copy.
+    :param embedding, rows: the integrated embedding and the genes it covers (`cluster_all.embed`); when
+        given, kNN and label spreading on it join the stack.
+    :returns: {"classes", "proba" (genes x classes, every gene; known genes out of fold), "predicted",
+        "confidence" (calibrated chance the predicted label is right), "raw_confidence", "oof_mask"}.
+    """
+    from sklearn.isotonic import IsotonicRegression
+    y = np.array(pd.Series(labels, dtype=object).where(pd.notna(pd.Series(labels, dtype=object)), None), object)
+    n = len(y)
+    known = np.array(pd.notna(y), bool)
+    counts = pd.Series(y[known]).value_counts()
+    classes = [c for c in counts.index if counts[c] >= 2]
+    if len(classes) < 2:
+        raise ValueError("label transfer needs at least two classes with two or more known genes")
+    known &= np.isin(y, classes)
+    fam = pd.Series(np.asarray(groups, object)).astype(str).to_numpy()
+    uniq = pd.unique(fam[known])
+    order = np.random.default_rng(seed).permutation(len(uniq))
+    fold_of = {f: i % folds for i, f in zip(range(len(uniq)), uniq[order])}
+    fold = np.array([fold_of.get(f, -1) if k else -1 for f, k in zip(fam, known)])
+    V = view_components(blocks)
+    Xall = np.hstack([V[v] for v in V])
+    Efull = None
+    if embedding is not None:
+        Efull = np.full((n, embedding.shape[1]), np.nan)
+        Efull[rows] = embedding
+
+    def bases(train, test):
+        out = [_knn_votes(V[v], y, train, test, classes) for v in V]
+        out.append(_boost(Xall, y, train, test, classes, seed))
+        if Efull is not None:
+            out.append(_knn_votes(Efull, y, train, test, classes))
+            out.append(_spread(embedding, np.asarray(rows), y, train, test, classes))
+        return np.hstack(out)
+
+    everyone = np.ones(n, bool)
+    Z = np.zeros((n, 0))
+    for f in range(folds):
+        te = fold == f
+        if not te.any():
+            continue
+        b = bases(known & ~te, te)
+        if Z.shape[1] == 0:
+            Z = np.zeros((n, b.shape[1]))
+        Z[te] = b
+    Z[~known] = bases(known, ~known)
+    proba = np.zeros((n, len(classes)))
+    for f in range(folds):                                  # the stack, out of fold for the known genes
+        te = fold == f
+        if te.any():
+            proba[te] = _stacker(Z, y, known & ~te, te, classes)
+    proba[~known] = _stacker(Z, y, known, ~known & everyone, classes)
+    raw = proba.max(axis=1)
+    pred = np.array(classes, object)[proba.argmax(axis=1)]
+    iso = IsotonicRegression(out_of_bounds="clip", y_min=0, y_max=1).fit(raw[known], (pred[known] == y[known]))
+    return {"classes": classes, "proba": proba, "predicted": pred, "confidence": iso.predict(raw),
+            "raw_confidence": raw, "oof_mask": known}

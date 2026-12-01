@@ -150,3 +150,24 @@ def test_runs_replace_the_table_expression_and_take_its_weight(planted, monkeypa
                        weights={"transcript": 1.5})
     assert r.weights["transcript"] == 0.0 and r.weights["rna_contrasts"] == 1.5
     assert "rna_contrasts" in r.views and "transcript" in r.weights
+
+
+def test_label_transfer_predicts_held_out_families_and_shuffled_labels_do_not(planted):
+    """E18: per-label supervised transfer on the clustering's own views, family-held-out, calibrated."""
+    nodes, truth, _ = planted
+    y = np.array([f"group {t}" for t in truth], dtype=object)
+    y[::4] = None                                           # a quarter unknown: these get predictions too
+    fam = np.array([f"f{i // 2}" for i in range(len(y))])   # pairs of genes share a family
+    out = CA.predict_labels(nodes, {"group": y}, fam, extras={}, expression=())
+    assert list(out.columns) == ["gene", "label", "predicted", "confidence", "known"]
+    unknown = out["known"].isna().to_numpy()
+    assert (out.loc[unknown, "predicted"].to_numpy() == np.array([f"group {t}" for t in truth])[unknown]).mean() > 0.9
+    known = ~unknown
+    assert (out.loc[known, "predicted"] == out.loc[known, "known"]).mean() > 0.9   # out of fold
+    assert out["confidence"].between(0, 1).all()
+    ys = y.copy()
+    ok = pd.notna(ys)
+    ys[ok] = np.random.default_rng(3).permutation(ys[ok])
+    sh = CA.predict_labels(nodes, {"group": ys}, fam, extras={}, expression=())
+    k = sh["known"].notna()
+    assert (sh.loc[k, "predicted"] == sh.loc[k, "known"]).mean() < 0.6

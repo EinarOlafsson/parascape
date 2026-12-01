@@ -287,6 +287,42 @@ def embed(blocks: dict, weights: dict):
     return E, rows
 
 
+def _prepare(nodes, views, weights, extras, exclude, expression, min_cover, log):
+    """The chosen views prepared and weighted, and the integrated embedding (shared by clustering and
+    label transfer, so both read the same information)."""
+    table_views = feature_views(nodes, exclude, min_cover=min_cover)
+    if extras is None:
+        log("Reading the sequence and structure views")
+        extras = extra_views(nodes["gene_id"] if "gene_id" in nodes else nodes.index)
+    expression = DEFAULT_EXPRESSION if expression is None else tuple(expression)
+    if expression:
+        try:
+            from . import expression_views as EV
+            log("Reading the RNA-seq runs (quality checks, condition means)")
+            more = EV.build(nodes["gene_id"].astype(str), which=expression, log=log)
+            extras = {**extras, **more}
+            # The runs replace the published expression columns: the weight asked for "transcript" (RNA
+            # levels) goes to the runs, and the table columns are left out.
+            given = dict(weights or {})
+            w_rna = given.pop("transcript", E15_WEIGHTS["transcript"])
+            weights = {**given, "transcript": 0.0, **{v: w_rna for v in more}}
+        except Exception as error:                      # the runs are an optional part of the data
+            log(f"RNA-seq runs not used ({error}); the published expression columns stand in")
+    extras = {v: X for v, X in extras.items() if _covered(X) >= MIN_GENES}
+    chosen = choose_views(list(table_views) + list(extras), views)
+    w = default_weights(chosen)
+    for v, x in (weights or {}).items():
+        if v in w:
+            w[v] = float(x)
+    used = {v: table_views[v] for v in chosen if v in table_views}
+    used_extra = {v: extras[v] for v in chosen if v in extras}
+    log(f"Preparing {len(used) + len(used_extra)} kinds of information "
+        f"({sum(len(c) for c in used.values())} columns)")
+    blocks = view_blocks(nodes, used, used_extra)
+    E, rows = embed(blocks, w)
+    return used, used_extra, w, blocks, E, rows
+
+
 # ------------------------------------------------------------------------------------------- partition
 def _louvain(A, resolution: float, seed: int) -> np.ndarray:
     import networkx as nx
@@ -541,36 +577,8 @@ def cluster_all(nodes: pd.DataFrame, views="all", weights: dict | None = None, e
         the published expression columns of the table. None takes DEFAULT_EXPRESSION; () uses the table.
     """
     log = log or (lambda *_a: None)
-    table_views = feature_views(nodes, exclude, min_cover=min_cover)
-    if extras is None:
-        log("Reading the sequence and structure views")
-        extras = extra_views(nodes["gene_id"] if "gene_id" in nodes else nodes.index)
-    expression = DEFAULT_EXPRESSION if expression is None else tuple(expression)
-    if expression:
-        try:
-            from . import expression_views as EV
-            log("Reading the RNA-seq runs (quality checks, condition means)")
-            more = EV.build(nodes["gene_id"].astype(str), which=expression, log=log)
-            extras = {**extras, **more}
-            # The runs replace the published expression columns: the weight asked for "transcript" (RNA
-            # levels) goes to the runs, and the table columns are left out.
-            given = dict(weights or {})
-            w_rna = given.pop("transcript", E15_WEIGHTS["transcript"])
-            weights = {**given, "transcript": 0.0, **{v: w_rna for v in more}}
-        except Exception as error:                      # the runs are an optional part of the data
-            log(f"RNA-seq runs not used ({error}); the published expression columns stand in")
-    extras = {v: X for v, X in extras.items() if _covered(X) >= MIN_GENES}
-    chosen = choose_views(list(table_views) + list(extras), views)
-    w = default_weights(chosen)
-    for v, x in (weights or {}).items():
-        if v in w:
-            w[v] = float(x)
-    used = {v: table_views[v] for v in chosen if v in table_views}
-    used_extra = {v: extras[v] for v in chosen if v in extras}
-    log(f"Preparing {len(used) + len(used_extra)} kinds of information "
-        f"({sum(len(c) for c in used.values())} columns)")
-    blocks = view_blocks(nodes, used, used_extra)
-    E, rows = embed(blocks, w)
+    used, used_extra, w, blocks, E, rows = _prepare(nodes, views, weights, extras, exclude, expression,
+                                                     min_cover, log)
     log(f"Clustering {len(rows):,} genes ({E.shape[1]} whitened components)")
     part_r, conf_r, cohesion = consensus_partition(E, knn, resolution, consensus, seed)
     n = len(nodes)
@@ -649,3 +657,33 @@ def summarise(partition, cohesion, enr, drv, inputs=()) -> pd.DataFrame:
         rows.append({"cluster": c, "genes": int(sizes[c]), "cohesion": round(float(cohesion.get(c, np.nan)), 3),
                      "known for": known or "nothing enriched", "driven by": drives})
     return pd.DataFrame(rows, columns=["cluster", "genes", "cohesion", "known for", "driven by"])
+
+
+def predict_labels(nodes: pd.DataFrame, labels: dict, families, views="all", weights: dict | None = None,
+                   extras: dict | None = None, exclude=(), expression=None, min_cover: float | None = None,
+                   log=None) -> pd.DataFrame:
+    """Label every gene by supervised label transfer on the same information the clustering uses.
+
+    Infer benchmark E18 (2026-12-01): per label, `methods.label_transfer` (per-view kNN, boosting, kNN and
+    label spreading on the integrated embedding, stacked per label, family-held-out) beat naming clusters
+    on untouched gene families and on annotations first published 2024-26. `confidence` is the
+    calibrated chance that the predicted label is right (fitted out of fold); for genes that carry a
+    label the prediction is out of fold, so it can be checked against `known`.
+
+    :param labels: {label name: per-gene labels, None where unknown}.
+    :param families: a gene family per gene (orthogroup; a gene without one its own family).
+    :returns: one row per gene and label: gene, label, predicted, confidence, known.
+    """
+    from . import methods as M
+    log = log or (lambda *_a: None)
+    _u, _x, _w, blocks, E, rows = _prepare(nodes, views, weights, extras, exclude, expression, min_cover, log)
+    blocks = {v: b for v, b in blocks.items() if _w.get(v, 0) > 0}
+    genes = nodes["gene_id"].astype(str).to_numpy() if "gene_id" in nodes else nodes.index.astype(str).to_numpy()
+    out = []
+    for name, y in labels.items():
+        log(f"Learning {name}")
+        r = M.label_transfer(blocks, y, families, embedding=E, rows=rows)
+        out.append(pd.DataFrame({"gene": genes, "label": name, "predicted": r["predicted"],
+                                 "confidence": r["confidence"], "known": pd.Series(y, dtype=object).to_numpy()}))
+    return pd.concat(out, ignore_index=True) if out else pd.DataFrame(
+        columns=["gene", "label", "predicted", "confidence", "known"])
