@@ -79,6 +79,9 @@ EDGE_TYPES = [
     ("struct", "structural similarity (Foldseek TM ≥ 0.7)"),
     ("structural_hole", "structural hole (biology links them, literature does not)"),
     ("unwritten_interaction", "measured to bind, never written about"),
+    # Host gene maps only (instruction 53.d; Einar 2026-11-30 "Measured PPI + coexpression").
+    ("host_ppi", "measured protein interaction (STRING experiments + curated databases)"),
+    ("host_coexpression", "co-expression (our host RNA-seq)"),
 ]
 # Both co-mention types are attention-biased and both carry a corrected residual, so the attention toggle
 # governs each of them. They are kept separate because they are different populations: every abstract in
@@ -366,6 +369,18 @@ def host_space(name: str):
     return None
 
 
+def link_windows(a, b) -> None:
+    """Link two open maps both ways: a selection in either highlights its counterparts in the other.
+
+    Instruction 53, Phase 2 (Einar, 2026-11-30, "Keep source open"). The rule that joins the two maps is
+    `linked_maps.rule`; both windows show it in their "linked map" dock.
+    """
+    if b not in a.linked:
+        a.linked.append(b)
+    if a not in b.linked:
+        b.linked.append(a)
+
+
 def host_links_codes() -> tuple:
     """(protein space codes, gene space codes) that have a link table to carry a selection along."""
     from . import host_links
@@ -418,13 +433,16 @@ def load(species: str = DEFAULT_SPECIES, lens: str = ""):
     a file-not-found from inside a constructor, which tells the user nothing about what to do.
     A host protein space is loaded through `lens` (its default lens when empty), with no edge layers:
     none has been built for it, and drawing the parasite ones over host proteins would be meaningless.
+    A host GENE space carries its own layers, measured PPI and co-expression (`host_edges`), when built.
     """
     if species in HOST_PROTEIN_SPECIES:
         nodes, xyz, _meta = _HOST_PROTEINS.load(HOST_PROTEIN_SPECIES[species]["code"], lens)
         return nodes, xyz, {}, pd.DataFrame()
     if species in HOST_GENE_SPECIES:
-        nodes, xyz, _meta = _load_host_genes(HOST_GENE_SPECIES[species]["code"], lens)
-        return nodes, xyz, {}, pd.DataFrame()
+        code = HOST_GENE_SPECIES[species]["code"]
+        nodes, xyz, _meta = _load_host_genes(code, lens)
+        from . import host_edges
+        return nodes, xyz, host_edges.load(code, nodes), pd.DataFrame()
     where = SPECIES.get(species) or SPECIES[DEFAULT_SPECIES]
     npz, pq = os.path.join(DATA, where["graph"]), os.path.join(DATA, where["nodes"])
     if not (os.path.exists(npz) and os.path.exists(pq)):
@@ -1081,6 +1099,13 @@ class Window(QtWidgets.QMainWindow):
         # without clicking 8,140 times. None means no gate has been drawn; an EMPTY array means one
         # was and it caught nothing, which is a different thing and is reported as such.
         self.gated = None
+        # Linked maps (instruction 53, Phase 2; Einar 2026-11-30 "Keep source open"): the other windows
+        # this one is linked to, and the rows of THIS map highlighted because of a selection in one of
+        # them. A highlight is never a gate or a selection here; it is what the selection in the other map
+        # answers to, by the rule `linked_maps.rule` names.
+        self.linked = []
+        self.linked_rows = None
+        self.link_dock = None
         #: Every import this session, with the choices that produced it. An imported column whose
         #: provenance is a memory of which dropdowns were set cannot be defended three weeks later.
         self.imports = []
@@ -2566,6 +2591,7 @@ class Window(QtWidgets.QMainWindow):
         idx = np.asarray(idx, dtype=int)
         self.gated = idx
         self.redraw()
+        self.send_link()
         if not len(idx):
             self.status.showMessage("the gate caught no genes -- it is empty, not broken")
             return
@@ -2578,6 +2604,7 @@ class Window(QtWidgets.QMainWindow):
         self.gated = None
         self.detail.setHtml("<p style='color:#888'>Click a gene.</p>")
         self.redraw()
+        self.send_link()
         self.status.showMessage("gate cleared")
 
     def describe_gate(self, idx) -> str:
@@ -3615,11 +3642,7 @@ class Window(QtWidgets.QMainWindow):
             lens = lens or next(iter(module.LENSES[code]))
             if name == self.species and lens == self.lens:
                 return self
-            other = Window(species=name, lens=lens)
-            other.show()
-            other._opened_from = self
-            self.close()
-            return other
+            return self._open_linked(name, lens)
         if name == self.species or name not in SPECIES:
             return self
         # Written HERE, not in the constructor. Persisting on every construction meant that merely
@@ -3627,13 +3650,129 @@ class Window(QtWidgets.QMainWindow):
         # Plasmodium arm silently moved eighteen later tests onto a table whose genes they do not
         # contain. Remembering is a consequence of CHOOSING, which is this method.
         self.settings().setValue("data/species", name)
-        other = Window(species=name)
+        return self._open_linked(name, "")
+
+    def _open_linked(self, name: str, lens: str):
+        """Open `name` beside this window, keep this one open, and link the two (Einar, 2026-11-30).
+
+        A map already linked to this one showing the same species and lens is raised rather than
+        opened twice. The new window keeps a reference to this one so Python does not collect the
+        object that owns the running event filters and timers the moment this method returns.
+        """
+        for other in self.linked:
+            if other.species == name and other.lens == (lens or other.lens):
+                other.show()
+                other.raise_()
+                return other
+        other = Window(species=name, lens=lens) if lens else Window(species=name)
         other.show()
-        # Kept on the new window so Python does not collect the object that owns the running event
-        # filters and timers the moment this method returns.
         other._opened_from = self
-        self.close()
+        link_windows(self, other)
         return other
+
+    # ------------------------------------------------------------------ linked maps
+    def closeEvent(self, event):
+        """Unlink before closing, so the other map stops following a window that is gone."""
+        self._link_closed = True
+        for other in list(getattr(self, "linked", [])):
+            if self in other.linked:
+                other.linked.remove(self)
+            if other.linked_rows is not None or other.link_dock is not None:
+                other.linked_rows = None
+                if other.link_dock is not None and not other.linked:
+                    other.link_dock.hide()
+                try:
+                    other.redraw()
+                except Exception:          # a partner mid-teardown has nothing left to draw
+                    pass
+        self.linked = []
+        super().closeEvent(event)
+
+    def linked_partners(self) -> list:
+        """The linked windows that are still open."""
+        self.linked = [w for w in self.linked if not getattr(w, "_link_closed", False)]
+        return list(self.linked)
+
+    def send_link(self):
+        """Show the selection of this map, as counterparts, in every linked map that follows it."""
+        if getattr(self, "_link_closed", False):
+            return
+        ids = self.host_selection()
+        for other in self.linked_partners():
+            other.receive_link(self, ids)
+
+    def receive_link(self, source, ids):
+        """Highlight here what the selection in `source` answers to, by the rule the two maps share."""
+        from . import linked_maps
+        if self.link_dock is not None and not self.link_follow.isChecked():
+            return
+        src, dst = species_code(source.species), species_code(self.species)
+        rule = linked_maps.rule(src, dst)
+        if not ids:
+            self.linked_rows = None
+            text = f"Nothing selected in {source.windowTitle()}."
+        elif not rule:
+            self.linked_rows = None
+            text = (f"{source.species} and {self.species} have no link: no orthology or link table "
+                    f"joins these two maps, so nothing is highlighted.")
+        else:
+            try:
+                carried = linked_maps.counterparts(src, source.nodes, ids, dst, self.nodes)
+            except (KeyError, FileNotFoundError, ValueError) as error:
+                self.linked_rows = None
+                text = f"The selection did not carry: {error}"
+            else:
+                rows = np.flatnonzero(self.nodes["gene_id"].astype(str).isin(set(carried.ids)))
+                self.linked_rows = rows if len(rows) else None
+                text = (f"{carried.summary()} Rule: {rule}. Highlighted here: {len(rows):,} "
+                        f"(larger points). The highlight is not a selection; Gate them to work on them.")
+        self._show_link_dock(source, text)
+        self.redraw()
+
+    def _show_link_dock(self, source, text: str):
+        """The "linked map" dock: which map this one follows, by which rule, and what the last selection did."""
+        if self.link_dock is None:
+            w = QtWidgets.QWidget()
+            lay = QtWidgets.QVBoxLayout(w)
+            lay.setContentsMargins(6, 6, 6, 6)
+            self.link_title = QtWidgets.QLabel("")
+            self.link_title.setWordWrap(True)
+            self.link_text = QtWidgets.QLabel("")
+            self.link_text.setWordWrap(True)
+            self.link_follow = QtWidgets.QCheckBox("Follow the selection in the linked map")
+            self.link_follow.setChecked(True)
+            self.link_follow.setToolTip("Untick to keep this map as it is while you select in the other one.")
+            row = QtWidgets.QHBoxLayout()
+            gate = QtWidgets.QPushButton("Gate the highlighted genes")
+            gate.setToolTip("Make the highlighted genes the gated set of this map, to describe, export or annotate them.")
+            gate.clicked.connect(self.gate_linked)
+            clear = QtWidgets.QPushButton("Clear the highlight")
+            clear.clicked.connect(self.clear_linked)
+            row.addWidget(gate)
+            row.addWidget(clear)
+            row.addStretch(1)
+            for widget in (self.link_title, self.link_text, self.link_follow):
+                lay.addWidget(widget)
+            lay.addLayout(row)
+            lay.addStretch(1)
+            self.link_dock = QtWidgets.QDockWidget("linked map", self)
+            self.link_dock.setObjectName("linked_map_dock")
+            self.link_dock.setFeatures(QtWidgets.QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
+            self.link_dock.setWidget(w)
+            self.addDockWidget(QtCore.Qt.DockWidgetArea.BottomDockWidgetArea, self.link_dock)
+        self.link_title.setText(f"<b>Linked to {source.windowTitle()}</b>")
+        self.link_text.setText(text)
+        self.link_dock.show()
+
+    def gate_linked(self):
+        """Turn the highlight into the gated set of this map."""
+        if self.linked_rows is not None and len(self.linked_rows):
+            self.on_gated(np.asarray(self.linked_rows, dtype=int))
+
+    def clear_linked(self):
+        """Drop the highlight; the link stays, and the next selection in the other map highlights again."""
+        self.linked_rows = None
+        self.redraw()
 
     def _gpu_wanted(self) -> bool:
         """Whether the GPU switch is on, from settings so it survives a restart.
@@ -4688,6 +4827,8 @@ class Window(QtWidgets.QMainWindow):
         sizes = np.where(vis, base, max(base * 0.4, 1.5)).astype(np.float32)
         if getattr(self, "gated", None) is not None and len(self.gated):
             sizes[self.gated] = max(base * 1.7, 7.0)
+        if getattr(self, "linked_rows", None) is not None and len(self.linked_rows):
+            sizes[self.linked_rows] = max(base * 2.2, 9.0)
         if self.sel is not None:
             sizes[self.sel] = max(base * 3.0, 12.0)
         colors = self.colors(vis)
@@ -4835,7 +4976,8 @@ class Window(QtWidgets.QMainWindow):
                    "struct": (0.70, 0.80, 0.30, 0.45),
                    # deliberately the loudest colors in the palette: these are the things to look at
                    "structural_hole": (1.00, 0.25, 0.25, 0.85),
-                   "unwritten_interaction": (1.00, 0.55, 0.00, 0.90)}[k]
+                   "unwritten_interaction": (1.00, 0.55, 0.00, 0.90),
+                   "host_ppi": (0.20, 1.00, 0.55, 0.80), "host_coexpression": (0.40, 0.65, 0.95, 0.45)}[k]
             # Fade each edge by its own weight. Drawn at one flat alpha, 7,733 full-text edges are an
             # opaque hairball in which the strongest and the weakest look identical -- which also made
             # the attention toggle almost invisible, though it reorders exactly this quantity. Scaling
@@ -4874,6 +5016,7 @@ class Window(QtWidgets.QMainWindow):
         self.sel = int(i)
         self.show_detail(self.sel)
         self.redraw()
+        self.send_link()
         if getattr(self, "star_map", None) is not None:
             self.star_map.follow(str(self.nodes.gene_id.iloc[self.sel]))
 

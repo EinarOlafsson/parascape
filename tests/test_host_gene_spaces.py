@@ -264,7 +264,7 @@ def test_a_host_gene_space_opens_through_each_lens(qapp, installed):
     name = next(n for n, w in HOST_GENE_SPECIES.items() if w["code"] == "Mm")
     w = Window(species=name, lens="tissue")
     try:
-        assert w.n == GENES["Mm"] and w.lens == "tissue" and w.edges == {}
+        assert w.n == GENES["Mm"] and w.lens == "tissue" and set(w.edges) <= {"host_ppi", "host_coexpression"}
         assert "by tissue" in w.windowTitle() and w.lens_features
         assert w.host_lens_actions[("Mm", "tissue")].isChecked()
         other = w.open_species(name, lens="parasite_facing")

@@ -1,0 +1,66 @@
+{
+  "built": "2026-12-01T03:23:26.074711+00:00",
+  "script": "scripts/host_edges/build_host_edges.py",
+  "parameters": {
+    "MIN_STRING": 400,
+    "MIN_HOST_READS": 100000,
+    "MIN_R": 0.6,
+    "TOP_K": 10,
+    "MIN_RUNS": 30
+  },
+  "string": {
+    "9606.protein.links.detailed.v12.0.txt.gz": {
+      "url": "https://stringdb-downloads.org/download/protein.links.detailed.v12.0/9606.protein.links.detailed.v12.0.txt.gz",
+      "sha256": "28a2ea3b22c964e691c0f2f934c5e3e397a4b0a12c833d8787fa02b7847b91b6"
+    },
+    "9606.protein.aliases.v12.0.txt.gz": {
+      "url": "https://stringdb-downloads.org/download/protein.aliases.v12.0/9606.protein.aliases.v12.0.txt.gz",
+      "sha256": "b65f730b993ed0c1bd72edf4565d3d425db42861101b29699704810e8f125680"
+    },
+    "10090.protein.links.detailed.v12.0.txt.gz": {
+      "url": "https://stringdb-downloads.org/download/protein.links.detailed.v12.0/10090.protein.links.detailed.v12.0.txt.gz",
+      "sha256": "10c02ae7e54fe1964a8eaebc9b7539ef1b3e778cb0fbea7b30dcdef97096dab5"
+    },
+    "10090.protein.aliases.v12.0.txt.gz": {
+      "url": "https://stringdb-downloads.org/download/protein.aliases.v12.0/10090.protein.aliases.v12.0.txt.gz",
+      "sha256": "2f1ccd371548d9db5784d341984209431a26573c3b34f16161bfe9052168159c"
+    }
+  },
+  "rna_snapshot": "/nas_mnt/carruthers/Einar/parascape_omics/app_snapshots/20261130T234206Z-2648/rna",
+  "summary": {
+    "hs": {
+      "host_ppi_pairs": 344570,
+      "host_coexpression_pairs": 98013,
+      "coexpression_input": {
+        "runs": 1870,
+        "studies": 142,
+        "genes": 18215,
+        "runs_used": 1864,
+        "studies_used": 136
+      },
+      "positive_control": {
+        "share_in_string": 0.028322773509636478,
+        "shuffled_share": 0.003214879658820769,
+        "fold_over_shuffled": 8.809901618533798,
+        "rounds": 20
+      }
+    },
+    "mm": {
+      "host_ppi_pairs": 294995,
+      "host_coexpression_pairs": 151033,
+      "coexpression_input": {
+        "runs": 435,
+        "studies": 39,
+        "genes": 20693,
+        "runs_used": 428,
+        "studies_used": 32
+      },
+      "positive_control": {
+        "share_in_string": 0.022359351929710725,
+        "shuffled_share": 0.0013708924539670138,
+        "fold_over_shuffled": 16.310070031393384,
+        "rounds": 20
+      }
+    }
+  }
+}

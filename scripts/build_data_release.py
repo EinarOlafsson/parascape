@@ -101,7 +101,7 @@ def build(source: Path, output: Path, descriptor: Path):
                                                and not any(part.startswith('.') for part in p.relative_to(f).parts))
         in_memory[f'{parent}/{study.name}{store.SUFFIX}'] = store.pack_bytes(study, keep)
     for folder in ('published_expression', 'processing_audit', 'source_matrices', 'platform_identifiers',
-                   'deposited_values', 'sparse_datasets', 'information_map'):
+                   'deposited_values', 'sparse_datasets', 'information_map', 'host_edges'):
         files.extend(p for p in (source / folder).rglob('*') if p.is_file()
                      and not any(part.startswith('.') for part in p.relative_to(source / folder).parts)
                      and not any(parent.resolve() in packed or parent.resolve() in per_study for parent in p.parents)

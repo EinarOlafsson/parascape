@@ -1053,3 +1053,34 @@ Landed on `nightly` as `6a5603ec` (route 1 itself is `44cfa514`, its parent). Wh
 needs is the list in the section above, unchanged: a published pack download, which is the Hugging
 Face work; the thin Cryptosporidium human columns, recorded; no edge layers for any host space; rat
 and cat with no lens; and the link rule still a menu entry rather than the Phase 2 linked-spaces dock.
+
+## 2026-11-30: Einar's decisions on the linked maps and the host edges
+
+**53.b, the linked-spaces dock. Einar: "Keep source open".** Opening a species no longer closes the window it
+was opened from (`Window.open_species` -> `_open_linked`); the two windows are linked (`app.link_windows`), and a
+selection in either (a picked gene or a gated set) highlights its counterparts in the other as larger points,
+with a "linked map" dock that names the rule, says how many selected genes reached something and how many named
+nothing, and offers "Gate the highlighted genes", "Clear the highlight" and "Follow the selection in the linked
+map". A highlight is never a selection or a gate. A linked window already showing the asked-for species is raised
+rather than opened twice; closing a window unlinks it. The rules are in `parascape/linked_maps.py`, all on the
+union rule of `host_links` (everything a gene names, never one chosen partner):
+
+| maps | rule |
+|---|---|
+| the same space through another lens | the same genes |
+| Toxoplasma <-> Plasmodium | shared OrthoMCL orthogroup |
+| host proteins <-> host genes | the protein-gene links of the gene pack |
+| mouse genes <-> human genes | `human_ortholog` (a human symbol) of the mouse table, matched to human `gene_name` |
+| any other pair | none; the dock says the two maps have no link |
+
+Rendered in the real Window (offscreen; the 3D map itself cannot render offscreen, the dock can), screenshots in
+`results/linked_maps_2026_11_30/`: 300 Toxoplasma genes gated -> 68 Plasmodium genes highlighted (247 named none);
+500 mouse genes -> 386 human genes (112 named none); 300 human genes -> 105 human proteins (194 named none).
+Tests: `tests/test_linked_maps.py` (rules on toy tables, and the real Window in both directions, gate, follow
+off, unlink on close).
+
+**53.d, host edges. Einar: "Measured PPI + coexpression".** Two layers for the human and mouse gene maps,
+`host_ppi` (STRING v12.0 `experiments` or `database` >= 400, measured in that species, no text mining) and
+`host_coexpression` (our own host RNA-seq; see `scripts/host_edges/build_host_edges.py` for the rule and the
+shuffled-null control), loaded by `parascape/host_edges.py` into the Edges menu of a host gene window. Numbers
+are in `results/host_edges_2026_11_30/summary.json` and below.

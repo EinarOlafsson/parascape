@@ -355,6 +355,10 @@ STILL ON GITHUB
 
 WHAT TO DO NEXT
 
+    DECISION (Einar, 2026-11-30): "publish packs with 0.0.16.0". The organism and host
+    packs are published to Hugging Face as part of data release 0.0.16.0, with
+    `scripts/publish_packs.py`, at the release and not before.
+
     1. IMPLEMENTED 2026-11-17, waiting only on packs being built to publish.
        `parascape/packs.py` now carries a default host,
        `https://huggingface.co/datasets/einarolafsson/parascape-data/resolve/main/packs`,

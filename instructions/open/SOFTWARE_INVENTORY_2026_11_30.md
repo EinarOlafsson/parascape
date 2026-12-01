@@ -59,12 +59,12 @@ text).
 |---|---|---|
 | 41 | remaining empty slots | experiments not yet published, the `HELD_OUT_OF_NODES` hold he kept, no `pyBigWig` |
 | 65.04 | 2 slot decisions and the batch-5 replacement | his decision |
-| 80 | close it: the frequency gate cannot open; the specificity score is the product | his sign-off; PXD011692 paper not open access |
-| 99.a | publish the organism/host packs to Hugging Face | a write token; a publish is a data release |
+| 80 | closed 2026-11-30 ("Close it") | done |
+| 99.a | publish the organism/host packs to Hugging Face | decided: with 0.0.16.0 |
 | 99.b | 38 citations recorded only as journal + article number; 5 GEO series with no linked paper | a person, not a guess |
 | 101 C2/C3 | reorganise bands / retire modules | recommended against; his call |
 | 102 steps 1, 4 | DuckDB | he chose "Parquet first, no DuckDB yet" |
-| 53.d | edge layers for host spaces | which host relationships count as edges is a design decision |
+| 53.d | edge layers for host spaces | decided 2026-11-30, see below |
 | 104 | 16 RNA modification studies other than RIP/MeRIP; MNase, Hi-C, CUT&RUN | recorded for later |
 
 ## Paper writing (record only)
@@ -81,4 +81,17 @@ processing, 9 waiting on Einar, 2 paper.
 
 ## Progress of this pass
 
-(filled in as each item lands, with its commit)
+| id | done | commit |
+|---|---|---|
+| 53.a | bin labels with the fewest digits that keep edges distinct | 48c15ebc |
+| 102 | per-file row-group packs; readers through the store; a release 5,928 -> 1,103 files | f9fc3e71 |
+
+## Einar's decisions, 2026-11-30
+
+| id | his choice | what follows |
+|---|---|---|
+| 53.b | "Keep source open" | opening a species leaves the first window open; a dock links the two maps, so selecting genes in one highlights their counterparts (orthologs) in the other |
+| 53.d | "Measured PPI + coexpression" | host edges from STRING experimental and database pairs plus coexpression in our processed host RNA-seq; no text mining; human and mouse first |
+| 80 | "Close it" | the specificity score is the product; moved to done |
+| 99.a | "publish packs with 0.0.16.0" | the packs are published at data release 0.0.16.0, not before |
+| env | (coordinator) | starplast `PARASCAPE_CACHE` now points at `stage-0.0.15.0`, so the suite stops failing on the stale 0.0.13.0 cache |
