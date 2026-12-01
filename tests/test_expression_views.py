@@ -72,3 +72,10 @@ def test_matched_control_prefers_the_condition_that_shares_its_other_factors():
                                                           "KO_unstress_48h"]},
                         index=["s1", "s2", "s3", "s4"])
     assert EV.matched_control("s1", ["s2", "s3", "s4"], cond) == ["s2"]
+
+
+def test_an_exact_reference_wins_over_a_prefix_of_the_treated_conditions():
+    cond = pd.DataFrame({"study": ["S"] * 3, "condition": ["cKd", "cKd_IAA", "cKd_IAA_24h"]},
+                        index=["S|cKd", "S|cKd_IAA", "S|cKd_IAA_24h"])
+    decisions = pd.DataFrame({"study": ["S"], "reference": ["ckd"]})
+    assert EV.control_columns(cond, decisions) == {"S": ["S|cKd"]}

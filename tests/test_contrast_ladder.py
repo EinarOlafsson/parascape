@@ -257,4 +257,5 @@ def test_every_reviewed_decision_cites_its_evidence():
     assert len(table) >= 30
     for key, row in table.items():
         assert row["evidence"].strip(), key
-        assert row["kind"] in ("reference", "condition", "batch", "assay", "separate_experiments"), key
+        assert row["kind"] in ("reference", "condition", "batch", "assay", "separate_experiments", "none",
+                               "unresolved"), key

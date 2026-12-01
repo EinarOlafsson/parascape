@@ -152,8 +152,14 @@ def control_columns(cond: pd.DataFrame, decisions: pd.DataFrame | None = None, d
         names = g["condition"].astype(str).str.lower()
         hit = pd.Series(False, index=g.index)
         if decisions is not None:
-            for ref in decisions.loc[decisions["study"] == study, "reference"].dropna().astype(str).str.lower():
-                if ref and ref not in ("unstated", "nan"):
+            refs = [r for r in decisions.loc[decisions["study"] == study, "reference"].dropna().astype(str).str.lower()
+                    if r and r not in ("unstated", "nan")]
+            # Exact names first: a reference such as "ckd" is also the prefix of every treated condition
+            # ("ckd_iaa"), and a substring match would call the whole study control.
+            for ref in refs:
+                hit |= names.str.strip() == ref.strip()
+            if not hit.any():
+                for ref in refs:
                     hit |= names.str.contains(ref, regex=False)
         if not hit.any() and design is not None:
             d = design[(design["study"] == study) & design["control_role"].astype(str).str.startswith("control")]

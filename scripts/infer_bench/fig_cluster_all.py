@@ -275,14 +275,29 @@ def network(ax, members, annotated, conf, P, names, colour_box):
     G = nx.Graph()
     G.add_nodes_from(nodes)
     G.add_edges_from([(x, y) for x, y in edges if x in G and y in G])
-    pos = nx.circular_layout(G, scale=1.0)
+    # The largest connected part on a ring; every other part (and genes with no known pair) in a column
+    # to the right, so no node sits inside the ring.
+    comps = sorted(nx.connected_components(G), key=len, reverse=True)
+    main = [g for g in nodes if g in comps[0]] if comps and len(comps[0]) >= 3 else []
+    rest = [g for g in nodes if g not in main]
+    pos = {}
+    cx = -0.45 if rest else 0.0
+    for i, g in enumerate(main):
+        a = np.pi / 2 - 2 * np.pi * i / len(main)
+        pos[g] = (cx + 0.95 * np.cos(a), 0.95 * np.sin(a))
+    for i, g in enumerate(rest):
+        pos[g] = (1.15 if main else 0.0, 1.0 - 2.0 * i / max(len(rest) - 1, 1) if len(rest) > 1 else 0.0)
     for x, y in G.edges:
         ax.plot([pos[x][0], pos[y][0]], [pos[x][1], pos[y][1]], color=sfs.CONTROL, lw=0.6, alpha=sfs.ALPHA, zorder=1)
     for g in nodes:
         ax.scatter(*pos[g], s=22, color=sfs.NAVY if g in annotated else sfs.TEAL, alpha=sfs.ALPHA, lw=0, zorder=2)
         x, y = pos[g]
-        ax.text(x * 1.16, y * 1.16, names[g], ha="left" if x > 0.15 else ("right" if x < -0.15 else "center"),
-                va="center", fontsize=sfs.SMALL_PT)
+        if g in main:
+            dx, dy = x - cx, y
+            ha = "left" if dx > 0.15 else ("right" if dx < -0.15 else "center")
+            ax.text(cx + dx * 1.17, dy * 1.17, names[g], ha=ha, va="center", fontsize=sfs.SMALL_PT)
+        else:
+            ax.text(x + 0.12, y, names[g], ha="left", va="center", fontsize=sfs.SMALL_PT)
     ax.set_xlim(-2.1, 2.1)
     ax.set_ylim(-1.45, 1.45)
     ax.set_xticks([])

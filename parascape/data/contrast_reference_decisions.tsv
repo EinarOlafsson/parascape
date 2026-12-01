@@ -29,3 +29,145 @@ GSE228580	treatment	reference	iaa 0h	GEO sample labels: IAA 0 h against 60 h
 GSE240648	strain	reference	tati-3ha-tguba1 strains cultured under dmso (wild strain)	GEO sample labels: ATc (knockdown) against DMSO (wild type)
 GSE245775	UNPARSED	assay		GEO sample labels: Ribo-seq and RNA-seq are two assays of the same samples, never contrasted with each other
 GSE245775	treatment	reference	dmem ph7.4, 5%co2	GEO sample labels: RPMI pH 8.3 ambient CO2 (alkaline stress) against DMEM pH 7.4, 5% CO2
+GSE106864	matched_control	reference	tatiwt	"GEO GSE106864 (PMID 29788176) overall design: ""mRNA profiles of wild type (WT) and iKD TgAP2X-5 parasites""; the TATi WT arm treated with ATc is the control of the iKD arm treated with ATc"
+GSE108740	matched_control	none		GEO GSE108740 (PMID 30728393): cat enteroepithelial stages by day (CS) plus cultured tachyzoites; a stage/time series with no single control
+GSE114386	matched_control	none		snapshot sample_design: only 2 runs (ToxoR1A); nothing to normalise against, within-study centring does not apply
+GSE129869	matched_control	none		"GEO GSE129869 (PMID 31167946): ""Ribosome profiling and RNA-seq of Toxoplasma-infected confluent and subconfluent HFFs""; the uninfected HFF arm has no parasite reads and RNA-seq and Ribo-seq are two assays, so no single parasite-side control"
+GSE132248	matched_control	reference	24h_tachyzoites	GEO GSE132248 (PMID 31955846) title: stage-specific RNA-seq between tachyzoites and bradyzoites; 48h bradyzoites were induced from 24h tachyzoites, which are the reference stage (as for GSE159515)
+GSE134099	matched_control	none		"GEO GSE134099 (PMID 31726967): ""bradyzoites isolated from mouse brain cysts, 28, 90, and 120 days postinfection""; a time course with no control arm"
+GSE140197	matched_control	reference	dmso	"GEO GSE140197 (PMID 32738587) overall design: ""treated with vehicle (DMSO), 5 or 20 ng/ml of Tartrolon E""; DMSO is the vehicle control at each time"
+GSE145660	matched_control	reference	ku80	"GEO GSE145660 samples: Ku80 = ""Type I RHdku80dhxg clone"", genotype wild type; pit = TgPiT KO derived from it; design ""WT and dTgPiT parasites"""
+GSE165067	matched_control	assay		GEO GSE165067 (PMID 34324585): MeRIP-seq, IP and input of tachyzoites and bradyzoites; IP versus input are two assays of the same RNA, not a treatment control
+GSE168155	matched_control	reference	ut	"GEO GSE168155 (PMID 34263725) overall design: ""untreated conditions, auxin induced KD at 7h, 24h, and 48h of CPSF4""; UT is the untreated arm"
+GSE189677	matched_control	separate_experiments		"GEO GSE189677 (PMID 36094254) overall design: ""phosphate transporter deficient Toxoplasma and wild type parasites""; RH vs RHdpit and iKD-PT2 -ATc vs +ATc are two separate comparisons whose names (RH is a prefix of RHdpit) the substring reader cannot split"
+GSE191153	matched_control	none		"GEO GSE191153 (PMID 35213559): ""RNASeq of purified, clonally derived RH tachyzoites""; independent clones, no control arm"
+GSE198001	matched_control	reference	control_rep	"GEO GSE198001 (PMID 36214684) overall design: iCaM strain ""with or without Anhydrotetracycline (ATc)""; samples named Control_rep are the without-ATc arm"
+GSE206344	matched_control	none		GEO GSE206344: unsporulated, sporulating (8 h) and sporulated (8 d) oocysts; a stage series with no single control
+GSE208647	matched_control	reference	ph7.0	GEO GSE208647 (PMID 37675999) sample labels: ME49_Tir1 pH7.0 against pH8.2 alkaline stress for 48 h (existing row has the label with a space)
+GSE210671	matched_control	none		GEO GSE210671 (PMID 37675999): recrudescent parasites at Day-2, Day-5, Day-7 in astrocytes and HFF; a time course x host with no control arm
+GSE211957	matched_control	assay		GEO GSE211957 (PMID 37770433): eCLIP of FLAG-ROCY1 with size-matched input; IP versus input are two assays
+GSE217226	matched_control	reference	_control	"GEO GSE217226 (PMID 36786611) overall design: ""AP2XII-2 tagged with (HA-AID) were treated with vehicle or IAA""; the _control samples are the vehicle arm in ME49 and RH"
+GSE218920	matched_control	reference	wildtype	GEO GSE218920 samples: WildType4wks vs BFD1KO and ROCY1KO at 4 and 9 weeks in infected mouse brain; wild type is the parental infection
+GSE222578	matched_control	none		snapshot sample_design: one condition (Cell samples); nothing to normalise against, within-study centring does not apply
+GSE223620	matched_control	none		snapshot sample_design: only 2 runs (HA-BFD2_stress_INPUT); nothing to normalise against, within-study centring does not apply
+GSE223819	matched_control	reference	_veh	"GEO GSE223819 (PMID 37081202) overall design: knockdown strains ""in either the presence or absence of"" each factor under alkaline stress; Veh. is the vehicle arm of +IAA for each line and the parental line"
+GSE223869	matched_control	reference	wt_standard	"GEO GSE223869 (PMID 37081202) overall design: ""dbfd2 and its parental strain of Toxoplasma (ME49), cultured for 48h under either alkaline-stressed or unstressed conditions""; WT_standard is the parental unstressed arm"
+GSE223877	matched_control	reference	_vehicle	"GEO GSE223877 (PMID 37081202) overall design: DD-BFD1 and DD-BFD1/dbfd2 treated with Shield-1 ""or an equivalent volume of ethanol (i.e. vehicle)"""
+GSE240648	matched_control	reference	ckd	"GEO GSE240648 (PMID 40348811): ""RNA profiles of TgUAE1 knockdown and wild-type strains""; cKd without ATc is the untreated arm of cKd_ATc"
+GSE243203	matched_control	assay		GEO GSE243203 (PMID 38747593) title [CLIP-seq]: CLIP-seq and input of eIF4E1 and eIF4E2; IP versus input are two assays
+GSE245775	matched_control	reference	parental_tachyzoite	"GEO GSE245775 (PMID 38782906) overall design: ""parental and eIF1.2 knockout Toxoplasma gondii tachyzoites and 48h alkaline stressed parasites""; parental tachyzoite (unstressed) is the control in each assay"
+GSE249604	matched_control	reference	-ctl	"GEO GSE249604 (PMID 38791568) overall design: ""treated with either 500 uM IAA or vehicle for 12 h""; -CTL is the vehicle arm"
+GSE262241	matched_control	reference	dmso	GEO GSE262241 (PMID 38747593): IAA-induced eIF4E1mAID knockdown for 24 h and 48 h in RH and ME49; the DMSO samples are the vehicle control of each strain
+GSE268652	matched_control	reference	ut	"GEO GSE268652 (PMID 40593611) overall design: ""treated with IAA for 0h or 12h""; UT is the untreated (0 h) arm"
+GSE268750	matched_control	reference	ut	"GEO GSE268750 (PMID 40593611) overall design: ""treated with IAA for 0h or 12h""; UT is the untreated (0 h) arm"
+GSE271902	matched_control	reference	-ut	"GEO GSE271902 (PMID 40217127) overall design: SNF2h KD and RFTS KD ""left untreated or after 24 h of IAA treatment""; -UT is untreated, per assay"
+GSE277550	matched_control	reference	-iaa	"GEO GSE277550 (PMID 39716984) sample names: ""-IAA, Tachyzoite"" is the untreated arm of ""+IAA, Tachyzoite"""
+GSE280122	matched_control	reference	-rapa	"GEO GSE280122 (PMID 40576341) sample names: ""-Rapa"" is the untreated arm of ""+Rapa"" (rapamycin-induced GRA1 deletion)"
+GSE285297	matched_control	reference	rh	"GEO GSE285297 overall design: ""total RNA of RH wide type and knockout-TgNF7 were extracted"""
+GSE285353	matched_control	reference	rh tir1	"GEO GSE285353 overall design: AP2XI-3-mAID ""and its parental strain were treated with IAA""; RH Tir1 is the parental strain"
+GSE286090	matched_control	reference	g5a-ha_	"GEO GSE286090 overall design: ""GCN5A-3xHA (tagged) and GCN5A-knockout parasites grown under tachyzoite and bradyzoite culture conditions""; the tagged GCN5A-HA line is the parental arm per stage"
+GSE287334	matched_control	reference	-ut	GEO GSE287334 sample names: ME49-DD-BFD1-Ty and Pru-MORC-KD lines, -UT untreated against -Shield or -IAA
+GSE287537	matched_control	reference	me49_rnaseq	"GEO GSE287537 (PMID 41193469) samples: ME49_RNASEQ has treatment ""Untreated"", genotype ME49; the iKD lines carry ""co-culture with 500 uM IAA"""
+GSE294543	matched_control	assay		GEO GSE294543 (PMID 40830525): MeRIP-seq IP and input of RH, ME49 and VEG; IP versus input are two assays and the three strains are a panel
+GSE302107	matched_control	assay		GEO GSE302107: paired ribosome footprinting and RNA-seq of the same samples; two assays
+GSE303275	matched_control	reference	ialg11	"GEO GSE303275 overall design: iTgALG11 parasites ""cultured with 0.5 ug/ml ATc (knockdown strain) and DMSO (control)""; iAlg11 without ATc is the control"
+GSE303610	matched_control	reference	_vehicle	GEO GSE303610 (PMID 42140969): auxin-induced knockdown at 6, 12 or 24 h; the _vehicle sample of each gene and time is its control
+GSE311669	matched_control	none		GEO GSE311669 (PMID 41580398): purified bradyzoites, Day0 and Day0Repeat are repeats of one condition; no contrast
+GSE313582	matched_control	reference	kd-ut	"GEO GSE313582 overall design: GCN5b KD and PHD1 KD ""left untreated, after 24 h or after 48h of IAA treatment""; KD-UT is untreated"
+GSE314937	matched_control	reference	ialg11	"GEO GSE314937 overall design: iTgALG11 parasites ""cultured with 0.5 ug/ml ATc (knockdown strain) and DMSO (control)""; iALG11 without ATc is the control"
+GSE327264	matched_control	assay		GEO GSE327264 (PMID 42580337): RIP-seq of HA-TgPRO pull-downs against input; IP versus input are two assays
+GSE334992	matched_control	reference	wild-type	"GEO GSE334992 overall design: ""wild-type RH strain and one single-gene knockout strain (TGGT1_245740)"""
+GSE343877	matched_control	reference	wild-type	"GEO GSE343877 overall design: ME49 ""wild-type (WT), eIF5A-K49Q and eIF5A-K49R point mutants"" under standard or alkaline stress; WT is the reference within each stress"
+GSE65980	matched_control	reference	wild-type	"GEO GSE65980 (PMID 25974303) overall design: ""BMDMs infected with either WT (control), dGRA17, dGRA23, or dGRA17rescue (control)"""
+GSE98227	matched_control	none		snapshot sample_design: only 2 runs (B4_L.fastq); nothing to normalise against, within-study centring does not apply
+GSE99395	matched_control	none		"GEO GSE99395 (PMID 29228904): ""ribosome footprints in intracellular and extracellular parasites"" with fragmented and digested library preps; no single control"
+PRJDB12046	matched_control	none		snapshot sample_design: one condition (Tgondii_cDNA); nothing to normalise against, within-study centring does not apply
+PRJDB2996	matched_control	none		snapshot sample_design: one condition (Toxoplasma gondii infected HFF cells); nothing to normalise against, within-study centring does not apply
+PRJEB43225	matched_control	unresolved		"ENA PRJEB43225: ""transcriptomics data ... for both the host and parasite (under Pan depletion)""; RH/RHPan and HFF/HFFPan (HFF = dev_stage Uninfected); the record does not define Pan (depletion vs rescue) so the Pan-replete arm is unconfirmed; paper (pantothenate biosynthesis, T. gondii) not yet read; reader substring cannot split RH from RHPan"
+PRJEB72258	matched_control	none		snapshot sample_design: only 2 runs (57-WC-48ATc); nothing to normalise against, within-study centring does not apply
+PRJEB7873	matched_control	none		snapshot sample_design: one condition (total RNA from parasite culture); nothing to normalise against, within-study centring does not apply
+PRJEB83011	matched_control	reference	un_0h	ENA PRJEB83011: parasites collected at 0, 1, 3, 5 h after Actinomycin D, +/- deferoxamine; Un_0h and Un_DFO_0h are the 0 h untreated arms
+PRJEB83011	matched_control_2	reference	un_dfo_0h	ENA PRJEB83011: Un_DFO_0h is the 0 h arm of the deferoxamine series
+PRJEB83013	matched_control	reference	un	"ENA PRJEB83013: BFD1 deletion mutants ""cultured in low iron conditions (100uM deferoxamine) to those in standard culture""; UN is standard culture, DFO low iron"
+PRJEB95133	matched_control	none		ENA PRJEB95133: all combinations of Triclosan, Pyrimethamine, Atovaquone, Oligomycin, Monensin (letter code, n = absent); no all-n no-drug arm among the quantified T. gondii runs, so no single control
+PRJNA1002988	matched_control	none		snapshot sample_design: one condition (iKD PP1); nothing to normalise against, within-study centring does not apply
+PRJNA1030355	matched_control	none		snapshot sample_design: one condition (Microbe sample from Toxoplasma gondii); nothing to normalise against, within-study centring does not apply
+PRJNA1033534	matched_control	none		snapshot sample_design: one condition (Invertebrate sample from Toxoplasma gond); nothing to normalise against, within-study centring does not apply
+PRJNA1064470	matched_control	none		snapshot sample_design: one condition (Invertebrate sample from Toxoplasma gond); nothing to normalise against, within-study centring does not apply
+PRJNA1070975	matched_control	reference	9-c	ENA PRJNA1070975 AP2XII-9 depletion: samples AP2XII-9-C (C read as the untreated control, 3 replicates) against AP2XII-9-IAA (3 replicates)
+PRJNA1111515	matched_control	reference	control_	ENA PRJNA1111515 (TgFBXL2 knockdown): samples Control_1..3 against tATC_24HS and tATC_48HS
+PRJNA1121513	matched_control	none		snapshot sample_design: one condition (Invertebrate sample from Toxoplasma gond); nothing to normalise against, within-study centring does not apply
+PRJNA1132582	matched_control	none		snapshot sample_design: one condition (Microbe sample from Toxoplasma gondii); nothing to normalise against, within-study centring does not apply
+PRJNA1137608	matched_control	unresolved		ENA PRJNA1137608 (TgIF1): lines Tgondii_IF1_KO, _Overexpressed and _TyTag; the record does not state which line is the unmodified reference; paper not yet read
+PRJNA114693	matched_control	none		"ENA PRJNA114693: ""25 distinct Toxoplasma strains"" in BMDMs; a strain panel with no single control"
+PRJNA1148922	matched_control	reference	8-c	ENA PRJNA1148922 (AP2XII-8): samples AP2XII-8-C control against AP2XII-8-IAA12 and -IAA24
+PRJNA1164455	matched_control	none		snapshot sample_design: one condition (Microbe sample from Toxoplasma gondii); nothing to normalise against, within-study centring does not apply
+PRJNA1165311	matched_control	none		snapshot sample_design: one condition (Microbe sample from Toxoplasma); nothing to normalise against, within-study centring does not apply
+PRJNA1165326	matched_control	none		snapshot sample_design: one condition (Microbe sample from Toxoplasma); nothing to normalise against, within-study centring does not apply
+PRJNA1177674	matched_control	none		snapshot sample_design: one condition (Model organism or animal sample from Mus); nothing to normalise against, within-study centring does not apply
+PRJNA1212584	matched_control	none		snapshot sample_design: one condition (Model organism or animal sample from Mus); nothing to normalise against, within-study centring does not apply
+PRJNA1233816	matched_control	none		snapshot sample_design: one condition (Microbe sample from Toxoplasma gondii); nothing to normalise against, within-study centring does not apply
+PRJNA1247533	matched_control	none		snapshot sample_design: one condition (MIGS Eukaryotic sample from Toxoplasma g); nothing to normalise against, within-study centring does not apply
+PRJNA1252425	matched_control	reference	ctl	"ENA PRJNA1252425: ""tachyzoites treated with piceatannol for 12 hours""; CTL is the untreated arm of PIC"
+PRJNA1282873	matched_control	reference	v1	"ENA PRJNA1282873 biosample isolate: V1 = ""cells treated with DMSO_1"", D1 = ""treated with Docetaxel_1"""
+PRJNA1282873	matched_control_2	reference	v2	ENA PRJNA1282873: V2 = DMSO_2
+PRJNA1282873	matched_control_3	reference	v3	ENA PRJNA1282873: V3 = DMSO_3
+PRJNA1306330	matched_control	none		snapshot sample_design: one condition (Model organism or animal sample from Mus); nothing to normalise against, within-study centring does not apply
+PRJNA1309712	matched_control	reference	rh_t	"ENA PRJNA1309712: ROP64 and ROP65 knockouts ""compared to the wild-type RH strain"""
+PRJNA1310676	matched_control	none		snapshot sample_design: one condition (Microbe sample from Toxoplasma gondii); nothing to normalise against, within-study centring does not apply
+PRJNA1310733	matched_control	none		snapshot sample_design: one condition (Microbe sample from Toxoplasma gondii); nothing to normalise against, within-study centring does not apply
+PRJNA1380901	matched_control	none		snapshot sample_design: one condition (Model organism or animal sample from Tox); nothing to normalise against, within-study centring does not apply
+PRJNA1433593	matched_control	none		ENA PRJNA1433593: parasite RNA-seq from HFF and astrocytes at Day 3, 5, 7; a time course x host with no control arm
+PRJNA1446183	matched_control	reference	rh_	"ENA PRJNA1446183: ""GRA47 knockout strain and its parental wild-type RH strain"""
+PRJNA1457781	matched_control	none		snapshot sample_design: one condition (Microbe sample from Toxoplasma gondii); nothing to normalise against, within-study centring does not apply
+PRJNA1522152	matched_control	none		snapshot sample_design: one condition (Microbe sample from Toxoplasma gondii); nothing to normalise against, within-study centring does not apply
+PRJNA1531573	matched_control	none		snapshot sample_design: one condition (Microbe sample from Toxoplasma gondii); nothing to normalise against, within-study centring does not apply
+PRJNA16727	matched_control	none		snapshot sample_design: one condition (Generic sample from Toxoplasma gondii GT); nothing to normalise against, within-study centring does not apply
+PRJNA237214	matched_control	none		snapshot sample_design: one condition (Mus musculus forbrains acutely and chron); nothing to normalise against, within-study centring does not apply
+PRJNA241125	matched_control	none		ENA PRJNA241125: parasite lineages across several human host cells, mRNA and miRNA; a strain/host panel with no single control
+PRJNA252680	matched_control	none		snapshot sample_design: one condition (Model organism or animal sample from Tox); nothing to normalise against, within-study centring does not apply
+PRJNA287754	matched_control	none		snapshot sample_design: one condition (Toxoplasma gondii GT1 with CK1 knocked o); nothing to normalise against, within-study centring does not apply
+PRJNA28893	matched_control	none		snapshot sample_design: one condition (Generic sample from Toxoplasma gondii ME); nothing to normalise against, within-study centring does not apply
+PRJNA296539	matched_control	none		snapshot sample_design: one condition (Microbe sample from Toxoplasma gondii); nothing to normalise against, within-study centring does not apply
+PRJNA304318	matched_control	none		snapshot sample_design: one condition (Model organism or animal sample from Tox); nothing to normalise against, within-study centring does not apply
+PRJNA390197	matched_control	none		snapshot sample_design: one condition (Toxoplasma-infected human foreskin fibro); nothing to normalise against, within-study centring does not apply
+PRJNA433890	matched_control	none		snapshot sample_design: one condition (Microbe sample from Toxoplasma gondii); nothing to normalise against, within-study centring does not apply
+PRJNA433960	matched_control	none		snapshot sample_design: one condition (Microbe sample from Toxoplasma gondii); nothing to normalise against, within-study centring does not apply
+PRJNA474790	matched_control	none		snapshot sample_design: one condition (Model organism or animal sample from Mus); nothing to normalise against, within-study centring does not apply
+PRJNA475428	matched_control	none		snapshot sample_design: one condition (Microbe sample from Toxoplasma); nothing to normalise against, within-study centring does not apply
+PRJNA483261	matched_control	none		snapshot sample_design: one condition (Model organism or animal sample from Mus); nothing to normalise against, within-study centring does not apply
+PRJNA552423	matched_control	none		snapshot sample_design: one condition (Model organism or animal sample from Mus); nothing to normalise against, within-study centring does not apply
+PRJNA593831	matched_control	none		snapshot sample_design: one condition (Model organism or animal sample from Mus); nothing to normalise against, within-study centring does not apply
+PRJNA594731	matched_control	none		snapshot sample_design: one condition (Human sample from Homo sapiens); nothing to normalise against, within-study centring does not apply
+PRJNA632742	matched_control	none		snapshot sample_design: one condition (Model organism or animal sample from Mus); nothing to normalise against, within-study centring does not apply
+PRJNA642650	matched_control	none		snapshot sample_design: one condition (Model organism or animal sample from Mus); nothing to normalise against, within-study centring does not apply
+PRJNA662010	matched_control	none		snapshot sample_design: one condition (RNA-seq of Toxoplasma gondii); nothing to normalise against, within-study centring does not apply
+PRJNA695200	matched_control	none		snapshot sample_design: one condition (Model organism or animal sample from Mus); nothing to normalise against, within-study centring does not apply
+PRJNA705300	matched_control	none		snapshot sample_design: one condition (Model organism or animal sample from Tox); nothing to normalise against, within-study centring does not apply
+PRJNA725560	matched_control	none		snapshot sample_design: one condition (MIGS Eukaryotic sample from Toxoplasma g); nothing to normalise against, within-study centring does not apply
+PRJNA725840	matched_control	none		snapshot sample_design: one condition (Model organism or animal sample from Tox); nothing to normalise against, within-study centring does not apply
+PRJNA738301	matched_control	none		snapshot sample_design: one condition (Microbe sample from Toxoplasma gondii PR); nothing to normalise against, within-study centring does not apply
+PRJNA739495	matched_control	none		snapshot sample_design: one condition (Microbe sample from Toxoplasma gondii PR); nothing to normalise against, within-study centring does not apply
+PRJNA753595	matched_control	none		snapshot sample_design: one condition (Microbe sample from Toxoplasma gondii); nothing to normalise against, within-study centring does not apply
+PRJNA754376	matched_control	none		snapshot sample_design: one condition (Microbe sample from Toxoplasma gondii); nothing to normalise against, within-study centring does not apply
+PRJNA760987	matched_control	none		snapshot sample_design: one condition (RNA-seq); nothing to normalise against, within-study centring does not apply
+PRJNA782309	matched_control	reference	wt	ENA PRJNA782309 (AMPK gamma): samples Tg_AMPKgama_WT against Tg_AMPKgama_iKO
+PRJNA812267	matched_control	none		snapshot sample_design: one condition (Model organism or animal sample from Tox); nothing to normalise against, within-study centring does not apply
+PRJNA819218	matched_control	reference	ph7.4	ENA PRJNA819218: Pru, Pru dbfd1 and Pru dcdpk2 in tachyzoite (pH 7.4) and bradyzoite-inducing (pH 8.2) conditions; each line own pH 7.4 arm is its control
+PRJNA866912	matched_control	reference	dmso	"ENA PRJNA866912: ""T. gondii tachyzoites after dinitolmide treatment""; TgDMSO is the vehicle arm of TgDNT"
+PRJNA868812	matched_control	none		snapshot sample_design: one condition (Microbe sample from Toxoplasma gondii); nothing to normalise against, within-study centring does not apply
+PRJNA876783	matched_control	none		ENA PRJNA876783: mouse liver and brain after cyst infection at 11 and 33 dpi; tissue/time with no uninfected or control arm
+PRJNA882190	matched_control	none		snapshot sample_design: one condition (Toxoplasma gondii); nothing to normalise against, within-study centring does not apply
+PRJNA884543	matched_control	reference	me49	"ENA PRJNA884543: ""gene expression difference between ME49 strain and ME49 Delta 6pgdh1 strain"""
+PRJNA910664	matched_control	none		snapshot sample_design: one condition (Model organism or animal sample from Mus); nothing to normalise against, within-study centring does not apply
+PRJNA913179	matched_control	none		snapshot sample_design: one condition (Model organism or animal sample from Mus); nothing to normalise against, within-study centring does not apply
+PRJNA921935	matched_control	reference	- ut	"ENA PRJNA921935: mAID lines, treatment ""non treated"" (UT) against IAA 24h/48h"
+PRJNA932999	matched_control	none		"ENA PRJNA932999: ""Transcriptome sequencing of three different strains"" (PRU, RH, VEG); a strain panel with no single control"
+PRJNA938270	matched_control	none		snapshot sample_design: one condition (Invertebrate sample from Toxoplasma gond); nothing to normalise against, within-study centring does not apply
+PRJNA943448	matched_control	reference	rh	"ENA PRJNA943448: ""Knockdown of ME in RHkoku80-TiR1 strain""; samples RH against ME knockout, both strain RH"
+PRJNA947324	matched_control	none		snapshot sample_design: one condition (Microbe sample from Toxoplasma gondii); nothing to normalise against, within-study centring does not apply
+PRJNA948388	matched_control	none		snapshot sample_design: one condition (Invertebrate sample from Toxoplasma gond); nothing to normalise against, within-study centring does not apply
+PRJNA951079	matched_control	reference	ku80_c	"ENA PRJNA951079: ""tachyzoites treated with bedaquiline for 20 hours""; ku80_C1-3 are the untreated RHku80 arm against BDQ"
+PRJNA951490	matched_control	none		snapshot sample_design: one condition (Microbe sample from Toxoplasma gondii RH); nothing to normalise against, within-study centring does not apply
+PRJNA978626	matched_control	assay		"ENA PRJNA978626: ""short RNAs from mitochondria""; Tgmitoenr (enriched) against Tgmitoin (input) are two preparations, not a treatment control"
+PRJNA990465	matched_control	reference	_ctrl_	ENA PRJNA990465: AP2XI-2 or AP2XII-1 depleted parasites at pH 7.4 and 8.2; Ctrl is the untreated arm at each pH

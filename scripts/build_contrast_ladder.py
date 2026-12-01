@@ -176,6 +176,8 @@ PROBABLE_ID_RE = re.compile(r'^(\d+[a-z]|[a-z]|[a-z]\d+)$')
 #: kind: reference (name the reference level), condition (unparsed words that ARE a condition, with the
 #: reference word), batch (unparsed words that are replicate or plate ids), assay (two assays of the same
 #: samples, never contrasted), separate_experiments (an axis that separates experiments; no contrasts).
+#: The curated rows of 2026-12-01 (axis matched_control) add none (no control in the study: centre within
+#: the study instead) and unresolved (not decided); the ladder makes no contrast from either.
 DECISIONS: dict = {}
 
 

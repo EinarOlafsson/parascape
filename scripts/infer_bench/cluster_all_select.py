@@ -38,7 +38,7 @@ sys.path.insert(0, HERE)
 
 NODES15 = "/media/carruthers/mnt1/parascape_data/stage-0.0.15.0/nodes.parquet"
 RNA = "/media/carruthers/mnt1/parascape_data/stage-0.0.15.0/rnaseq"
-DECISIONS = "/media/carruthers/mnt1/parascape_data/stage-0.0.15.0/contrast_reference_decisions.tsv"
+DECISIONS = os.environ.get("PARASCAPE_DECISIONS", "/media/carruthers/mnt1/parascape_data/stage-0.0.15.0/contrast_reference_decisions.tsv")
 NEW_KINDS = ("modification", "domain", "structure_measured", "host_response", "phenotype", "place")
 RNA_VIEWS = {"current": [], "b": ["rna_centred"], "c": ["rna_contrasts"], "d": ["rna_centred", "rna_contrasts"]}
 
