@@ -79,3 +79,23 @@ def test_an_exact_reference_wins_over_a_prefix_of_the_treated_conditions():
                         index=["S|cKd", "S|cKd_IAA", "S|cKd_IAA_24h"])
     decisions = pd.DataFrame({"study": ["S"], "reference": ["ckd"]})
     assert EV.control_columns(cond, decisions) == {"S": ["S|cKd"]}
+
+
+def test_median_mad_scores_each_condition_against_its_control_runs_with_a_floor(toy):
+    M, R = toy
+    q = EV.qc(M, R)
+    C, cond = EV.condition_means(M, q)
+    ctl = EV.control_columns(cond)
+    m, scale = EV.representations(M, q, C, cond, C.index, ctl)["m"]
+    assert list(m.columns) == ["A|KO", "B|treated"]       # control conditions are the reference, not features
+    assert (m.loc[["g0", "g1"]] > 5).all().all()           # +2 log2 against a replicate spread of ~0.1
+    assert m.loc["g100"].abs().max() < 3                    # no effect: within a few MADs
+    assert abs(m.loc["g100", "B|treated"] - m.loc["g100", "A|KO"]) < 3   # the +3 batch of study B is gone
+    assert np.abs(m.to_numpy()).max() <= EV.MAD_CLIP
+    assert np.allclose(scale, 1.0)
+    M2 = M.copy()
+    M2.loc["g150"] = 4.0                                    # a constant gene: the floor keeps it finite and 0
+    q2 = EV.qc(M2, R)
+    C2, cond2 = EV.condition_means(M2, q2)
+    m2 = EV.representations(M2, q2, C2, cond2, C2.index, ctl)["m"][0]
+    assert np.isfinite(m2.loc["g150"]).all() and (m2.loc["g150"] == 0).all()

@@ -10,6 +10,8 @@ benchmarked in `scripts/infer_bench/cluster_all_normalisation.py`:
   (c) contrasts    log2 fold change of each condition against its study control (curated in
                    contrast_reference_decisions.tsv, else the runs sample_design.tsv labels control);
   (d) b + c        as two separate views.
+  (m) median/MAD   Brieflow-style robust z-scores within each study: against the median and MAD of the
+                   control runs, else of all the study's runs (`median_mad`; Infer benchmark E22).
 
 QC, every threshold shown by a panel of the normalisation figure:
   * run: parasite-assigned reads >= MIN_PARASITE_READS; correlation with the other replicates of its
@@ -219,7 +221,49 @@ def representations(M, R, cond_mat, cond, keep_genes, controls) -> dict:
             F.append((C[c] - C[matched_control(c, ctrl, cond)].mean(axis=1)).rename(c))
     Fm = pd.concat(F, axis=1)
     out["c"] = (Fm, _study_scale(Fm.columns, cond))
+    out["m"] = median_mad(M, R, cond_mat, cond, keep_genes, controls)
     return out
+
+
+#: Brieflow-style robust normalisation (Infer benchmark E22): MAD floor in log2(TPM + 1) units, and the
+#: share of a study's gene MADs below which a gene's own MAD is raised (so near-constant genes do not
+#: explode), and the clip of the resulting robust z-scores.
+MAD_FLOOR = 0.1
+MAD_FLOOR_QUANTILE = 0.25
+MAD_CLIP = 10.0
+
+
+def median_mad(M, R, cond_mat, cond, keep_genes, controls) -> tuple:
+    """(m) robust z-scores per feature column within each study, Brieflow-style.
+
+    For a study with a curated control: each non-control condition mean minus the median of the control
+    RUNS, divided by the MAD of the control runs (per gene). For a study without one: each condition mean
+    minus the median of all the study's runs, divided by their MAD. MAD x 1.4826 (normal-consistent),
+    floored at max(MAD_FLOOR, the study's MAD_FLOOR_QUANTILE quantile of gene MADs), z clipped at
+    +/- MAD_CLIP. Studies with fewer than two passing runs are left out."""
+    genes = keep_genes
+    R = R[R["pass"]]
+    run_cond = R["study"].astype(str) + "|" + R["condition"].astype(str)
+    out = []
+    for s, g in cond.groupby("study"):
+        runs = R.index[R["study"] == s]
+        if len(runs) < 2:
+            continue
+        ctrl = controls.get(s, [])
+        ref = runs[run_cond.loc[runs].isin(ctrl).to_numpy()] if ctrl else runs
+        if len(ref) == 0:
+            ref = runs
+        X = M.loc[genes, list(ref)].to_numpy(float)
+        med = np.nanmedian(X, axis=1)
+        mad = 1.4826 * np.nanmedian(np.abs(X - med[:, None]), axis=1)
+        pos = mad[np.isfinite(mad) & (mad > 0)]
+        floor = max(MAD_FLOOR, float(np.quantile(pos, MAD_FLOOR_QUANTILE)) if len(pos) else MAD_FLOOR)
+        mad = np.maximum(np.nan_to_num(mad, nan=floor), floor)
+        cols = [c for c in g.index if c not in ctrl]
+        Z = (cond_mat.loc[genes, cols].to_numpy(float) - med[:, None]) / mad[:, None]
+        out.append(pd.DataFrame(np.clip(Z, -MAD_CLIP, MAD_CLIP), index=genes, columns=cols))
+    Zm = pd.concat(out, axis=1)
+    return Zm, _study_scale(Zm.columns, cond)
 
 
 def study_variance(X: pd.DataFrame, cond_or_runs: pd.DataFrame) -> float:
@@ -258,7 +302,8 @@ def build(gene_ids, root: str | None = None, which=("b", "c"), log=None) -> dict
     dec = _read(os.path.join(os.path.dirname(root), "contrast_reference_decisions.tsv"))
     des = _read(os.path.join(root, "sample_design.tsv"))
     reps = representations(M, R, C, cond, gf.index[gf["keep"]], control_columns(cond, dec, des))
-    names = {"a": "rna_samples", "a2": "rna_conditions", "b": "rna_centred", "c": "rna_contrasts"}
+    names = {"a": "rna_samples", "a2": "rna_conditions", "b": "rna_centred", "c": "rna_contrasts",
+             "m": "rna_median_mad"}
     return {names[k]: as_view(reps[k][0], reps[k][1], gene_ids) for k in which}
 
 
