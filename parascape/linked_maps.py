@@ -22,13 +22,14 @@ from __future__ import annotations
 import pandas as pd
 
 from . import host_links
+from .organisms import FALCIPARUM, HUMAN, MOUSE, TOXOPLASMA
 
 #: Parasite space codes whose node tables carry `orthogroup`.
-PARASITES = ("Tg", "Pf")
+PARASITES = (TOXOPLASMA, FALCIPARUM)
 
 #: Plain names for the maps, used in the sentence the dock shows.
-NAMES = {"Tg": "Toxoplasma", "Pf": "Plasmodium", "Hs": "human genes", "Mm": "mouse genes",
-         "HsP": "human proteins", "MmP": "mouse proteins"}
+NAMES = {TOXOPLASMA: "Toxoplasma", FALCIPARUM: "Plasmodium", HUMAN: "human genes", MOUSE: "mouse genes",
+         HUMAN + "P": "human proteins", MOUSE + "P": "mouse proteins"}
 
 
 def _pairs(a, b) -> pd.DataFrame:
