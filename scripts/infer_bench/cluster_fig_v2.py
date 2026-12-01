@@ -47,7 +47,7 @@ STAGES = ("f1", "sets", "leaveout", "heldout", "timesplit", "cellcycle", "newkno
 NEW_KINDS = ("modification", "domain", "structure_measured", "host_response", "phenotype", "place")
 #: data types for leave-one-out, as (table views, table columns, extra views)
 DATA_TYPES = {
-    "RNA-seq": ((), (), ("rna_contrasts",)),
+    "RNA-seq": (("transcript",), (), ("rna_contrasts", "rna_centred")),
     "ribosome profiling": (("translation",), (), ()),
     "MS abundance": (("protein_abundance",), (), ()),
     "PTM": (("modification",), (), ()),
@@ -88,19 +88,16 @@ class Ctx:
                                  EV._read(os.path.join(RNA, "sample_design.tsv")))
         self.reps = EV.representations(M, self.R, self.C, self.cond, self.gf.index[self.gf["keep"]], ctl)
         self.M = M
-        self.ev = {"rna_contrasts": EV.as_view(*self.reps["c"], self.ids)}
         self.cfg = json.load(open(os.path.join(SELECT, "final.json")))["chosen"]
-        assert self.cfg["rna"] in ("c", "d"), self.cfg
-        if self.cfg["rna"] == "d":
-            self.ev["rna_centred"] = EV.as_view(*self.reps["b"], self.ids)
+        views = {"current": [], "b": ["rna_centred"], "c": ["rna_contrasts"], "d": ["rna_centred", "rna_contrasts"]}
+        key = {"rna_centred": "b", "rna_contrasts": "c"}
+        self.ev = {v: EV.as_view(*self.reps[key[v]], self.ids) for v in views[self.cfg["rna"]]}
 
     def weights(self):
         w = {k: self.cfg["new_kinds"] for k in NEW_KINDS}
         w["protein_abundance"] = self.cfg["protein"]
-        w["transcript"] = 0.0
-        w["rna_contrasts"] = 2.0
-        if self.cfg["rna"] == "d":
-            w["rna_centred"] = 2.0
+        w["transcript"] = 2.0 if self.cfg["rna"] == "current" else 0.0
+        w.update({v: 2.0 for v in self.ev})
         return w
 
     def run(self, seed=0, drop_cols=(), extra_keep=None, nodes=None, ev=None, extra=None, read=False):
@@ -391,8 +388,10 @@ def stage_cellcycle(ctx, out):
     extra = {}
     for v, A in ctx.extra.items():
         extra[v] = residual(A)
-    A, scale, fill = ctx.CA._unpack(ctx.ev["rna_contrasts"])
-    ev = {"rna_contrasts": ctx.CA.ExtraView(residual(A).astype(np.float32), scale, fill)}
+    ev = {}
+    for v, X in ctx.ev.items():
+        A, scale, fill = ctx.CA._unpack(X)
+        ev[v] = ctx.CA.ExtraView(residual(A).astype(np.float32), scale, fill)
     sets = coarse_sets(ctx.nodes)
     for ph in ("G1a", "G1b", "S", "M", "C"):
         m = np.flatnonzero(ctx.nodes["cellcycle_phase"].astype(str).to_numpy() == ph)

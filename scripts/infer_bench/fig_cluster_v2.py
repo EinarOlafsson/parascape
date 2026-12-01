@@ -79,8 +79,9 @@ def class_means(row_or_frame):
 
 
 def status(fig):
-    fig.text(0.995, 0.997, "DRAFT (controls for 31 of 133 studies)", ha="right", va="top", fontsize=sfs.SMALL_PT,
-             color=sfs.CONTROL)
+    note = ("DRAFT (curated controls, 88 of 180 studies)" if "curated" in os.environ.get("PARASCAPE_DECISIONS", "")
+            else "DRAFT (controls for 31 of 133 studies)")
+    fig.text(0.995, 0.997, note, ha="right", va="top", fontsize=sfs.SMALL_PT, color=sfs.CONTROL)
 
 
 # ------------------------------------------------------------------------------------------- figure 1
