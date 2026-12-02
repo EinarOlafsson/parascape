@@ -1512,7 +1512,7 @@ SLOTS = [
      [("29788176", "GSE106864", "ApiAP2 cooperative binding"),
       ("37350586", "GSE228853", "BDP1 bromodomain")]),
     ("chromatin state · histone marks", "regulation", "tachyzoite / bradyzoite", "gene",
-     ["h4_acetylation_chip_score"], "fill",
+     ["h4_acetylation_chip_score", "histone_"], "fill",
      [("35164683", "GSE104347", "histone variants genome-wide"),
       ("21179246", "GSE22100", "GCN5-A under alkaline stress")]),
     ("chromatin accessibility", "regulation", "stages", "gene", ["atac_promoter_"], "one",

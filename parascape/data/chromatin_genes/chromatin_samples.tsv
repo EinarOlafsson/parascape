@@ -1,0 +1,92 @@
+study	sample	label	description	assay	role	has_input	mark	group	include	why	column
+PRJDB14820	SAMD00558713	Venus_IWS1_1	Venus-IWS1-1	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJDB14820	SAMD00558714	Venus_IWS1_2	Venus-IWS1-2	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJDB14820	SAMD00558715	Venus_IWS1_3	Venus-IWS1-3	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJDB14820	SAMD00558716	Venus_IWS1_4	Venus-IWS1-4	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJDB14820	SAMD00558717	Venus_IWS1_5	Venus-IWS1-5	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJDB14820	SAMD00558718	Venus_IWS1_6	Venus-IWS1-6	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA1047515	GSM7926996	AP2X_1_6HA_Rep1	AP2X-1-6HA_Rep1	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA1047515	GSM7926997	AP2X_1_6HA_Rep2	AP2X-1-6HA_Rep2	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA1047515	GSM7926998	Pru	Pru	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA1047515	GSM8540995	AP2X_1_mAID_HA_IAA_MORC_2Ty_Rep1	AP2X-1-mAID-HA_+IAA_MORC-2Ty-Rep1	chip	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA1047515	GSM8540996	AP2X_1_mAID_HA_IAA_MORC_2Ty_Rep1	AP2X-1-mAID-HA_-IAA_MORC-2Ty-Rep1	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA1047515	GSM8540997	AP2X_1_2Ty	AP2X-1-2Ty	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA1047515	GSM8540998	Pru_Rep1_ATAC_Seq	Pru -Rep1 [ATAC-Seq]	atac	signal	False	atac	Pru [ATAC-Seq]	True		atac_promoter_prjna1047515
+PRJNA1047515	GSM8540999	PruKoAP2X_1_Rep1_ATAC_Seq	PruKoAP2X-1-Rep1 [ATAC-Seq]	atac	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA1047515	GSM8833465	AP2X_1_mAID_HA_IAA_MORC_2Ty_Rep2	AP2X-1-mAID-HA_+IAA_MORC-2Ty-Rep2	chip	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA1047515	GSM8833466	AP2X_1_mAID_HA_IAA_MORC_2Ty_Rep2	AP2X-1-mAID-HA_-IAA_MORC-2Ty-Rep2	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA1047515	GSM8833467	Pru_Rep2	Pru_Rep2	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA1047515	GSM8833468	PruKoAP2X_1_Rep2	PruKoAP2X-1_Rep2	chip	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA1119404	GSM8302171	iSNF2L_IAA_ATAC_seq_1	iSNF2L -IAA ATAC-seq 1	atac	signal	False	atac	iSNF2L -IAA ATAC-seq	True		atac_promoter_prjna1119404
+PRJNA1119404	GSM8302172	iSNF2L_IAA_ATAC_seq_2	iSNF2L -IAA ATAC-seq 2	atac	signal	False	atac	iSNF2L -IAA ATAC-seq	True		atac_promoter_prjna1119404
+PRJNA1119404	GSM8302173	iSNF2L_IAA_ATAC_seq_3	iSNF2L -IAA ATAC-seq 3	atac	signal	False	atac	iSNF2L -IAA ATAC-seq	True		atac_promoter_prjna1119404
+PRJNA1119404	GSM8302174	iSNF2L_IAA_ATAC_seq_1	iSNF2L+IAA ATAC-seq 1	atac	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA1119404	GSM8302175	iSNF2L_IAA_ATAC_seq_2	iSNF2L+IAA ATAC-seq 2	atac	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA1119404	GSM8302176	iSNF2L_IAA_ATAC_seq_3	iSNF2L+IAA ATAC-seq 3	atac	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA1133888	GSM8388723	SNF2h_KD_HA_HA_antibody_UT	SNF2h-KD-HA_HA-antibody_UT	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA1133888	GSM8388724	SNF2h_KD_HA_HA_antibody_IAA24h	SNF2h-KD-HA_HA-antibody_IAA24h	chip	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA1133888	GSM8388725	SNF2h_KD_HA_MORC_antibody_UT	SNF2h-KD-HA_MORC-antibody_UT	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA1133888	GSM8388726	SNF2h_KD_HA_MORC_antibody_IAA24h	SNF2h-KD-HA_MORC-antibody_IAA24h	chip	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA386277	GSM2612412	H3K9me3	H3K9me3	chip	signal	False	h3k9me3	h3k9me3	True		histone_h3k9me3_prjna386277
+PRJNA386277	GSM2612413	H4K20me3	H4K20me3	chip	signal	False	h4k20me3	h4k20me3	True		histone_h4k20me3_prjna386277
+PRJNA386277	GSM2612414	H3K4me1	H3K4me1	chip	signal	False	h3k4me1	h3k4me1	True		histone_h3k4me1_prjna386277
+PRJNA386277	GSM2612415	H3K4me3	H3K4me3	chip	signal	False	h3k4me3	h3k4me3	True		histone_h3k4me3_prjna386277
+PRJNA386277	GSM2612416	H3K14ac	H3K14ac	chip	signal	False	h3k14ac	h3k14ac	True		histone_h3k14ac_prjna386277
+PRJNA386277	GSM2612417	H4K31me1	H4K31me1	chip	signal	False	h4k31me1	h4k31me1	True		histone_h4k31me1_prjna386277
+PRJNA386277	GSM2612418	H4K31ac	H4K31ac	chip	signal	False	h4k31ac	h4k31ac	True		histone_h4k31ac_prjna386277
+PRJNA511411	GSM3526391	Parental_1	Parental 1	chip	control	False			False	input / control sample	
+PRJNA511411	GSM3526392	Parental_2	Parental 2	chip	control	False			False	input / control sample	
+PRJNA511411	GSM3526393	Parental_3	Parental 3	chip	control	False			False	input / control sample	
+PRJNA511411	GSM3526394	BDP3_HA_7	BDP3_HA 7	chip	signal	True			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA511411	GSM3526395	BDP3_HA_8	BDP3_HA 8	chip	signal	True			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA561145	GSM4040357	Sample_1_5_ChIP_6_H4K31me1_UT	Sample 1 (5 - ChIP 6): H4K31me1_UT	chip	signal	False	h4k31me1	h4k31me1	True		histone_h4k31me1_prjna561145
+PRJNA561145	GSM4040358	Sample_2_6_ChIP_6_H4K31me1_IAA	Sample 2 (6 - ChIP 6): H4K31me1_IAA	chip	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA561145	GSM4040359	Sample_3_5D_ChIP_4_MORC_HA_Rep1	Sample 3 (5D - ChIP 4): MORC_HA_Rep1	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA561145	GSM4040360	Sample_3_5_no_FR_ChIP_5_MORC_HA_Rep2	Sample 3 (5 no FR - ChIP 5): MORC_HA_Rep2	chip	signal	False			False	no-fixation variant of the protocol (not comparable)	
+PRJNA561145	GSM4040361	Sample_5_9_ChIP_6_MORC_HA_UT	Sample 5 (9 - ChIP 6): MORC_HA_UT	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA561145	GSM4040362	Sample_6_10_ChIP_6_MORC_HA_IAA	Sample 6 (10 - ChIP 6): MORC_HA_IAA	chip	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA561145	GSM4040363	Sample_7_7_ChIP_5_HDAC3	Sample 7 (7 - ChIP 5): HDAC3	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA561145	GSM4040364	Sample_8_11_ChIP_6_HDAC3_UT	Sample 8 (11 - ChIP 6): HDAC3_UT	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA561145	GSM4040365	Sample_9_12_ChIP_6_HDAC3_IAA	Sample 9 (12 - ChIP 6): HDAC3_IAA	chip	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA561145	GSM4040366	Sample_10_9_no_FR_ChIP_5_H4K5acK8acK12acK16ac	Sample 10 (9 no FR - ChIP 5): H4K5acK8acK12acK16ac	chip	signal	False			False	no-fixation variant of the protocol (not comparable)	
+PRJNA561145	GSM4040367	Sample_11_7_ChIP_6_H4K5acK8acK12acK16ac_UT	Sample 11 (7 - ChIP 6): H4K5acK8acK12acK16ac_UT	chip	signal	False	h4k5ack8ack12ack16ac	h4k5ack8ack12ack16ac	True		histone_h4k5ack8ack12ack16ac_prjna561145
+PRJNA561145	GSM4040368	Sample_12_8_ChIP_6_H4K5acK8acK12acK16ac_IAA	Sample 12 (8 - ChIP 6): H4K5acK8acK12acK16ac_IAA	chip	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA631990	GSM4548665	AP2IX_5_input_1	AP2IX-5 input 1	chip	control	False			False	input / control sample	
+PRJNA631990	GSM4548666	AP2IX_5_input_2	AP2IX-5 input 2	chip	control	False			False	input / control sample	
+PRJNA631990	GSM4548667	AP2IX_5_IP_1	AP2IX-5 IP 1	chip	signal	True			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA631990	GSM4548668	AP2IX_5_IP_2	AP2IX-5 IP 2	chip	signal	True			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA791485	SAMN24175397	missing	missing	chip	signal	False			False	no sample description deposited	
+PRJNA791485	SAMN24175398	missing	missing	chip	signal	False			False	no sample description deposited	
+PRJNA791485	SAMN24175399	missing	missing	chip	signal	False			False	no sample description deposited	
+PRJNA791485	SAMN24175400	missing	missing	chip	signal	False			False	no sample description deposited	
+PRJNA791485	SAMN24175401	missing	missing	chip	signal	False			False	no sample description deposited	
+PRJNA791485	SAMN24175402	missing	missing	chip	signal	False			False	no sample description deposited	
+PRJNA791485	SAMN24175403	missing	missing	chip	signal	False			False	no sample description deposited	
+PRJNA923616	GSM6932717	AP2_XII_1_KD_HA_HA_antibody_UT	AP2-XII-1-KD-HA_HA-antibody_UT	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA923616	GSM6932718	AP2_XII_1_KD_HA_HA_antibody_IAA24h	AP2-XII-1-KD-HA_HA-antibody_IAA24h	chip	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA923616	GSM6932719	AP2_XII_1_KD_HA_HDAC3_antibody_UT	AP2-XII-1-KD-HA_HDAC3-antibody_UT	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA923616	GSM6932720	AP2_XII_1_KD_HA_HDAC3_antibody_IAA24h	AP2-XII-1-KD-HA_HDAC3-antibody_IAA24h	chip	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA923616	GSM6932721	AP2_XII_1_KD_HA_MORC_antibody_UT	AP2-XII-1-KD-HA_MORC-antibody_UT	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA923616	GSM6932722	AP2_XII_1_KD_HA_MORC_antibody_IAA24h	AP2-XII-1-KD-HA_MORC-antibody_IAA24h	chip	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA923616	GSM6932723	AP2_XI_2_KD_HA_HA_antibody_UT	AP2-XI-2-KD-HA_HA-antibody_UT	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA923616	GSM6932724	AP2_XI_2_KD_HA_HA_antibody_IAA24h	AP2-XI-2-KD-HA_HA-antibody_IAA24h	chip	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA923616	GSM6932725	AP2_XI_2_KD_HA_HDAC3_antibody_UT	AP2-XI-2-KD-HA_HDAC3-antibody_UT	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA923616	GSM6932726	AP2_XI_2_KD_HA_HDAC3_antibody_IAA24h	AP2-XI-2-KD-HA_HDAC3-antibody_IAA24h	chip	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA923616	GSM6932727	AP2_XI_2_KD_HA_MORC_antibody_UT	AP2-XI-2-KD-HA_MORC-antibody_UT	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA923616	GSM6932728	AP2_XI_2_KD_HA_MORC_antibody_IAA24h	AP2-XI-2-KD-HA_MORC-antibody_IAA24h	chip	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA923616	GSM6932729	AP2_XII_1_KD_HA_AP2_XI_2_KD_Myc_HA_antibody_UT	AP2-XII-1-KD-HA_AP2-XI-2-KD-Myc_HA-antibody_UT	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA923616	GSM6932730	AP2_XII_1_KD_HA_AP2_XI_2_KD_Myc_HA_antibody_IAA24h	AP2-XII-1-KD-HA_AP2-XI-2-KD-Myc_HA-antibody_IAA24h	chip	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA923616	GSM6932731	AP2_XII_1_KD_HA_AP2_XI_2_KD_Myc_Myc_antibody_UT	AP2-XII-1-KD-HA_AP2-XI-2-KD-Myc_Myc-antibody_UT	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA923616	GSM6932732	AP2_XII_1_KD_HA_AP2_XI_2_KD_Myc_Myc_antibody_IAA24h	AP2-XII-1-KD-HA_AP2-XI-2-KD-Myc_Myc-antibody_IAA24h	chip	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA923616	GSM6932733	AP2_XII_1_KD_HA_AP2_XI_2_KD_Myc_HDAC3_antibody_UT	AP2-XII-1-KD-HA_AP2-XI-2-KD-Myc_HDAC3-antibody_UT	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA923616	GSM6932734	AP2_XII_1_KD_HA_AP2_XI_2_KD_Myc_HDAC3_antibody_IAA24h	AP2-XII-1-KD-HA_AP2-XI-2-KD-Myc_HDAC3-antibody_IAA24h	chip	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA923616	GSM6932735	AP2_XII_1_KD_HA_AP2_XI_2_KD_Myc_MORC_antibody_UT	AP2-XII-1-KD-HA_AP2-XI-2-KD-Myc_MORC-antibody_UT	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA923616	GSM6932736	AP2_XII_1_KD_HA_AP2_XI_2_KD_Myc_MORC_antibody_IAA24h	AP2-XII-1-KD-HA_AP2-XI-2-KD-Myc_MORC-antibody_IAA24h	chip	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA923619	GSM6932850	AP2_XII_1_KD_HA_AP2_XI_2_KD_Myc_UT_replicate1	AP2-XII-1-KD-HA_AP2-XI-2-KD-Myc_UT_replicate1	atac	signal	False	atac	AP2-XII-1-KD-HA_AP2-XI-2-KD-Myc_UT	True		atac_promoter_prjna923619
+PRJNA923619	GSM6932851	AP2_XII_1_KD_HA_AP2_XI_2_KD_Myc_UT_replicate2	AP2-XII-1-KD-HA_AP2-XI-2-KD-Myc_UT_replicate2	atac	signal	False	atac	AP2-XII-1-KD-HA_AP2-XI-2-KD-Myc_UT	True		atac_promoter_prjna923619
+PRJNA923619	GSM6932852	AP2_XII_1_KD_HA_AP2_XI_2_KD_Myc_IAA24h_replicate1	AP2-XII-1-KD-HA_AP2-XI-2-KD-Myc_IAA24h_replicate1	atac	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA923619	GSM6932853	AP2_XII_1_KD_HA_AP2_XI_2_KD_Myc_IAA24h_replicate2	AP2-XII-1-KD-HA_AP2-XI-2-KD-Myc_IAA24h_replicate2	atac	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA950393	GSM7124446	XII_1_01_Input_biological_repeat_1	XII_1_01_Input, biological repeat 1	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA950393	GSM7124447	XII_1_01_IP_biological_repeat_1	XII_1_01_IP, biological repeat 1	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA950393	GSM7124448	XII_1_02_Input_biological_repeat_2	XII_1_02_Input, biological repeat 2	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
+PRJNA950393	GSM7124449	XII_1_02_IP_biological_repeat_2	XII_1_02_IP, biological repeat 2	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	

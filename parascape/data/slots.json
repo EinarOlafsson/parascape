@@ -3128,7 +3128,8 @@
     "context": "tachyzoite / bradyzoite",
     "unit": "gene",
     "patterns": [
-      "h4_acetylation_chip_score"
+      "h4_acetylation_chip_score",
+      "histone_"
     ],
     "policy": "fill",
     "candidates": [

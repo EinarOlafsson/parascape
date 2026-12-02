@@ -1,0 +1,13 @@
+column	study	mark	group	n_samples	samples	value	no_input	alignment_rate_mean	n_genes	spearman_rho	label_shuffle_mean	label_shuffle_sd	shuffled_window_rho	top_minus_bottom_decile	expected_sign	status
+atac_promoter_prjna1047515	PRJNA1047515	atac	Pru [ATAC-Seq]	1	GSM8540998	log2 CPM + 1	False	38.0	7739	0.4991	-0.0007	0.0114	0.0239	2.926	1	pass
+atac_promoter_prjna1119404	PRJNA1119404	atac	iSNF2L -IAA ATAC-seq	3	GSM8302171;GSM8302172;GSM8302173	log2 CPM + 1	False	99.5	7739	0.4596	-0.0005	0.0113	0.0268	1.099	1	pass
+histone_h3k14ac_prjna386277	PRJNA386277	h3k14ac	h3k14ac	1	GSM2612416	log2 CPM + 1	True	59.2	7739	0.2937	-0.0001	0.0111	0.0473	1.056	1	pass
+histone_h3k4me1_prjna386277	PRJNA386277	h3k4me1	h3k4me1	1	GSM2612414	log2 CPM + 1	True	24.0	7739	-0.1305	-0.0	0.0112	0.028	0.02	1	fail
+histone_h3k4me3_prjna386277	PRJNA386277	h3k4me3	h3k4me3	1	GSM2612415	log2 CPM + 1	True	30.4	7739	0.2922	-0.0003	0.0112	0.0383	2.284	1	pass
+histone_h3k9me3_prjna386277	PRJNA386277	h3k9me3	h3k9me3	1	GSM2612412	log2 CPM + 1	True	13.8	7739	-0.0232	-0.0001	0.0112	0.0388	0.453	-1	weak
+histone_h4k20me3_prjna386277	PRJNA386277	h4k20me3	h4k20me3	1	GSM2612413	log2 CPM + 1	True	22.9	7739	0.1972	-0.0	0.0111	0.0361	1.758	-1	fail
+histone_h4k31ac_prjna386277	PRJNA386277	h4k31ac	h4k31ac	1	GSM2612418	log2 CPM + 1	True	63.7	7739	0.4994	-0.0003	0.0112	0.0488	2.493	1	pass
+histone_h4k31me1_prjna386277	PRJNA386277	h4k31me1	h4k31me1	1	GSM2612417	log2 CPM + 1	True	88.1	7739	-0.3402	0.0004	0.0115	0.0267	-0.631	0	unsigned
+histone_h4k31me1_prjna561145	PRJNA561145	h4k31me1	h4k31me1	1	GSM4040357	log2 CPM + 1	True	79.9	7739	-0.3394	0.0006	0.0115	0.0257	-0.823	0	unsigned
+histone_h4k5ack8ack12ack16ac_prjna561145	PRJNA561145	h4k5ack8ack12ack16ac	h4k5ack8ack12ack16ac	1	GSM4040367	log2 CPM + 1	True	49.1	7739	0.2676	-0.0002	0.0112	0.0413	1.168	1	pass
+atac_promoter_prjna923619	PRJNA923619	atac	AP2-XII-1-KD-HA_AP2-XI-2-KD-Myc_UT	2	GSM6932850;GSM6932851	log2 CPM + 1	False	79.9	7739	0.5352	-0.0007	0.0116	0.0285	2.913	1	pass

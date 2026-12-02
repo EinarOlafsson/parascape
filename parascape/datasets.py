@@ -203,7 +203,14 @@ OOCYST_ITRAQ_COLUMNS = (
 #: rebuilt at a release and nowhere else. Key -> the release that ships the columns.
 JOINED_AT_NEXT_RELEASE = {"pulldown_reprocessed": "0.0.14.0", "literature_affinage": "0.0.14.0", "ms_uniform_research": "0.0.14.0",
                           "string_tgon_measured": "0.0.14.0",
-                          "string_tgon_transferred": "0.0.14.0", "corum_human_by_orthology": "0.0.14.0"}
+                          "string_tgon_transferred": "0.0.14.0", "corum_human_by_orthology": "0.0.14.0",
+                          "chromatin_atac_promoter": "0.0.16.0", "chromatin_histone_promoter": "0.0.16.0"}
+
+def _chromatin_columns(prefix: str) -> tuple:
+    """Chromatin node columns that passed their positive control (parascape/chromatin_genes.py)."""
+    from . import chromatin_genes
+    return tuple(c for c in chromatin_genes.columns() if c.startswith(prefix))
+
 
 def _ms_uniform_columns() -> tuple:
     """The admitted uniform-MS project columns, read from the shipped project list (instruction 104)."""
@@ -1421,6 +1428,30 @@ REGISTRY = [
                  "ms_project_abundance_projects.tsv. Isobaric projects are per raw file (channels summed). "
                  "Per-condition values follow when sample designs are curated (instruction 104).",
             organism=organisms.TOXOPLASMA),
+    Dataset("chromatin_atac_promoter", "Promoter accessibility, every public ATAC-seq study (COMPUTED)", "DNA", "ATACseq",
+            "Per gene and unperturbed ATAC arm: mean log2 CPM + 1 of fragments in TSS-1000..TSS+200",
+            _chromatin_columns("atac_promoter_prjna"), "~8,100 genes per column",
+            accession="ENA/SRA BioProjects listed in parascape/data/chromatin_genes/chromatin_columns.tsv",
+            url="https://www.ebi.ac.uk/ena/portal/api/filereport?result=read_run&accession=<study>",
+            path="parascape/data/chromatin_genes/chromatin_promoter.parquet",
+            note="COMPUTED, not deposited: raw reads aligned to ME49 (bowtie2 --very-sensitive, MAPQ >= 30, duplicates "
+                 "removed), MACS3 peaks, promoter fragment counts (scripts/chromatin/, parascape/chromatin_genes.py). "
+                 "Unperturbed arms only. Positive control per column: Spearman with tachyzoite expression, rho +0.46 to "
+                 "+0.54, random windows 0.02-0.03. Studies still running join when finished "
+                 "(scripts/chromatin/rebuild_chromatin_columns.sh).", organism=organisms.TOXOPLASMA),
+    Dataset("chromatin_histone_promoter", "Promoter histone-mark signal, public ChIP-seq (COMPUTED)", "DNA", "ChIPseq",
+            "Per gene and histone mark: mean promoter log2 CPM + 1 (log2 IP over input when the study has an input)",
+            _chromatin_columns("histone_"), "~8,100 genes per column",
+            accession="ENA/SRA BioProjects listed in parascape/data/chromatin_genes/chromatin_columns.tsv",
+            url="https://www.ebi.ac.uk/ena/portal/api/filereport?result=read_run&accession=<study>",
+            path="parascape/data/chromatin_genes/chromatin_promoter.parquet",
+            note="COMPUTED like the ATAC columns. Studies without an input are FLAGGED `no_input` in "
+                 "chromatin_columns.tsv (MACS3 local background only): every histone column so far. Sign fixed before "
+                 "looking: active marks must correlate positively with expression, repressive ones not. Passed: "
+                 "H4K31ac, H3K14ac, H3K4me3, H4 K5/8/12/16ac; weak (kept, flagged): H3K9me3; DROPPED: H3K4me1 "
+                 "(rho -0.13) and H4K20me3 (+0.20), wrong sign; H4K31me1 has no a priori sign and correlates "
+                 "-0.34 in two independent studies (kept, flagged). Factor ChIP, histone variants and perturbed arms "
+                 "are listed with the reason in chromatin_samples.tsv.", organism=organisms.TOXOPLASMA),
     Dataset("string_tgon_measured", "STRING v12.0, T. gondii VEG, organism's own evidence",
             "reference", "interaction",
             "Modules (Louvain communities of 10 or more genes) of STRING pairs with Toxoplasma's own experimental "
