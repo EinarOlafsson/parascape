@@ -746,26 +746,41 @@ def _prior(y, classes):
     return np.array([(y == c).mean() for c in classes])
 
 
-def _knn_votes(X, y, train, test, classes, k=TRANSFER_K):
+def knn_votes(X, y, train, test, classes, k=TRANSFER_K, metric="cosine"):
+    """Vote shares of the k nearest labelled training genes for each test gene (genes X does not cover, or too
+    few training genes, get the training prior). k = 1: a similarity-weighted one-hot (nearest neighbour)."""
     from sklearn.neighbors import NearestNeighbors
-    P = np.tile(_prior(y[train], classes), (int(test.sum()), 1))
+    prior = _prior(y[train], classes)
+    P = np.tile(prior, (int(test.sum()), 1))
     ok = ~np.isnan(X).any(axis=1)
-    tr = np.flatnonzero(train & ok)
+    tr = np.flatnonzero(train & ok & pd.notna(y))
     te = np.flatnonzero(ok[test])
     if len(tr) <= k or not len(te):
         return P
-    _d, ind = NearestNeighbors(n_neighbors=k, metric="cosine").fit(X[tr]).kneighbors(X[np.flatnonzero(test)[te]])
-    P[te] = np.stack([(y[tr][ind] == c).mean(axis=1) for c in classes], axis=1)
+    dist, ind = NearestNeighbors(n_neighbors=k, metric=metric).fit(X[tr]).kneighbors(X[np.flatnonzero(test)[te]])
+    ytr = y[tr][ind]
+    if k == 1:
+        sim = np.clip(1 - dist[:, 0], 0, 1)[:, None]
+        oh = np.stack([(ytr[:, 0] == c) for c in classes], axis=1).astype(float)
+        P[te] = sim * oh + (1 - sim) * prior
+    else:
+        P[te] = np.stack([(ytr == c).mean(axis=1) for c in classes], axis=1)
     return P
 
 
-def _spread(E, rows, y, train, test, classes):
+_knn_votes = knn_votes
+
+
+def label_spreading(E, rows, y, train, test, classes):
+    """Label spreading (kNN kernel, k 15, alpha 0.5) on the integrated embedding E of genes `rows`; test genes
+    outside `rows` keep the training prior."""
     from sklearn.semi_supervised import LabelSpreading
     P = np.tile(_prior(y[train], classes), (int(test.sum()), 1))
     if E is None or len(rows) <= TRANSFER_K:
         return P
     code = {c: i for i, c in enumerate(classes)}
-    lab = np.array([code[v] if t else -1 for v, t in zip(y[rows], train[rows])])
+    tr = train[rows] & pd.notna(y[rows])
+    lab = np.array([code.get(v, -1) if t else -1 for v, t in zip(y[rows], tr)])
     if len(set(lab) - {-1}) < 2:
         return P
     m = LabelSpreading(kernel="knn", n_neighbors=TRANSFER_K, alpha=0.5, max_iter=60).fit(E, lab)
@@ -777,6 +792,9 @@ def _spread(E, rows, y, train, test, classes):
     good = ~np.isnan(sub).any(axis=1) & (sub.sum(axis=1) > 0)
     P[good] = sub[good] / sub[good].sum(axis=1, keepdims=True)
     return P
+
+
+_spread = label_spreading
 
 
 def _fit_proba(model, X, y, train, test, classes, min_n):
@@ -793,7 +811,8 @@ def _fit_proba(model, X, y, train, test, classes, min_n):
     return P
 
 
-def _boost(X, y, train, test, classes, seed=0):
+def boost_proba(X, y, train, test, classes, seed=0):
+    """Gradient boosting (balanced, 150 rounds) on X; missing values stay missing."""
     from sklearn.ensemble import HistGradientBoostingClassifier
     m = HistGradientBoostingClassifier(max_iter=150, learning_rate=0.08, max_leaf_nodes=15, min_samples_leaf=15,
                                        l2_regularization=1.0, class_weight="balanced", early_stopping=False,
@@ -801,13 +820,18 @@ def _boost(X, y, train, test, classes, seed=0):
     return _fit_proba(m, X, y, train & ~np.isnan(X).all(axis=1), test, classes, 3)
 
 
-def _stacker(Z, y, train, test, classes):
+def stack_proba(Z, y, train, test, classes):
+    """Logistic regression (balanced, C 0.5) on meta features or one-hot columns (the stacker)."""
     from sklearn.linear_model import LogisticRegression
     return _fit_proba(LogisticRegression(C=0.5, class_weight="balanced", max_iter=3000), Z, y, train, test,
                       classes, 2)
 
 
-def view_components(blocks: dict, n: int = TRANSFER_VIEW_PCA) -> dict:
+_boost = boost_proba
+_stacker = stack_proba
+
+
+def view_components(blocks: dict, n: int = TRANSFER_VIEW_PCA, dtype=float) -> dict:
     """Each prepared view reduced to <= n principal components on the genes it covers (others NaN)."""
     from sklearn.decomposition import PCA
     out = {}
@@ -815,7 +839,7 @@ def view_components(blocks: dict, n: int = TRANSFER_VIEW_PCA) -> dict:
         B = np.asarray(B, float)
         ok = ~np.isnan(B).any(axis=1)
         k = min(n, B.shape[1], max(int(ok.sum()) - 1, 1))
-        Z = np.full((len(B), k), np.nan)
+        Z = np.full((len(B), k), np.nan, dtype=dtype)
         if ok.sum() > k:
             Z[ok] = PCA(n_components=k, random_state=0).fit_transform(B[ok]) if B.shape[1] > k else B[ok]
         out[v] = Z

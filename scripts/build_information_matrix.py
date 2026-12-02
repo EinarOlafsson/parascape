@@ -37,6 +37,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from parascape import datasets as DS                    # noqa: E402
 from parascape import information_categories as IC      # noqa: E402
+# One implementation (Einar 2026-12-01): views, labels and circular columns live in the package.
+from parascape.infer_benchmark import (dataset_of, build_views, extra_views, exclusions,  # noqa: E402,F401
+                                       information_labels as labels)
 
 CACHE = os.environ.get("PARASCAPE_CACHE",
                        "/media/carruthers/mnt1/parascape_data/data-0.0.13.1-hostslots")
@@ -50,72 +53,6 @@ VIEW_CATS = ["transcript", "translation", "chromatin", "protein_abundance", "mod
 SECRETED_NICHES = {"dense granules", "rhoptries 1", "rhoptries 2", "micronemes", "PM - integral",
                    "PM - peripheral 1", "PM - peripheral 2"}
 
-
-def dataset_of(col):
-    try:
-        d = DS.provenance(col)
-        return d.key if d is not None else None
-    except Exception:
-        return None
-
-
-def build_views(nodes):
-    views = {}
-    for cat in VIEW_CATS:
-        cols = [c for c in nodes.columns if cat in IC.categories_of(c)
-                and pd.api.types.is_numeric_dtype(nodes[c])
-                and nodes[c].notna().mean() >= MIN_COVER and nodes[c].nunique() > 2]
-        if len(cols) >= 2:
-            views[cat] = cols
-    return views
-
-
-def extra_views(nodes):
-    """Views that are not node columns: ESM-2 embedding, secondary structure and 3Di composition."""
-    out = {}
-    ids = nodes["gene_id"].astype(str)
-    esm = os.path.join(ROOT, "parascape", "data", "esm_features.parquet")
-    if os.path.exists(esm):
-        e = pd.read_parquet(esm)
-        if "gene_id" in e.columns:
-            e = e.set_index("gene_id")
-        out["esm"] = e.reindex(ids).to_numpy(float)
-    ssp = os.path.join(STRUCT, "secondary_structure.parquet")
-    if os.path.exists(ssp):
-        s = pd.read_parquet(ssp).drop_duplicates("gene_id").set_index("gene_id")
-        def comp(seq):
-            n = max(len(seq), 1)
-            f = [seq.count(c) / n for c in "HEC"]
-            di = ["HH", "HE", "HC", "EH", "EE", "EC", "CH", "CE", "CC"]
-            pairs = [seq[i:i + 2] for i in range(len(seq) - 1)]
-            m = max(len(pairs), 1)
-            return f + [pairs.count(d) / m for d in di]
-        ss = np.array([comp(x) for x in s["ss"]])
-        out["secondary_structure"] = pd.DataFrame(ss, index=s.index).reindex(ids).to_numpy(float)
-    fa = os.path.join(STRUCT, "3di.fasta")
-    if os.path.exists(fa):
-        seqs, name = {}, None
-        for ln in open(fa):
-            ln = ln.strip()
-            if ln.startswith(">"):
-                name = ln[1:].split()[0]
-            elif name:
-                seqs[name] = seqs.get(name, "") + ln
-        sp = pd.read_parquet(ssp) if os.path.exists(ssp) else None
-        acc2gene = {}
-        if sp is not None:
-            acc2gene = dict(zip(sp["uniprot"], sp["gene_id"]))
-        alpha = "ACDEFGHIKLMNPQRSTVWY"
-        rows = {}
-        for k_, v in seqs.items():
-            acc = k_.split("-")[1] if k_.startswith("AF-") else k_
-            g = acc2gene.get(acc)
-            if g:
-                n = max(len(v), 1)
-                rows[g] = [v.count(c) / n for c in alpha]
-        if rows:
-            out["3di"] = pd.DataFrame.from_dict(rows, orient="index").reindex(ids).to_numpy(float)
-    return out
 
 
 def embed(X, cover):
@@ -178,56 +115,6 @@ def cell(E, y, kind, seed):
         preds[te] = knn_predict(E, y, kind, m_tr, m_te, classes)
     return score(yv, preds, kind), len(idx)
 
-
-def labels(nodes, imap):
-    ids = nodes["gene_id"].astype(str)
-    v = imap.reindex(ids)
-    L = {}
-    hf = v["host_facing"].astype(str) == "True"
-    niche = v["compartment_hyperlopit"].astype(str)
-    # Positive-unlabelled: host-facing genes against all other genes. Defining negatives as
-    # internally localised hyperLOPIT markers (first version) made the label a copy of the niche
-    # (Cramer V 0.99 with hyperLOPIT), so any association with localisation was circular.
-    y = np.where(hf.to_numpy(), "host-facing", "other").astype(object)
-    L["effect on host"] = (y, "binary", ["pvm_proximity", "hosttx_effectors"])
-    ec = nodes["ec_number"].astype(str).str.extract(r"^(\d)")[0]
-    L["enzymatic function (EC class)"] = (ec.where(ec.notna()).to_numpy(object), "categorical",
-                                          ["ec_number"])
-    L["hyperLOPIT niche"] = (niche.where(niche != "nan").to_numpy(object), "categorical", ["__place__"])
-    L["phenotype score, fibroblasts"] = (nodes["fit_invitro_hff"].to_numpy(float), "continuous",
-                                         ["fit_invitro_hff"])
-    # Wang 2020 reports the opposite sign to the other screens (registry note); flipped so that
-    # negative = loss costs growth in every phenotype score.
-    L["phenotype score, IFN-gamma macrophages"] = (-nodes["fit_ifng"].to_numpy(float), "continuous",
-                                                   ["fit_ifng"])
-    L["phenotype score, in vivo (brain)"] = (nodes["fit_invivo_brain"].to_numpy(float),
-                                             "continuous", ["fit_invivo_brain"])
-    L["cell-cycle phase"] = (nodes["cellcycle_phase"].astype(object).where(
-        nodes["cellcycle_phase"].notna()).to_numpy(object), "categorical", ["__cellcycle__"])
-    L["nutrient dependence (glucose)"] = (nodes["fit_glucose_dependence"].to_numpy(float),
-                                          "continuous", ["fit_glucose_dependence"])
-    img = nodes["screen_any_phenotype"].astype(object)
-    L["imaging phenotype"] = (img.where(img.notna()).astype(str).to_numpy(object), "binary",
-                              ["screen_any_phenotype"])
-    return L
-
-
-def exclusions(target_cols, views):
-    """Columns to drop from every view for this target: same dataset, or whole classes."""
-    drop = set()
-    for t in target_cols:
-        if t == "__place__":
-            drop |= set(views.get("place", []))
-            drop |= {c for vv in views.values() for c in vv if c.startswith("lopit")}
-        elif t == "__cellcycle__":
-            drop |= {c for vv in views.values() for c in vv if c.startswith("cellcycle")}
-        else:
-            key = dataset_of(t)
-            for vv in views.values():
-                for c in vv:
-                    if c == t or (key and dataset_of(c) == key):
-                        drop.add(c)
-    return drop
 
 
 def main():

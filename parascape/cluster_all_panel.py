@@ -11,6 +11,7 @@ buttons after the module's own.
 """
 from __future__ import annotations
 
+import os
 from html import escape
 
 import numpy as np
@@ -147,6 +148,11 @@ class ClusterAllPanel(QtCore.QObject):
                                   "known for and what sets it apart.")
         self.shell.add_action("Put this cluster on the map", self.cluster_to_map,
                               tip="Mark the genes of the cluster chosen in the table in the Map module.")
+        self.shell.add_action("Search clustering settings", self.search_settings,
+                              tip="Try every clustering method and setting on the groups' profile and score each by "
+                                  "how often known interacting genes (crosslinks, STRING, CORUM) and known gene "
+                                  "sets end up in one group, and by known labels on held-out genes. Writes "
+                                  "hyperparameter_grid.csv; the paper's supplement is drawn from the same search.")
 
     def views(self):
         """The view choice as `cluster_all.cluster_all` takes it."""
@@ -312,6 +318,40 @@ class ClusterAllPanel(QtCore.QObject):
     def show_cluster(self, cluster) -> None:
         """Fill "What drives this cluster" for one cluster."""
         self.reading.setHtml(self.describe(cluster))
+
+    def search_settings(self) -> None:
+        """The known-interaction search over clustering settings (`cluster_search.run_grid_search`), off the GUI
+        thread, on the profile of the last clustering; the grid goes to hyperparameter_grid.csv."""
+        nodes = getattr(self.window, "nodes", None)
+        if self.result is None or nodes is None or self.result.embedding is None:
+            self.shell.say("Cluster all information first: the search runs on its profile.")
+            return
+        import time
+        from . import cluster_search as CS
+        from . import paths
+        out = os.path.join(paths.user_cache_dir(), "cluster_search", time.strftime("%Y%m%d_%H%M%S"))
+        result = self.result
+        self.note.setText("Searching clustering settings by known interactions… (several minutes)")
+
+        def job(p):
+            """Inputs from the clustering, then the grid and its scores."""
+            CS.prepare_from_result(out, result, nodes, log=p)
+            res = CS.run_grid_search(out, jobs=1, methods=CS.APP_METHODS, inputs=("a_whitened424",), log=p)
+            return out, res
+
+        self.panel._run(job, self.search_done, name="search clustering settings")
+
+    def search_done(self, value) -> None:
+        """Say which setting won and where the grid is."""
+        out, res = value
+        w = res.get("winner_row", {})
+        self.note.setText(
+            f"Best setting by known interactions: <b>{escape(str(res.get('winner')))}</b> "
+            f"(combined score {float(w.get('combined_dev', float('nan'))):.2f} against "
+            f"{escape(str(res.get('baseline')))} = 1 on development genes; "
+            f"{float(w.get('combined_heldout_mean', float('nan'))):.2f} on held-out genes). "
+            f"Every setting: {escape(os.path.join(out, 'hyperparameter_grid.csv'))}")
+        self.note.setTextFormat(QtCore.Qt.TextFormat.RichText)
 
     def cluster_to_map(self) -> None:
         """Mark the chosen cluster in the Map module."""

@@ -44,112 +44,13 @@ DECISIONS = os.environ.get("PARASCAPE_DECISIONS", f"{REL}/contrast_reference_dec
 VALIDATE = "/media/carruthers/mnt2/parascape/infer_bench/cluster_all_2026_11_30"
 LABELS_DIR = "/media/carruthers/mnt2/parascape/labels/interaction_2026_11_25"
 STAGES = ("f1", "sets", "leaveout", "heldout", "timesplit", "cellcycle", "newknowledge", "runumap")
-NEW_KINDS = ("modification", "domain", "structure_measured", "host_response", "phenotype", "place")
-#: data types for leave-one-out, as (table views, table columns, extra views)
-DATA_TYPES = {
-    "RNA-seq": (("transcript",), (), ("rna_contrasts", "rna_centred")),
-    "ribosome profiling": (("translation",), (), ()),
-    "MS abundance": (("protein_abundance",), (), ()),
-    "PTM": (("modification",), (), ()),
-    "IP-MS / proximity": ((), ("n_ipms_partners", "n_proximity_partners", "n_host_targets"), ()),
-    "crosslinks": ((), ("n_xlink_partners",), ()),
-    "chromatin": (("chromatin",), (), ()),
-    "fitness screens": (("fitness", "phenotype"), (), ()),
-    "sequence / structure": (("sequence", "structure_computed", "structure_measured", "domain"), (),
-                             ("esm", "secondary_structure", "3di")),
-    "conservation": (("conservation",), (), ()),
-}
-
-
-class Ctx:
-    """Everything the stages share: labels, split, the views and the chosen strategy."""
-
-    def __init__(self, log):
-        import e15_global_search as E15
-        import e0_harness as H
-        import e1_information as E1
-        from parascape import cluster_all as CA
-        from parascape import expression_views as EV
-        self.E15, self.CA, self.EV, self.log = E15, CA, EV, log
-        self.nodes13, self.views13, self.extra, self.labels, self.D, self.dev, self.fin, self.folds, _vn = E15.setup(False)
-        _n, _v, _e, L = H.load()
-        L.update(E1.added_labels(_n))
-        self.nodes = pd.read_parquet(NODES15)
-        self.ids = self.nodes["gene_id"].astype(str).to_numpy()
-        self.drop = set()
-        allviews = CA.feature_views(self.nodes, min_cover=0.0)
-        for name in E15.LABELS:
-            self.drop |= set(H.IM.exclusions(L[name][2], allviews))
-        M, R = EV.load_runs(RNA, log=log)
-        self.R = EV.qc(M, R)
-        self.C, self.cond = EV.condition_means(M, self.R)
-        self.gf = EV.gene_filter(self.C, self.cond)
-        ctl = EV.control_columns(self.cond, EV._read(DECISIONS),
-                                 EV._read(os.path.join(RNA, "sample_design.tsv")))
-        self.reps = EV.representations(M, self.R, self.C, self.cond, self.gf.index[self.gf["keep"]], ctl)
-        self.M = M
-        self.cfg = json.load(open(os.path.join(SELECT, "final.json")))["chosen"]
-        views = {"current": [], "b": ["rna_centred"], "c": ["rna_contrasts"], "d": ["rna_centred", "rna_contrasts"]}
-        key = {"rna_centred": "b", "rna_contrasts": "c"}
-        self.ev = {v: EV.as_view(*self.reps[key[v]], self.ids) for v in views[self.cfg["rna"]]}
-
-    def weights(self):
-        w = {k: self.cfg["new_kinds"] for k in NEW_KINDS}
-        w["protein_abundance"] = self.cfg["protein"]
-        w["transcript"] = 2.0 if self.cfg["rna"] == "current" else 0.0
-        w.update({v: 2.0 for v in self.ev})
-        return w
-
-    def run(self, seed=0, drop_cols=(), extra_keep=None, nodes=None, ev=None, extra=None, read=False):
-        """The chosen strategy. extra_keep: {extra view: boolean mask of kept features, or False}."""
-        extras = dict(self.extra if extra is None else extra)
-        extras.update(self.ev if ev is None else ev)
-        for v, keep in (extra_keep or {}).items():
-            if v not in extras:
-                continue
-            if keep is False or (hasattr(keep, "sum") and keep.sum() == 0):
-                extras.pop(v)
-                continue
-            X = extras[v]
-            A, scale, fill = self.CA._unpack(X)
-            extras[v] = self.CA.ExtraView(A[:, keep], None if scale is None else np.asarray(scale)[keep], fill) \
-                if fill or scale is not None else A[:, keep]
-        return self.CA.cluster_all(self.nodes if nodes is None else nodes, weights=self.weights(), extras=extras,
-                                   exclude=self.drop | set(drop_cols), min_cover=self.cfg["min_cover"],
-                                   labels=None if read else {}, seed=seed, expression=())
-
-    def final_parts(self):
-        z = np.load(os.path.join(SELECT, "partitions.npz"), allow_pickle=True)
-        key = json.dumps(self.cfg, sort_keys=True)
-        return {int(k.rsplit("|", 1)[1]): z[k] for k in z.files if k.startswith(key + "|")}
-
-    def used_columns(self):
-        """[(view, column or feature index)] of every column with weight > 0 in the chosen strategy."""
-        w = self.weights()
-        views = self.CA.feature_views(self.nodes, self.drop, min_cover=self.cfg["min_cover"])
-        out = [(v, c) for v, cols in views.items() if w.get(v, self.CA.default_weights([v])[v]) > 0 for c in cols]
-        for v, X in {**self.extra, **self.ev}.items():
-            if w.get(v, self.CA.default_weights([v])[v]) > 0:
-                A, _s, _f = self.CA._unpack(X)
-                out += [(v, j) for j in range(A.shape[1])]
-        return out
-
+# One implementation (Einar 2026-12-01): the benchmark context and data types live in the package.
+from parascape.infer_benchmark import DATA_TYPES, NEW_KINDS, score_partition  # noqa: E402,F401
+from parascape.infer_benchmark import BenchmarkContext as Ctx  # noqa: E402
+from parascape.cluster_validation import pair_index, pair_recall, permute  # noqa: E402,F401  (one implementation)
 
 # --------------------------------------------------------------------------------------------- sets
-def kept_together(part, idx):
-    m = idx[part[idx] >= 0]
-    if len(m) < 2:
-        return np.nan
-    c = np.bincount(part[m])
-    return float((c * (c - 1)).sum() / (len(m) * (len(m) - 1)))
-
-
-def permute(part, rng):
-    out = part.copy()
-    on = part >= 0
-    out[on] = rng.permutation(part[on])
-    return out
-
+from parascape.known_sets import kept_together  # noqa: E402,F401  (one implementation)
 
 def coarse_sets(nodes) -> dict:
     """Coarse multi-member sets that must cluster together (annotation only, never features)."""
@@ -221,7 +122,7 @@ def stage_f1(ctx, out):
     """Class recovery F1 per label on untouched families: final (3 seeds), E15 (3 seeds), shuffled labels."""
     rows = []
     for seed, part in ctx.final_parts().items():
-        _m, per, _l = ctx.E15.score(part, ctx.labels, ctx.dev, ctx.fin)
+        _m, per, _l = score_partition(part, ctx.labels, ctx.dev, ctx.fin)
         rows += [{"arm": "chosen", "seed": seed, "label": k, "f1": v} for k, v in per.items()]
         for b in range(2):
             sh = {}
@@ -230,99 +131,50 @@ def stage_f1(ctx, out):
                 ok = pd.notna(yy)
                 yy[ok] = np.random.default_rng(9000 + 31 * b + i + 101 * seed).permutation(yy[ok])
                 sh[name] = (yy, kind)
-            _m, per, _l = ctx.E15.score(part, sh, ctx.dev, ctx.fin)
+            _m, per, _l = score_partition(part, sh, ctx.dev, ctx.fin)
             rows += [{"arm": "shuffled", "seed": 10 * seed + b, "label": k, "f1": v} for k, v in per.items()]
     z = np.load(os.path.join(VALIDATE, "partitions.npz"), allow_pickle=True)
     for k in z.files:
         if k.startswith("E15 chosen|"):
-            _m, per, _l = ctx.E15.score(z[k], ctx.labels, ctx.dev, ctx.fin)
+            _m, per, _l = score_partition(z[k], ctx.labels, ctx.dev, ctx.fin)
             rows += [{"arm": "E15 chosen", "seed": int(k.rsplit("|", 1)[1]), "label": a, "f1": v} for a, v in per.items()]
     pd.DataFrame(rows).to_csv(os.path.join(out, "f1_validation_data.csv"), index=False)
 
 
 # --------------------------------------------------------------------------------------------- leave out
 def stage_leaveout(ctx, out):
+    """Leave one data type out (`parascape.cluster_validation.leave_one_data_type_out`), resumable."""
+    from parascape import cluster_validation as CV
     path = os.path.join(out, "leaveout.parquet")
     rows = pd.read_parquet(path).to_dict("records") if os.path.exists(path) else []
-    done = {(r["arm"], r["draw"], r["seed"]) for r in rows}
-    used = ctx.used_columns()
-    views = ctx.CA.feature_views(ctx.nodes, ctx.drop, min_cover=ctx.cfg["min_cover"])
-    w = ctx.weights()
-
-    def columns_of(spec):
-        tv, tc, xv = spec
-        cols = [(v, c) for v in tv for c in views.get(v, []) if w.get(v, ctx.CA.default_weights([v])[v]) > 0]
-        cols += [(v, c) for v, cs in views.items() for c in cs if c in tc]
-        cols += [(v, j) for v, j in used if v in xv]
-        return cols
-
-    def score(arm, draw, seed, removed):
-        drop_cols = {c for v, c in removed if not isinstance(c, (int, np.integer))}
-        keep = {}
-        for v, j in removed:
-            if isinstance(j, (int, np.integer)):
-                A, _s, _f = ctx.CA._unpack({**ctx.extra, **ctx.ev}[v])
-                keep.setdefault(v, np.ones(A.shape[1], bool))[j] = False
-        part = ctx.run(seed, drop_cols=drop_cols, extra_keep=keep).partition
-        m, per, largest = ctx.E15.score(part, ctx.labels, ctx.dev, ctx.fin)
-        rows.append({"arm": arm, "draw": draw, "seed": seed, "columns": len(removed), "mean_f1": m,
-                     **{f"f1:{k}": v for k, v in per.items()}})
-        pd.DataFrame(rows).to_parquet(path, index=False)
-        ctx.log(f"leaveout {arm} draw {draw} seed {seed}: {len(removed)} columns, F1 {m:.4f}")
-        return part
-
-    for seed in (0, 1):
-        if ("full", -1, seed) not in done:
-            score("full", -1, seed, [])
-    for name, spec in DATA_TYPES.items():
-        cols = columns_of(spec)
-        for seed in (0, 1):
-            if (name, -1, seed) not in done:
-                score(name, -1, seed, cols)
-        for d in range(5):
-            if (f"null:{name}", d, 0) in done or not cols:
-                continue
-            rng = np.random.default_rng(1000 + 17 * d + len(cols))
-            pick = [used[i] for i in rng.choice(len(used), min(len(cols), len(used) - 1), replace=False)]
-            score(f"null:{name}", d, 0, pick)
-    T = pd.DataFrame(rows)
+    T = CV.leave_one_data_type_out(ctx, rows=rows, save=lambda r: pd.DataFrame(r).to_parquet(path, index=False),
+                                   log=ctx.log)
     T.to_csv(os.path.join(out, "leaveout.csv"), index=False)
-    pd.DataFrame([{"data type": n, "columns": len(columns_of(s)),
-                   "weighted": int(any(w.get(v, 1) > 0 for v in s[0]) or bool(s[1]) or bool(s[2]))}
-                  for n, s in DATA_TYPES.items()]).to_csv(os.path.join(out, "data_type_columns.csv"), index=False)
+    CV.data_type_table(ctx).to_csv(os.path.join(out, "data_type_columns.csv"), index=False)
 
 
 # --------------------------------------------------------------------------------------------- held-out pairs
-def pair_index(ids, frame, a="gene_a", b="gene_b"):
-    pos = {g: i for i, g in enumerate(ids)}
-    P = np.array([(pos[x], pos[y]) for x, y in zip(frame[a], frame[b]) if x in pos and y in pos and x != y])
-    return np.unique(np.sort(P, axis=1), axis=0)
-
-
-def pair_recall(part, P):
-    ok = (part[P[:, 0]] >= 0) & (part[P[:, 1]] >= 0)
-    P = P[ok]
-    return float(np.mean(part[P[:, 0]] == part[P[:, 1]])), len(P)
-
 
 def stage_heldout(ctx, out):
+    """Crosslink, IP-MS and BioID pairs on the final partitions and without interaction columns
+    (`parascape.cluster_validation`)."""
+    from parascape import cluster_validation as CV
     p = pd.read_parquet(f"{REL}/information_map/pairs.parquet")
     kind = p["reference"].str.extract(r"\((\w+);")[0]
     sets = {"crosslinks": pair_index(ctx.ids, pd.read_parquet(f"{REL}/crosslink_models.parquet")),
             "IP-MS": pair_index(ctx.ids, p[kind == "IPMS"]),
             "BioID": pair_index(ctx.ids, p[kind == "BioID"])}
-    inter = ["n_ipms_partners", "n_proximity_partners", "n_host_targets", "n_xlink_partners", "n_pulldown_partners",
-             "n_crosslink_partners"]
     rows = []
     rng = np.random.default_rng(3)
     for seed in range(3):
         for arm, part in (("final", ctx.final_parts()[seed]),
-                          ("without interaction columns", ctx.run(seed, drop_cols=inter).partition)):
+                          ("without interaction columns",
+                           ctx.run(seed, drop_cols=CV.INTERACTION_COLUMNS).partition)):
             for name, P in sets.items():
-                r, n = pair_recall(part, P)
-                null = np.mean([pair_recall(permute(part, rng), P)[0] for _ in range(30)])
-                rows.append({"arm": arm, "seed": seed, "pairs": name, "n": n, "kept_pct": 100 * r,
-                             "null_pct": 100 * null, "excess_points": 100 * (r - null), "ratio": r / null})
+                s = CV.pair_recall_vs_null(part, P, rng)
+                rows.append({"arm": arm, "seed": seed, "pairs": name, "n": s["n"], "kept_pct": s["kept_pct"],
+                             "null_pct": s["null_pct"], "excess_points": s["kept_pct"] - s["null_pct"],
+                             "ratio": s["kept_pct"] / s["null_pct"]})
             ctx.log(f"heldout {arm} seed {seed}")
     pd.DataFrame(rows).to_csv(os.path.join(out, "heldout_pairs.csv"), index=False)
 
@@ -402,7 +254,7 @@ def stage_cellcycle(ctx, out):
     for seed in range(3):
         for arm, part in (("final", finals[seed]),
                           ("cell cycle removed", ctx.run(seed, nodes=nodes, extra=extra, ev=ev).partition)):
-            m, per, _l = ctx.E15.score(part, ctx.labels, ctx.dev, ctx.fin)
+            m, per, _l = score_partition(part, ctx.labels, ctx.dev, ctx.fin)
             rows.append({"arm": arm, "seed": seed, "mean_f1": m, **{f"f1:{k}": v for k, v in per.items()}})
             srows += [{"arm": arm, "seed": seed, **r} for r in set_scores(part, sets, seed=seed)]
             ctx.log(f"cellcycle {arm} seed {seed}: F1 {m:.4f}")

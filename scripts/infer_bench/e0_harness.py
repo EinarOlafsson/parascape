@@ -41,6 +41,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 sys.path.insert(0, ROOT)
 import build_information_matrix as IM  # noqa: E402
+from parascape.infer_benchmark import families, family_folds, load  # noqa: E402,F401  (one implementation)
 
 INPUTS = "/media/carruthers/mnt2/parascape/maxproj_inputs"
 FIG6 = "/media/carruthers/mnt3/claude/parascape-paper/main_figures/figure_6/panel_a/stats.csv"
@@ -50,20 +51,6 @@ LEAK_AUC, LEAK_RHO = 0.95, 0.9
 
 
 # ------------------------------------------------------------------------------ folds
-def families(nodes: pd.DataFrame) -> np.ndarray:
-    """Each gene's orthogroup; a gene without one is its own family."""
-    og = nodes["orthogroup"].astype(str) if "orthogroup" in nodes else pd.Series("", index=nodes.index)
-    bad = og.isin(["", "nan", "None"])
-    return np.where(bad, "self:" + nodes["gene_id"].astype(str), og).astype(object)
-
-
-def family_folds(fam: np.ndarray, n: int, seed: int) -> np.ndarray:
-    """A fold per gene such that every family is in exactly one fold (families shuffled by seed)."""
-    uniq = pd.unique(fam)
-    order = np.random.default_rng(seed).permutation(len(uniq))
-    fold_of = {f: i % n for i, f in zip(range(len(uniq)), uniq[order])}
-    return np.array([fold_of[f] for f in fam])
-
 
 def random_folds(n_genes: int, n: int, seed: int) -> np.ndarray:
     """A fold per gene, at random."""
@@ -100,15 +87,6 @@ def shuffled(y: np.ndarray, seed: int) -> np.ndarray:
 
 
 # ------------------------------------------------------------------------------ inputs
-def load():
-    """Nodes, views, extra views, labels and the per-label view matrices, as figure 6 builds them."""
-    nodes = pd.read_parquet(os.path.join(IM.CACHE, "nodes.parquet"))
-    imap = pd.read_parquet(os.path.join(IM.CACHE, "information_map", "values.parquet"))
-    views = IM.build_views(nodes)
-    extra = IM.extra_views(nodes)
-    L = IM.labels(nodes, imap)
-    return nodes, views, extra, L
-
 
 def matrices(nodes, views, extra, drop) -> dict:
     """The embedded view matrices, without the columns in `drop` (figure 6 matrix_for)."""

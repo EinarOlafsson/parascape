@@ -183,3 +183,30 @@ Asked: show the stacked label-transfer predictions, with calibrated confidence, 
 - [x] Tests: tests/test_label_predictions.py (pure), tests/test_label_predict_panel.py (real Window),
       tests/test_cluster_all.py (supported_by). Offscreen renders in infer_bench/label_predictions_2026_12_01/.
 - [ ] Release 0.0.16.0: build with `--ship` so the predictions open at once on every machine.
+
+### 2026-12-02 Einar rule (2026-12-01): figure data from ParaScape modules only
+"Make sure that the data shown in all figures is naturally generated as the output of a parascape module."
+- [x] Audit of figure 1 (label prediction), figure 2 v12, supplement S v11, the hyperparameter supplement, and the
+      confounder supplement. Every panel number was traced and classified. Before: all were (b), computed only in a
+      script, except the cluster_all call itself. See `mnt2/parascape/figure_provenance_2026_12_02.md`.
+- [x] Moved into the package, each with tests:
+      - `infer_benchmark`: labels, families, held-out split, circular columns, BenchmarkContext, pair_sets,
+        recovery_f1;
+      - `label_benchmark`: held-out label benchmark, scoring, PR curves and confusion. It uses the
+        `methods.knn_votes / label_spreading / boost_proba / stack_proba` that `label_transfer` uses;
+      - `cluster_search`: the E24 grid, the known-interaction scorer, map scores, figure-2 helpers, and the app
+        button "Search clustering settings";
+      - `cluster_validation`: leave one data type out, held-out pairs, IP-MS strata;
+      - `confounders` and `known_sets`.
+      - `cluster_all` now shares knn_graph and the consensus with E24; `consensus_partition` output is bit-identical.
+      - The scripts in `scripts/infer_bench` (e0/e1/e7/e11/e12/e15/e18/e22/e24, cluster_fig_v2, v7_inputs,
+        ipms_strata, confounders_fig, and the figure scripts) are now thin callers.
+- [x] Regenerated: cluster_fig_v8_prov (fig1), cluster_fig_v12_prov (fig2, figS_hyperparameters),
+      cluster_fig_v11_prov (figS) and confounders_fig_prov, with runs in infer_bench/E22_prov_2026_12_02 and
+      E24_prov_2026_12_02. Differences are recorded in the provenance file:
+      - fig1 B medians move by at most 0.02 because the per-view PCA now runs in float64;
+      - fig2 cluster names are now computed;
+      - the chosen map flips from MDE to densMAP, a near-tie;
+      - confounder D halves under the Leiden CPM default.
+- [ ] Einar: accept the computed cluster names, or pin the names and the chosen map. Then update the legends of
+      fig2, the hyperparameter supplement and the confounder supplement.

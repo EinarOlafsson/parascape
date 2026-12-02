@@ -63,6 +63,7 @@ import e0_harness as H  # noqa: E402
 import e1_information as E1  # noqa: E402
 import e7_inference as E7  # noqa: E402
 import e9_strategies as E9  # noqa: E402
+from parascape.infer_benchmark import recovery_f1  # noqa: E402,F401  (one implementation)
 import e10_ops_ledger as E10  # noqa: E402
 
 IM = H.IM
@@ -251,39 +252,6 @@ def sample_cfg(rng) -> dict:
 
 
 # ------------------------------------------------------------------ scoring
-def recovery_f1(c_full, y, kind, train, val) -> tuple:
-    """Macro F1 over classes on validation genes of 'in a cluster enriched (training genes) for my class'."""
-    tr = train & pd.notna(y) & (c_full >= 0)
-    counts = pd.Series(y[tr]).value_counts()
-    if len(counts) < 2:
-        return np.nan, {}
-    classes = [counts.index[-1]] if kind == "binary" else list(counts.index)
-    N = int(tr.sum())
-    keys, ps = [], []
-    for k in np.unique(c_full[tr]):
-        m = tr & (c_full == k)
-        n = int(m.sum())
-        for cls in classes:
-            x = int((y[m] == cls).sum())
-            if x:
-                keys.append((k, cls)); ps.append(hypergeom.sf(x - 1, N, int(counts[cls]), n))
-    q = E1.bh(np.array(ps)) if ps else np.array([])
-    enr: dict = {}
-    for (k, cls), qq in zip(keys, q):
-        if qq < 0.05:
-            enr.setdefault(cls, set()).add(k)
-    va = val & pd.notna(y)
-    per = {}
-    for cls in classes:
-        truth = va & (y == cls)
-        pred = va & np.isin(c_full, list(enr.get(cls, set())))
-        tp = int((truth & pred).sum())
-        p = tp / pred.sum() if pred.sum() else 0.0
-        r = tp / truth.sum() if truth.sum() else np.nan
-        per[cls] = 2 * p * r / (p + r) if (p + r) and np.isfinite(r) else 0.0
-    vals = [v for v in per.values() if np.isfinite(v)]
-    return (float(np.mean(vals)) if vals else np.nan), per
-
 
 def run_once(D, R, cfg, y, kind, train, val, seed=0, y_fit=None, col_rng=None):
     """Embed (supervised parts fitted on y_fit, default y), cluster, score F1 of y on val from train calls."""

@@ -380,6 +380,58 @@ def default_knn(method: str | None = None) -> int:
     return KNN.get(method or DEFAULT_METHOD, E15_KNN)
 
 
+def knn_graph(E: np.ndarray, k: int):
+    """Symmetric, unweighted cosine k-nearest-neighbour graph (scipy CSR, 1.0 on every edge)."""
+    from scipy.sparse import csr_matrix
+    from sklearn.neighbors import NearestNeighbors
+    n = len(E)
+    _, ind = NearestNeighbors(n_neighbors=k + 1, metric="cosine").fit(E).kneighbors(E)
+    r = np.repeat(np.arange(n), k)
+    A = csr_matrix((np.ones(len(r)), (r, ind[:, 1:].ravel())), shape=(n, n))
+    return ((A + A.T) > 0).astype(float)
+
+
+def coassociation(runs) -> np.ndarray:
+    """Share of the runs that put each pair of genes in one group (genes x genes, float32)."""
+    runs = [np.asarray(r) for r in runs]
+    n = len(runs[0])
+    C = np.zeros((n, n), np.float32)
+    for lab in runs:
+        C += lab[:, None] == lab[None, :]
+    C /= len(runs)
+    return C
+
+
+def consensus_cut(runs, C: np.ndarray | None = None) -> np.ndarray:
+    """The consensus of several partitions: average linkage on 1 - co-association, cut at the median number of
+    groups of the runs (one run: that run). Cluster numbers are not ordered; see `size_order`."""
+    from scipy.cluster.hierarchy import fcluster, linkage
+    from scipy.spatial.distance import squareform
+    runs = [np.asarray(r) for r in runs]
+    if len(runs) == 1:
+        return runs[0]
+    kk = max(int(np.median([len(np.unique(lab)) for lab in runs])), 2)
+    D = 1.0 - (coassociation(runs) if C is None else C)
+    np.fill_diagonal(D, 0.0)
+    part = fcluster(linkage(squareform(D, checks=False), method="average"), t=kk, criterion="maxclust") - 1
+    del D
+    return part
+
+
+def size_order(part: np.ndarray) -> np.ndarray:
+    """Old -> new cluster number, largest cluster 0 (ties keep their order)."""
+    order = np.argsort(-np.bincount(part), kind="stable")
+    new = np.empty_like(order)
+    new[order] = np.arange(len(order))
+    return new
+
+
+def consensus_of_runs(runs) -> np.ndarray:
+    """`consensus_cut` renumbered by size (int32): the consensus rule of `consensus_partition` on given runs."""
+    part = consensus_cut(runs)
+    return size_order(part)[part].astype(np.int32)
+
+
 def consensus_partition(E: np.ndarray, knn: int | None = None, resolution: float | None = None,
                         consensus: int = E15_CONSENSUS, seed: int = 0, method: str | None = None):
     """E15 clustering: cosine kNN graph, communities (`method`, Louvain or Leiden) with `consensus` seeds,
@@ -390,29 +442,11 @@ def consensus_partition(E: np.ndarray, knn: int | None = None, resolution: float
         raise ValueError(f"unknown clustering method {method!r}; choose from {sorted(METHODS)}")
     resolution = RESOLUTION[method] if resolution is None else resolution
     knn = default_knn(method) if knn is None else knn
-    from scipy.cluster.hierarchy import fcluster, linkage
-    from scipy.sparse import csr_matrix
-    from scipy.spatial.distance import squareform
-    from sklearn.neighbors import NearestNeighbors
     n = len(E)
-    k = min(knn, n - 1)
-    _, ind = NearestNeighbors(n_neighbors=k + 1, metric="cosine").fit(E).kneighbors(E)
-    r = np.repeat(np.arange(n), k)
-    A = csr_matrix((np.ones(len(r)), (r, ind[:, 1:].ravel())), shape=(n, n))
-    A = ((A + A.T) > 0).astype(float)
+    A = knn_graph(E, min(knn, n - 1))
     runs = [METHODS[method](A, resolution, seed + 97 * b) for b in range(max(consensus, 1))]
-    C = np.zeros((n, n), np.float32)
-    for lab in runs:
-        C += lab[:, None] == lab[None, :]
-    C /= len(runs)
-    if len(runs) == 1:
-        part = runs[0]
-    else:
-        kk = max(int(np.median([len(np.unique(lab)) for lab in runs])), 2)
-        D = 1.0 - C
-        np.fill_diagonal(D, 0.0)
-        part = fcluster(linkage(squareform(D, checks=False), method="average"), t=kk, criterion="maxclust") - 1
-        del D
+    C = coassociation(runs)
+    part = consensus_cut(runs, C)
     confidence = np.full(n, np.nan)
     cohesion = {}
     for c in np.unique(part):
@@ -424,9 +458,7 @@ def consensus_partition(E: np.ndarray, knn: int | None = None, resolution: float
         confidence[m] = per
         cohesion[int(c)] = float(per.mean())
     # Renumber by size, largest first, so cluster 0 is the largest everywhere it is shown.
-    order = np.argsort(-np.bincount(part), kind="stable")
-    new = np.empty_like(order)
-    new[order] = np.arange(len(order))
+    new = size_order(part)
     return new[part], confidence, {int(new[c]): v for c, v in cohesion.items()}
 
 

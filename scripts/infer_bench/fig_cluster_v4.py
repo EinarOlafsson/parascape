@@ -49,16 +49,13 @@ GREY = sfs.CONTROL          # shuffled genes / shuffled labels / as measured
 KNOWN, UNCHAR, OTHER = sfs.NAVY, sfs.TEAL, "#CFCFCF"
 MODULE_COLOURS = ["#B02418", "#E8912A", "#35A7DE", "#1E7D3C", "#6B3F9E", "#C2185B"]
 
-#: label -> label class (cell-cycle phase only enters "all")
-LABEL_CLASS = {"hyperLOPIT niche": "location", "compartment (papers)": "location",
-               "hyperLOPIT niche (copied by orthology)": "location",
-               "complex (CORUM human, copied by orthology)": "complexes",
-               "enzymatic function (EC class)": "function", "KEGG pathway (copied by orthology)": "function",
-               "host-facing (papers)": "host-facing", "effect on host": "host-facing",
-               "interaction module (STRING, measured in Toxoplasma)": "interaction modules",
-               "interaction module (STRING, copied by orthology)": "interaction modules",
-               "cell-cycle phase": None}
-CLASSES = ["location", "complexes", "function", "host-facing", "interaction modules", "all"]
+# label classes and the supplement numbers come from the package (one implementation, Einar 2026-12-01)
+_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+from parascape import cluster_validation as CV  # noqa: E402
+LABEL_CLASS = CV.LABEL_CLASS
+CLASSES = CV.CLASSES
 #: data types in schematic / heatmap order (by column count); display names
 DISPLAY = {"RNA-seq": "RNA-seq", "sequence / structure": "sequence/structure",
            "ribosome profiling": "ribosome profiling", "MS abundance": "MS abundance",
@@ -124,12 +121,8 @@ def bars_points(ax, x, vals, colour, bottom=0.0, rng=None):
 
 # =============================================================================================== data
 def class_f1(frame_cols, get):
-    """{class: value} from a getter label -> value (mean over labels of each class; all = all labels)."""
-    out = {}
-    for cl in CLASSES[:-1]:
-        out[cl] = float(np.mean([get(k) for k, v in LABEL_CLASS.items() if v == cl]))
-    out["all"] = float(np.mean([get(k) for k in LABEL_CLASS]))
-    return out
+    """{class: value} from a getter label -> value (`parascape.cluster_validation.class_f1`)."""
+    return CV.class_f1(get)
 
 
 def f1_by_class():
@@ -143,27 +136,8 @@ def f1_by_class():
 
 
 def leaveout_matrix():
-    L = load("leaveout.csv")
-    cols = load("data_type_columns.csv").set_index("data type")
-    lab = [c for c in L.columns if c.startswith("f1:")]
-
-    def cls(row):
-        return class_f1(None, lambda k: row[f"f1:{k}"])
-    full = {s: cls(r) for s, r in L[L["arm"] == "full"].set_index("seed").iterrows()}
-    kept = [t for t in cols.index if cols.loc[t, "columns"] > 0 and cols.loc[t, "weighted"] > 0]
-    dropped = [t for t in cols.index if t not in kept]
-    kept = sorted(kept, key=lambda t: -cols.loc[t, "columns"])
-    val, beyond, within, nulls = {}, {}, {}, {}
-    for t in kept:
-        arm = L[(L["arm"] == t)]
-        loss = {c: 100 * np.mean([full[s][c] - cls(r)[c] for s, r in arm.set_index("seed").iterrows()]) for c in CLASSES}
-        nl = L[L["arm"] == f"null:{t}"]
-        nloss = {c: np.array([100 * (full[int(r["seed"])][c] - cls(r)[c]) for _i, r in nl.iterrows()]) for c in CLASSES}
-        val[t] = loss
-        beyond[t] = {c: loss[c] - nloss[c].mean() for c in CLASSES}
-        within[t] = {c: bool(nloss[c].min() <= loss[c] <= nloss[c].max()) for c in CLASSES}
-        nulls[t] = {c: [float(nloss[c].min()), float(nloss[c].max())] for c in CLASSES}
-    return kept, dropped, cols, pd.DataFrame(val).T, pd.DataFrame(beyond).T, pd.DataFrame(within).T, nulls, lab
+    """`parascape.cluster_validation.leaveout_matrix` on the stored leave-one-out rows."""
+    return CV.leaveout_matrix(load("leaveout.csv"), load("data_type_columns.csv"))
 
 
 def sets_final():
@@ -535,9 +509,7 @@ def network(ax, shown, ann, edges, names, title):
 
 def strata_trend():
     T = pd.read_csv(os.path.join(V4DATA, "ipms_strata.csv"))
-    g = T.groupby("pairs")[["n", "kept_pct", "null_pct"]].mean()
-    g["ratio"] = g["kept_pct"] / g["null_pct"]
-    return T, g
+    return T, CV.strata_trend(T)
 
 
 def figure2(out, strata_in_main=True):

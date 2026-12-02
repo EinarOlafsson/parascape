@@ -22,90 +22,22 @@ import sys
 import numpy as np
 import pandas as pd
 
-WT = "/media/carruthers/mnt2/parascape/wt-e18"
-sys.path.insert(0, WT)
-sys.path.insert(0, os.path.join(WT, "scripts", "infer_bench"))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))     # this checkout, never another worktree
+sys.path.insert(0, HERE)
 import e18_label_transfer as E18  # noqa: E402
 import e22_holdout_norm_types as E22  # noqa: E402
 
-PARA_CFG = "all combined | RNA vs control"
-CURRENT = "all combined | RNA centred + vs control (current)"
-METHODS = {"ParaScape": [(PARA_CFG, "real", 0, "stack_all")],
-           "orthology": [(CURRENT, "real", 0, "ortho")],
-           "sequence/structure": [("sequence / structure only", "real", 0, "stack_all")],
-           "RNA-seq alone": [("RNA-seq only | vs control", "real", 0, "stack_all")],
-           "shuffled labels": [(CURRENT, "shuffled labels", 0, "stack_all"), (CURRENT, "shuffled labels", 1, "stack_all")]}
-CLASS = {"hyperLOPIT niche": "location", "compartment (papers)": "location",
-         "hyperLOPIT niche (copied by orthology)": "location", "complex (CORUM human, copied by orthology)": "complexes",
-         "enzymatic function (EC class)": "function", "KEGG pathway (copied by orthology)": "function",
-         "host-facing (papers)": "host-facing", "effect on host": "host-facing",
-         "interaction module (STRING, measured in Toxoplasma)": "interaction modules",
-         "interaction module (STRING, copied by orthology)": "interaction modules", "cell-cycle phase": "cell-cycle phase"}
-COARSE = {"nucleus - chromatin": "nucleus", "nucleus - non-chromatin": "nucleus", "nucleolus": "nucleus",
-          "cytosol": "cytosol", "60S ribosome": "cytosol", "40S ribosome": "cytosol", "19S proteasome": "cytosol",
-          "20S proteasome": "cytosol", "mitochondrion - membranes": "mitochondrion",
-          "mitochondrion - soluble": "mitochondrion", "rhoptries": "apical secretory", "micronemes": "apical secretory",
-          "dense granules": "apical secretory", "apical": "apical secretory", "IMC": "pellicle / PM / IMC",
-          "PM - integral": "pellicle / PM / IMC", "PM - peripheral": "pellicle / PM / IMC",
-          "tubulin cytoskeleton": "pellicle / PM / IMC", "ER": "ER", "Golgi": "Golgi / vesicles",
-          "endomembrane vesicles": "Golgi / vesicles", "apicoplast": "apicoplast"}
-
-
-def coarse(v):
-    return COARSE.get(re.sub(r"\s+\d+$", "", str(v)), str(v))
-
-
-def pairs(d, y, key):
-    """Pooled (score, truth) over held-out genes x classes of one task."""
-    oof, P = d["res"][key]
-    yte = y[d["test_idx"]]
-    cl = d["classes"]
-    if d["kind"] == "binary":
-        return P[:, -1], (yte == cl[-1])
-    T = np.stack([yte == c for c in cl], axis=1)
-    return P.ravel(), T.ravel()
-
-
-def pr(s, t):
-    from sklearn.metrics import average_precision_score, precision_recall_curve
-    p, r, _ = precision_recall_curve(t, s)
-    grid = np.linspace(0, 1, 201)
-    # interpolated precision: the best precision at this recall or higher (standard PR display)
-    pi = np.array([p[r >= g].max() if (r >= g).any() else np.nan for g in grid])
-    return pi, grid, float(average_precision_score(t, s))
+# One implementation (Einar 2026-12-01): curves, average precision and the confusion table come from
+# parascape.label_benchmark.precision_recall.
+from parascape import label_benchmark as LB  # noqa: E402
+from parascape.label_benchmark import CURRENT, PARA_CFG  # noqa: E402,F401
+from parascape.label_benchmark import CURVE_METHODS as METHODS  # noqa: E402,F401
+from parascape.label_benchmark import LABEL_CLASS as CLASS  # noqa: E402,F401
 
 
 def stage_curves(e22, out):
-    D = pickle.load(open(os.path.join(e22, "inputs.pkl"), "rb"))
-    pooled = {}
-    for m, specs in METHODS.items():
-        for cfg, arm, seed, key in specs:
-            for lab, (y, kind) in D["labels"].items():
-                d = pickle.load(open(E22.tfile(e22, (cfg, lab, arm, seed)), "rb"))
-                if key not in d["res"]:
-                    continue
-                s, t = pairs(d, np.asarray(y, object), key)
-                pooled.setdefault((m, "all labels"), []).append((s, t))
-                pooled.setdefault((m, CLASS[lab]), []).append((s, t))
-                if m == "ParaScape" and lab == "hyperLOPIT niche":
-                    P = d["res"][key][1]
-                    cl = [coarse(c) for c in d["classes"]]
-                    names = sorted(set(cl))
-                    Q = np.stack([P[:, [i for i, c in enumerate(cl) if c == n]].sum(axis=1) for n in names], axis=1)
-                    pred = np.array(names)[Q.argmax(axis=1)]
-                    known = np.array([coarse(v) for v in np.asarray(y, object)[d["test_idx"]]])
-                    pd.DataFrame({"gene_id": D["ids"][d["test_idx"]], "known": known, "predicted": pred}).to_csv(
-                        os.path.join(out, "compartment_confusion_genes.csv"), index=False)
-        print("curves", m, flush=True)
-    rows, ap = [], []
-    for (m, grp), parts in pooled.items():
-        s = np.concatenate([a for a, _b in parts])
-        t = np.concatenate([b for _a, b in parts]).astype(bool)
-        p, r, a = pr(s, t)
-        rows += [{"method": m, "group": grp, "recall": rr, "precision": pp} for rr, pp in zip(r, p)]
-        ap.append({"method": m, "group": grp, "average_precision": a, "pairs": int(len(t)), "positives": int(t.sum())})
-    pd.DataFrame(rows).to_csv(os.path.join(out, "pr_curves.csv"), index=False)
-    pd.DataFrame(ap).to_csv(os.path.join(out, "average_precision.csv"), index=False)
+    LB.precision_recall(e22, out)
 
 
 def stage_predict(e22, out):

@@ -43,92 +43,11 @@ sys.path.insert(0, HERE)
 import e0_harness as H  # noqa: E402
 
 IM = H.IM
+from parascape.infer_benchmark import (MIN_CLASS, added_labels, bh, interaction_labels,  # noqa: E402,F401
+                                       literature_labels, pathway_labels)  # one implementation
 METHOD_VERSION = "e1-v1 (kNN k=15 cosine, family 5-fold, raw)"
-MIN_CLASS = 10
 SEEDS = 3
 
-
-def literature_labels(nodes: pd.DataFrame) -> dict:
-    """The two literature labels, aligned to the node table, in the figure 6 label format."""
-    from parascape import literature_findings as LF
-    t = LF.labels(log=lambda *a: None).reindex(nodes["gene_id"].astype(str))
-    comp = t["lit_compartment"].fillna("").astype(str)
-    comp = comp.where(comp.ne("") & ~comp.str.contains(r"\|"))
-    counts = comp.value_counts()
-    comp = comp.where(comp.map(counts).fillna(0) >= MIN_CLASS)
-    studied = t["lit_n_papers"].fillna(0) > 0
-    hf = np.where(t["lit_host_facing"].fillna(False).astype(bool), "host-facing",
-                  np.where(studied, "not host-facing", None)).astype(object)
-    return {"compartment (papers)": (comp.to_numpy(object), "categorical", ["__place__"]),
-            "host-facing (papers)": (hf, "binary", [])}
-
-
-# STRING and CORUM labels (scripts/labels/build_interaction_labels.py). They reach the node table
-# only at the next data release; until then the benchmark reads the build output named here.
-INTERACTION_LABELS = os.environ.get(
-    "PARASCAPE_INTERACTION_LABELS",
-    "/media/carruthers/mnt2/parascape/labels/interaction_2026_11_25/labels.parquet")
-
-
-def interaction_labels(nodes: pd.DataFrame) -> dict:
-    """The STRING and CORUM labels (names say measured or copied), aligned to the node table.
-
-    From the node columns once a release carries them; before that from the shipped package table
-    (`parascape.interaction_labels`), or the build output named by PARASCAPE_INTERACTION_LABELS."""
-    from parascape import interaction_labels as IL
-    if all(c in nodes for c in IL.COLUMNS):
-        return {label: (nodes[c].astype(object).where(nodes[c].notna()).to_numpy(object), "categorical", [])
-                for c, label in IL.COLUMNS.items()}
-    t = IL.table()
-    if t.empty and os.path.exists(INTERACTION_LABELS):
-        t = pd.read_parquet(INTERACTION_LABELS)
-    if t.empty:
-        return {}
-    t = t.set_index("gene_id").reindex(nodes["gene_id"].astype(str))
-    return {c: (t[c].astype(object).where(t[c].notna()).to_numpy(object), "categorical", [])
-            for c in t.columns}
-
-
-def pathway_labels(nodes: pd.DataFrame) -> dict:
-    """KEGG pathway (copied by orthology) and the ortholog-transferred hyperLOPIT niche (Einar 2026-11-28: more labels).
-
-    KEGG: each gene's most specific T. gondii ME49 pathway (tgo, NCBI gene ids mapped to TGME49 through E-utilities)
-    that holds >= 10 genes, global and overview maps left out (`parascape/data/interaction_labels/
-    kegg_pathway_label.tsv`). ortholopit: the niche of the gene's orthologs in other species' hyperLOPIT
-    (`localization.py`), so the place view is left out as for the other location labels."""
-    out = {}
-    path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                        "parascape", "data", "interaction_labels", "kegg_pathway_label.tsv")
-    if os.path.exists(path):
-        t = pd.read_csv(path, sep="\t").set_index("gene_id")["label"].reindex(nodes["gene_id"].astype(str))
-        out["KEGG pathway (copied by orthology)"] = (t.astype(object).where(t.notna()).to_numpy(object),
-                                                     "categorical", [])
-    if "ortholopit_label" in nodes:
-        v = nodes["ortholopit_label"].astype(object).where(nodes["ortholopit_label"].notna())
-        out["hyperLOPIT niche (copied by orthology)"] = (v.to_numpy(object), "categorical", ["__place__"])
-    return out
-
-
-def added_labels(nodes: pd.DataFrame) -> dict:
-    """Every label outside figure 6: literature, STRING / CORUM, KEGG pathway and ortholog niche labels."""
-    return {**literature_labels(nodes), **interaction_labels(nodes), **pathway_labels(nodes)}
-
-
-def bh(p: np.ndarray) -> np.ndarray:
-    """Benjamini-Hochberg q-values."""
-    p = np.asarray(p, float)
-    q = np.full_like(p, np.nan)
-    ok = np.isfinite(p)
-    if not ok.any():
-        return q
-    v = p[ok]
-    order = np.argsort(v)
-    ranked = v[order] * len(v) / (np.arange(len(v)) + 1)
-    ranked = np.minimum.accumulate(ranked[::-1])[::-1]
-    out = np.empty_like(v)
-    out[order] = np.minimum(ranked, 1)
-    q[ok] = out
-    return q
 
 
 def one_column(X: np.ndarray) -> np.ndarray:

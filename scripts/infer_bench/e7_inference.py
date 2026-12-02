@@ -40,17 +40,9 @@ import e6_importance as E6  # noqa: E402
 import e3_preparation as E3  # noqa: E402
 
 IM = H.IM
-FINAL_SEED = 2026
-FINAL_SHARE = 0.20
+from parascape.infer_benchmark import FINAL_SEED, FINAL_SHARE, final_split  # noqa: E402,F401  (one implementation)
 BANDS = (0.0, 0.5, 0.7, 0.9, 1.01)
 
-
-def final_split(fam: np.ndarray) -> np.ndarray:
-    """True for genes whose family is in the untouched 20%."""
-    uniq = pd.unique(fam)
-    rng = np.random.default_rng(FINAL_SEED)
-    chosen = set(rng.choice(uniq, int(round(FINAL_SHARE * len(uniq))), replace=False))
-    return np.array([f in chosen for f in fam])
 
 
 def votes(E, y, train, test, metric):

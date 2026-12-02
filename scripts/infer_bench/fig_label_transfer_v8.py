@@ -24,14 +24,20 @@ import numpy as np
 import pandas as pd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-for p in (HERE, "/media/carruthers/mnt2/parascape/cluster_fig_v4", "/media/carruthers/mnt2/parascape/cluster_fig_v5",
-          "/media/carruthers/mnt2/parascape/cluster_fig_v6", "/media/carruthers/mnt2/parascape/cluster_fig_v7"):
-    if p not in sys.path:
-        sys.path.insert(0, p)
+# the repo copies only (one implementation; the cluster_fig_v* folders hold frozen copies)
+for p in (os.path.dirname(os.path.dirname(HERE)), HERE):
+    if p in sys.path:
+        sys.path.remove(p)
+    sys.path.insert(0, p)
 import fig_cluster_v4 as V4  # noqa: E402
 import fig_label_transfer_v5 as V5  # noqa: E402
+sys.path.remove(HERE)
+sys.path.insert(0, HERE)              # v5/v6 add the frozen folders; the repo stays first
 import fig_label_transfer_v6 as V6  # noqa: E402
+sys.path.remove(HERE)
+sys.path.insert(0, HERE)              # v5/v6 add the frozen folders; the repo stays first
 import fig_label_transfer_v7 as V7  # noqa: E402
+assert all(os.path.dirname(os.path.abspath(m.__file__)) == HERE for m in (V4, V5, V6, V7)), "frozen figure copies imported"
 
 sfs = V4.sfs
 import matplotlib  # noqa: E402
@@ -271,7 +277,13 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", default=OUT)
     ap.add_argument("--only", default="fig1,fig2,figS")
+    ap.add_argument("--e22", default=None, help="label benchmark run (parascape.label_benchmark.run_benchmark)")
+    ap.add_argument("--curves", default=None, help="precision-recall tables (label_benchmark.precision_recall)")
     args = ap.parse_args(argv)
+    if args.e22:
+        V7.E22 = args.e22
+    if args.curves:
+        V7.V7DATA = args.curves
     V4.style()
     path = os.path.join(args.out, "numbers_v8.json")
     allnums = json.load(open(path)) if os.path.exists(path) else {}

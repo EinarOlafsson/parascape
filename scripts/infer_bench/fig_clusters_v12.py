@@ -11,6 +11,10 @@ C  small MDE maps of the clusters that stay compact on the map: 15-150 genes wit
    their 15 nearest map neighbours in the cluster), and a significantly enriched label; those members drawn,
    label carriers navy, uncharacterised teal
 
+Every number comes from the package (`parascape.cluster_search.figure2_data` on a search directory written by
+`parascape.cluster_search`, PARASCAPE_E24_RUN); cluster names are the most significantly enriched label value
+(`cluster_search.cluster_names`) and the compact clusters `cluster_search.compact_clusters`. This script only draws.
+
     python -I fig_clusters_v12.py [--out DIR]
 """
 from __future__ import annotations
@@ -18,13 +22,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import pickle
 import sys
 
 import numpy as np
 import pandas as pd
 
-for p in ("/media/carruthers/mnt2/parascape/cluster_fig_v4",):
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+for p in ("/media/carruthers/mnt2/parascape/cluster_fig_v4", ROOT):
     if p not in sys.path:
         sys.path.insert(0, p)
 import fig_cluster_v4 as V4  # noqa: E402
@@ -33,57 +37,28 @@ sfs = V4.sfs
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 
-OUT = "/media/carruthers/mnt2/parascape/cluster_fig_v12"
-E24 = "/media/carruthers/mnt2/parascape/infer_bench/E24_2026_12_01/run"
+OUT = "/media/carruthers/mnt2/parascape/cluster_fig_v12_prov"
+E24 = os.environ.get("PARASCAPE_E24_RUN", "/media/carruthers/mnt2/parascape/infer_bench/E24_prov_2026_12_02/run")
 MDE_MAP = "b_pca99__MDE__n_neighbors10"
 PHATE_MAP = "b_pca99__PHATE__knn30_t10_gamma0_decay40"
-PAIR_SETS = ("crosslink (XL-MS, measured)", "STRING, measured in Toxoplasma", "CORUM, copied by orthology")
 KNOWN, UNCHAR, LIGHT, BG = sfs.NAVY, sfs.TEAL, "#D9D9D9", sfs.BACKGROUND
 COLOURS = ["#B02418", "#E8912A", "#35A7DE", "#1E7D3C", "#6B3F9E", "#C2185B", "#2B4E9B", "#0A9878"]
-#: cluster names from their most significantly enriched label (hypergeometric test; see the legend)
-NAMES = {5: "ribosome/RNP", 23: "DNA replication", 18: "mitochondrion", 8: "pre-mRNA splicing",
-         22: "spliceosome C complex", 15: "20S proteasome", 12: "nucleus (non-chromatin)",
-         28: "eIF3 complex", 24: "nucleolus", 20: "micronemes", 29: "rhoptries", 30: "cytosol",
-         33: "translation initiation"}
-#: compact clusters (rule in the docstring) and the label value drawn in navy
-COMPACT = [(20, "hyperLOPIT niche", "micronemes"),
-           (22, "KEGG pathway (copied by orthology)", "Spliceosome (tgo03040)"),
-           (24, "hyperLOPIT niche", "nucleolus"),
-           (29, "hyperLOPIT niche", "rhoptries 1"),
-           (30, "hyperLOPIT niche (copied by orthology)", "cytosol")]
-
-
-def core(X, cl, metric="euclidean"):
-    from sklearn.neighbors import NearestNeighbors
-    _d, ind = NearestNeighbors(n_neighbors=16, metric=metric).fit(X).kneighbors(X)
-    return (cl[ind[:, 1:]] == cl[:, None]).mean(axis=1) > 0.5
+#: the names and compact clusters v12 typed in by hand; kept only to report whether the package agrees
+NAMES_V12 = {5: "ribosome/RNP", 23: "DNA replication", 18: "mitochondrion", 8: "pre-mRNA splicing",
+             22: "spliceosome C complex", 15: "20S proteasome", 12: "nucleus (non-chromatin)",
+             28: "eIF3 complex", 24: "nucleolus", 20: "micronemes", 29: "rhoptries", 30: "cytosol",
+             33: "translation initiation"}
+COMPACT_V12 = [20, 22, 24, 29, 30]
+NAMES: dict = {}
 
 
 def load():
-    m = pickle.load(open(os.path.join(E24, "meta.pkl"), "rb"))
-    rows = m["rows"]
-    C = pd.read_csv(os.path.join(E24, "mde_best.csv"))
-    assert (C["gene_id"].to_numpy() == m["ids"][rows]).all()
-    cl = C["cluster"].to_numpy()
-    X_mde = np.load(os.path.join(E24, "maps", MDE_MAP + ".npy"))
-    X_ph = np.load(os.path.join(E24, "maps", PHATE_MAP + ".npy"))
-    E = np.load(os.path.join(E24, "inputs.npz"))["a_whitened424"]
-    pc = core(E, cl, "cosine")
-    mc = core(X_mde, cl)
-    P = np.unique(np.sort(np.vstack([m["pairs"][k] for k in PAIR_SETS]), axis=1), axis=0)
-    return m, rows, cl, X_mde, X_ph, pc, mc, P
-
-
-def scores(cl, P):
-    N = len(cl)
-    same = cl[P[:, 0]] == cl[P[:, 1]]
-    out = []
-    for k, n in pd.Series(cl).value_counts().sort_index().items():
-        obs = int((same & (cl[P[:, 0]] == k)).sum())
-        exp = len(P) * n * (n - 1) / (N * (N - 1))
-        out.append({"cluster": int(k), "genes": int(n), "pairs_inside": obs, "pairs_expected": exp,
-                    "enrichment": obs / exp if exp else np.nan})
-    return pd.DataFrame(out).set_index("cluster")
+    """Every number of the figure from `parascape.cluster_search.figure2_data` (one implementation)."""
+    from parascape import cluster_search as CS
+    F = CS.figure2_data(E24, MDE_MAP, PHATE_MAP)
+    NAMES.clear()
+    NAMES.update(F["names"])
+    return F
 
 
 def limits(X, q=0.004, pad=0.04):
@@ -109,10 +84,14 @@ def map_panel(ax, X, cl, top, title, xlab, ylab):
 
 
 def figure2(nums):
-    m, rows, cl, X_mde, X_ph, pc, mc, P = load()
-    S = scores(cl, P)
-    top = list(S[S["pairs_inside"] >= 20].sort_values("enrichment", ascending=False).index[:8])
-    W, H = 7.5, 6.85
+    F = load()
+    m, rows, cl, X_mde, X_ph = F["meta"], F["rows"], F["cl"], F["X_mde"], F["X_phate"]
+    pc, mc, P, S, top = F["profile_core"], F["map_core"], F["pairs"], F["enrichment"], F["top"]
+    C = F["compact"]
+    COMPACT = [(int(r.cluster), r.label, r.value) for r in C[C["enriched"]].itertuples()]
+    s2 = 1.20
+    extra_rows = max(0, -(-len(COMPACT) // 3) - 2)       # panel C grows by a row per three more compact clusters
+    W, H = 7.5, 6.85 + extra_rows * (s2 + 0.42)
     fig = sfs.figure(W, H)
     t = H - 0.30
     size = 2.50
@@ -149,7 +128,6 @@ def figure2(nums):
                                         "enrichment": round(float(S.loc[k, "enrichment"]), 1)} for k in top}
 
     # C compact clusters on small MDE maps
-    s2 = 1.20
     cx0 = 2.95
     xl, yl = limits(X_mde)
     hyp = m["hyp"][rows]
@@ -180,7 +158,8 @@ def figure2(nums):
     fig.legend(handles=[Line2D([], [], ls="", marker="o", ms=4, color=KNOWN, alpha=0.9, label="carries the label"),
                         Line2D([], [], ls="", marker="o", ms=4, color=UNCHAR, alpha=0.9, label="uncharacterised"),
                         Line2D([], [], ls="", marker="o", ms=4, color=sfs.CONTROL, alpha=0.8, label="other member")],
-               loc="upper left", bbox_to_anchor=((cx0 + 2 * (s2 + 0.25)) / W, (btop - 0.10 - s2 - 0.42 - 0.15) / H),
+               loc="upper left", bbox_to_anchor=((0.30) / W, (btop - hB - 1.25) / H) if len(COMPACT) > 5 else
+               ((cx0 + 2 * (s2 + 0.25)) / W, (btop - 0.10 - s2 - 0.42 - 0.15) / H),
                ncol=1, frameon=False, handletextpad=0.3, labelspacing=0.6)
     V4.letter(fig, cx0 - 0.30, btop + 0.25, "C")
     allc = pd.Series(cl).value_counts()
@@ -188,6 +167,10 @@ def figure2(nums):
                                 if 15 <= allc[k] <= 150 and ((cl == k) & pc & mc).sum() >= 15}
     nums["clusters"] = int(len(allc))
     nums["pairs_total"] = int(len(P))
+    nums["winner"] = F["winner"]
+    nums["compact_table"] = C.round(6).to_dict("records")
+    nums["names_vs_v12"] = {int(k): {"computed": NAMES.get(int(k)), "v12": v} for k, v in NAMES_V12.items()}
+    nums["compact_vs_v12"] = {"computed": [c[0] for c in COMPACT], "v12": COMPACT_V12}
     return fig
 
 

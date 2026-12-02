@@ -79,6 +79,11 @@
   - The watchdog and self-healing timers must restart a dead chain without an agent. An
     agent only reviews, commits and decides when tokens are available again.
 
+- Figure data from the package (Einar, 2026-12-01): every number shown in a figure is the output of a
+  parascape module function (the one the app uses), never of code that lives only in a benchmark or figure
+  script. `scripts/infer_bench/` and figure scripts call the package (`infer_benchmark`, `label_benchmark`,
+  `cluster_search`, `cluster_validation`, `confounders`) and only plot; each figure records its provenance.
+
 ## Hugging Face: where ParaScape data is hosted, and how to authenticate (2026-11-19)
 
 All ParaScape data is hosted on Hugging Face in Einar's own account, not on GitHub

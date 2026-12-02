@@ -6,7 +6,9 @@ A  one heatmap per clustering family: rows = input x kNN (HDBSCAN: input x min s
 B  maps: known-pair AUROC (held-out pairs) and trustworthiness (k 30) for every map setting, box plots per method.
 C  the PHATE settings grid: rows = input x kNN, columns = t x gamma; colour = known-pair AUROC (held-out pairs).
 
-Data: infer_bench/E24_2026_12_01/run/hyperparameter_grid.csv and results.json.
+Data: hyperparameter_grid.csv and results.json as `parascape.cluster_search.run_grid_search` writes them (the same
+search the app runs from Infer, "Search clustering settings"); PARASCAPE_E24_RUN names the search directory. This
+script only arranges and draws those numbers.
 
     python -I fig_hyperparams_v11.py [--out DIR]
 """
@@ -33,8 +35,8 @@ from matplotlib.colors import Normalize  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import Rectangle  # noqa: E402
 
-OUT = "/media/carruthers/mnt2/parascape/cluster_fig_v11"
-E24 = "/media/carruthers/mnt2/parascape/infer_bench/E24_2026_12_01/run"
+OUT = "/media/carruthers/mnt2/parascape/cluster_fig_v12_prov"
+E24 = os.environ.get("PARASCAPE_E24_RUN", "/media/carruthers/mnt2/parascape/infer_bench/E24_prov_2026_12_02/run")
 YGB = plt.get_cmap("YlGnBu")
 INPUT_NAME = {"a_whitened424": "whitened", "b_pca99": "PCA 99 %", "d_top50": "50 PCs", "d_top50w": "50 PCs, whitened"}
 INPUTS = list(INPUT_NAME)
@@ -143,7 +145,8 @@ def figure(nums):
                       rng=np.random.default_rng(j))
         b = Mp[Mp["map"] == best]
         if len(b):
-            ax.scatter([0], [b[col].iloc[0]], s=22, facecolor="none", edgecolor="black", lw=1.0, zorder=5)
+            ax.scatter([MAP_ORDER.index(b["method"].iloc[0])], [b[col].iloc[0]], s=22, facecolor="none",
+                       edgecolor="black", lw=1.0, zorder=5)
         ax.axhline(0.5, **sfs.REFLINE) if col == "pair_auc_heldout" else None
         ax.set_xticks(range(len(MAP_ORDER)))
         ax.set_xticklabels(MAP_ORDER, rotation=45, ha="right", rotation_mode="anchor")

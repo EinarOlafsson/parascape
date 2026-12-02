@@ -35,27 +35,10 @@ import e0_harness as H  # noqa: E402
 import e10_ops_ledger as E10  # noqa: E402
 
 LABELS = "/media/carruthers/mnt2/parascape/labels/interaction_2026_11_25"
+from parascape.infer_benchmark import pair_sets  # noqa: E402,F401  (one implementation)
 DECOYS = 5
 SEED = 12
 
-
-def pair_sets(idx: dict) -> dict:
-    out = {}
-    xl = pd.read_parquet(os.path.join(ROOT, "parascape", "data", "crosslink_models.parquet"))
-    out["crosslink (XL-MS, measured)"] = xl[["gene_a", "gene_b"]]
-    s = pd.read_parquet(os.path.join(LABELS, "pairs_string_measured_in_toxoplasma.parquet"))
-    out["STRING, measured in Toxoplasma"] = s[["gene_a", "gene_b"]]
-    s = pd.read_parquet(os.path.join(LABELS, "pairs_string_copied_by_orthology.parquet"))
-    out["STRING, copied by orthology"] = s.loc[s["combined_score"] >= 700, ["gene_a", "gene_b"]]
-    c = pd.read_parquet(os.path.join(LABELS, "pairs_corum_copied_by_orthology.parquet"))
-    out["CORUM, copied by orthology"] = c[["gene_a", "gene_b"]]
-    clean = {}
-    for k, t in out.items():
-        a = t["gene_a"].astype(str).map(idx); b = t["gene_b"].astype(str).map(idx)
-        ok = a.notna() & b.notna() & (a != b)
-        P = np.unique(np.sort(np.c_[a[ok].astype(int), b[ok].astype(int)], axis=1), axis=0)
-        clean[k] = P
-    return clean
 
 
 def decoys(P: np.ndarray, known: set, degree: np.ndarray, eligible: np.ndarray, rng) -> np.ndarray:

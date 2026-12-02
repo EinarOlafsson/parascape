@@ -48,64 +48,10 @@ REPS = ("current", "a", "a2", "b", "c", "d")
 VIEW = {"a": ["rna_samples"], "a2": ["rna_conditions"], "b": ["rna_centred"], "c": ["rna_contrasts"],
         "d": ["rna_centred", "rna_contrasts"]}
 KEY = {"a": "a", "a2": "a2", "b": "b", "c": "c"}
+from parascape.known_sets import control_scores, kept_together, permute, positive_controls  # noqa: E402,F401  (one implementation)
 
 
 # ------------------------------------------------------------------------------------------- positive controls
-def positive_controls(nodes: pd.DataFrame) -> dict:
-    """{name: gene indices} of the sets that must cluster together (annotation, never features)."""
-    prod = nodes["product"].astype(str).str.lower()
-    niche = nodes["lopit_unified"].astype(str)
-    kegg = pd.read_csv(os.path.join(os.path.dirname(os.path.dirname(HERE)), "parascape", "data",
-                                    "interaction_labels", "kegg_pathway_label.tsv"), sep="\t")
-    kegg = kegg.set_index("gene_id")["label"].reindex(nodes["gene_id"].astype(str)).astype(str).to_numpy()
-    ribo = prod.str.contains("ribosomal protein")
-    sets = {
-        "cytoplasmic ribosome": (kegg == "Ribosome (tgo03010)") & ~niche.isin(["apicoplast", "mitochondrion"]).to_numpy(),
-        "proteasome": kegg == "Proteasome (tgo03050)",
-        "IMC and glideosome": prod.str.contains(r"inner membrane complex|\bimc\d*\b|glideosome|gliding|gap4[05]|gap50|"
-                                                r"myosin a\b|mlc1", regex=True).to_numpy(),
-        "rhoptry": prod.str.contains(r"rhoptry|\brop\d+|\bron\d+", regex=True).to_numpy(),
-        "microneme": prod.str.contains(r"microneme|\bmic\d+", regex=True).to_numpy(),
-        "apicoplast ribosome": (ribo & (niche == "apicoplast")).to_numpy(),
-        "mitochondrial ribosome": (ribo & (niche == "mitochondrion")).to_numpy(),
-    }
-    out = {k: np.flatnonzero(v) for k, v in sets.items() if np.sum(v) >= 5}
-    if "cellcycle_phase" in nodes:
-        for ph in ("G1a", "G1b", "S", "M", "C"):
-            m = np.flatnonzero(nodes["cellcycle_phase"].astype(str).to_numpy() == ph)
-            if len(m) >= 5:
-                out[f"cell-cycle {ph}"] = m
-    return out
-
-
-def kept_together(part, idx):
-    m = idx[part[idx] >= 0]
-    if len(m) < 2:
-        return np.nan
-    c = np.bincount(part[m])
-    return float((c * (c - 1)).sum() / (len(m) * (len(m) - 1)))
-
-
-def permute(part, rng):
-    out = part.copy()
-    on = part >= 0
-    out[on] = rng.permutation(part[on])
-    return out
-
-
-def control_scores(part, sets, n_null=30, seed=0):
-    rng = np.random.default_rng(seed)
-    nulls = [permute(part, rng) for _ in range(n_null)]
-    rows = []
-    for name, idx in sets.items():
-        real = kept_together(part, idx)
-        null = float(np.nanmean([kept_together(p, idx) for p in nulls]))
-        sh = kept_together(nulls[0], idx)
-        rows.append({"control": name, "genes": int(len(idx)), "kept_together": real, "null": null,
-                     "ratio": real / null if null > 0 else np.nan, "shuffled_genes": sh,
-                     "shuffled_ratio": sh / null if null > 0 else np.nan})
-    return rows
-
 
 # ------------------------------------------------------------------------------------------- pair metrics
 def pair_metrics(part, y, keep):

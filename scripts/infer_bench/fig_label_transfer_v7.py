@@ -29,12 +29,15 @@ import numpy as np
 import pandas as pd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-for p in (HERE, "/media/carruthers/mnt2/parascape/cluster_fig_v4", "/media/carruthers/mnt2/parascape/cluster_fig_v5",
-          "/media/carruthers/mnt2/parascape/cluster_fig_v6"):
-    if p not in sys.path:
-        sys.path.insert(0, p)
+# the repo copies only (one implementation; the cluster_fig_v* folders hold frozen copies)
+for p in (os.path.dirname(os.path.dirname(HERE)), HERE):
+    if p in sys.path:
+        sys.path.remove(p)
+    sys.path.insert(0, p)
 import fig_cluster_v4 as V4  # noqa: E402
 import fig_label_transfer_v5 as V5  # noqa: E402
+sys.path.remove(HERE)
+sys.path.insert(0, HERE)              # v5/v6 add the frozen folders; the repo stays first
 import fig_label_transfer_v6 as V6  # noqa: E402
 
 sfs = V4.sfs
@@ -169,8 +172,9 @@ def figure1(nums):
     G = pd.read_csv(os.path.join(V7DATA, "compartment_confusion_genes.csv"))
     order = ["nucleus", "cytosol", "mitochondrion", "apicoplast", "ER", "Golgi / vesicles", "apical secretory",
              "pellicle / PM / IMC"]
-    X = pd.crosstab(G["known"], G["predicted"]).reindex(index=order, columns=order, fill_value=0)
-    R = X.div(X.sum(axis=1).replace(0, np.nan), axis=0).to_numpy(float)
+    from parascape import label_benchmark as LB
+    X = pd.crosstab(G["known"], G["predicted"]).reindex(index=order, columns=order, fill_value=0)  # counts, legend
+    R = LB.confusion_matrix(G, order).to_numpy(float)
     cell = 0.165
     etop = btop - n * sfs.SLOT_IN - 0.62
     ex = 5.52

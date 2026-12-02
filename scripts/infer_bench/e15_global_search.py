@@ -39,40 +39,15 @@ import e7_inference as E7  # noqa: E402
 import e10_ops_ledger as E10  # noqa: E402
 import e11_optimize as E11  # noqa: E402
 
-LABELS = ("host-facing (papers)", "effect on host", "hyperLOPIT niche", "compartment (papers)",
-          "enzymatic function (EC class)", "cell-cycle phase", "interaction module (STRING, measured in Toxoplasma)",
-          "interaction module (STRING, copied by orthology)", "complex (CORUM human, copied by orthology)",
-          "KEGG pathway (copied by orthology)", "hyperLOPIT niche (copied by orthology)")
+from parascape.infer_benchmark import LABELS  # noqa: E402  (one implementation)
 
 
 def setup(shuffled: bool):
-    nodes, views, extra, L = H.load()
-    L.update(E1.added_labels(nodes))
-    fam = H.families(nodes)
-    fin = E7.final_split(fam)
-    dev = ~fin
-    labels = {}
-    for i, name in enumerate(LABELS):
-        y, kind, _t = L[name]
-        y = np.asarray(y, dtype=object)
-        if shuffled:
-            m = dev & pd.notna(y)
-            y = y.copy()
-            y[m] = np.random.default_rng(4242 + i).permutation(y[m])
-        labels[name] = (y, kind)
-    # One strategy for every label, so every column that is circular for ANY label is left out (the union of the
-    # per-label exclusions E8/E11 apply): the place view, the cell-cycle columns, ... A strategy may not win a label
-    # by weighting that label's own measurement.
-    drop = set()
-    for name in LABELS:
-        drop |= set(H.IM.exclusions(L[name][2], views))
-    views = {v: [c for c in cols if c not in drop] for v, cols in views.items()}
-    views = {v: cols for v, cols in views.items() if cols}
+    """The benchmark ground (`parascape.infer_benchmark.setup`) plus E11's column pool for this search."""
+    from parascape import infer_benchmark as IB
+    nodes, views, extra, labels, drop, dev, fin, folds, _L = IB.setup(shuffled)
     D = E11.Data(nodes, views, extra, drop)
-    inner = H.family_folds(fam, 3, 7)
-    folds = [(dev & (inner != f), dev & (inner == f)) for f in range(3)]
     view_names = list(views) + list(extra)
-    print(f"{len(drop)} circular columns left out; views: {', '.join(views)}", flush=True)
     return nodes, views, extra, labels, D, dev, fin, folds, view_names
 
 
@@ -131,10 +106,8 @@ def partition(D, nodes, views, extra, cfg, seed=0, col_rng=None):
 
 
 def score(full, labels, train, val):
-    f1 = {n: E11.recovery_f1(full, y, kind, train, val)[0] for n, (y, kind) in labels.items()}
-    on = full[full >= 0]
-    largest = float(np.bincount(on).max() / len(on)) if len(on) else 1.0
-    return float(np.nanmean(list(f1.values()))), f1, largest
+    from parascape.infer_benchmark import score_partition
+    return score_partition(full, labels, train, val)
 
 
 def evaluate(ctx, cfg, folds_idx, seed=0):

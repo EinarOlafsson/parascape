@@ -65,11 +65,20 @@ MIN_TRAIN = 3
 SEEDS_CTRL = (0, 1, 2)
 COVERAGES = (0.10, 0.25, 0.50)
 THRESHOLDS = (0.5, 0.6, 0.7, 0.8, 0.9)
-FORBIDDEN = ("lit_", "n_papers", "string_", "corum", "kegg", "ortholopit", "compartment", "lopit",
-             "cellcycle", "host_facing", "screen_any_phenotype", "ec_number")
-ORTHO_LABELS = ("hyperLOPIT niche (copied by orthology)", "KEGG pathway (copied by orthology)",
-                "interaction module (STRING, copied by orthology)", "complex (CORUM human, copied by orthology)")
 STAGES = ("features", "tasks", "score", "figure")
+# One implementation (Einar 2026-12-01): learners, stacking and scoring live in the package
+# (parascape.methods, parascape.label_benchmark); this script keeps its own arms (time split, gene shuffles).
+from parascape import label_benchmark as LB  # noqa: E402
+from parascape import methods as _M  # noqa: E402
+from parascape.infer_benchmark import ORTHO_LABELS  # noqa: E402,F401
+from parascape.label_benchmark import (FORBIDDEN, best_threshold, classes_of, decide, onehot, prf,  # noqa: E402,F401
+                                       view_pca)
+knn_probs, spread_probs, gbm_probs, lr_probs = _M.knn_votes, _M.label_spreading, _M.boost_proba, _M.stack_proba
+
+
+def run_split(F, name, y, train, test, folds, arm=None, extra_place=False, per_view_gbm=True):
+    """`label_benchmark.run_split` (the arm name is not used by the learners)."""
+    return LB.run_split(F, name, y, train, test, folds, extra_place=extra_place, per_view_gbm=per_view_gbm)
 
 
 # ============================================================================================ features
@@ -155,166 +164,6 @@ def time_labels(ids):
 
 
 # ============================================================================================ models
-def classes_of(y, train):
-    c = pd.Series(y[train & pd.notna(y)]).value_counts()
-    return c
-
-
-def knn_probs(X, y, train, test, classes, k=K, metric="cosine"):
-    """Vote shares of the k nearest training genes; genes X does not cover get the training prior."""
-    from sklearn.neighbors import NearestNeighbors
-    prior = np.array([(y[train] == c).mean() for c in classes])
-    P = np.tile(prior, (int(test.sum()), 1))
-    ok = ~np.isnan(X).any(axis=1)
-    tr = np.flatnonzero(train & ok & pd.notna(y))
-    te = np.flatnonzero(ok[test])
-    if len(tr) <= k or not len(te):
-        return P
-    nn = NearestNeighbors(n_neighbors=k, metric=metric).fit(X[tr])
-    dist, ind = nn.kneighbors(X[np.flatnonzero(test)[te]])
-    ytr = y[tr][ind]
-    if k == 1:                                          # nearest neighbour: similarity-weighted one-hot
-        sim = np.clip(1 - dist[:, 0], 0, 1)[:, None]
-        oh = np.stack([(ytr[:, 0] == c) for c in classes], axis=1).astype(float)
-        P[te] = sim * oh + (1 - sim) * prior
-    else:
-        P[te] = np.stack([(ytr == c).mean(axis=1) for c in classes], axis=1)
-    return P
-
-
-def spread_probs(E, rows, y, train, test, classes):
-    from sklearn.semi_supervised import LabelSpreading
-    prior = np.array([(y[train] == c).mean() for c in classes])
-    P = np.tile(prior, (int(test.sum()), 1))
-    code = {c: i for i, c in enumerate(classes)}
-    lab = np.full(len(rows), -1)
-    tr = train[rows] & pd.notna(y[rows])
-    lab[tr] = [code.get(v, -1) for v in y[rows][tr]]
-    m = LabelSpreading(kernel="knn", n_neighbors=K, alpha=0.5, max_iter=60).fit(E, lab)
-    D = np.zeros((len(rows), len(classes)))
-    D[:, m.classes_[m.classes_ >= 0]] = m.label_distributions_[:, m.classes_ >= 0]
-    full = np.full((len(y), len(classes)), np.nan)
-    full[rows] = D
-    sub = full[test]
-    good = ~np.isnan(sub).any(axis=1) & (sub.sum(axis=1) > 0)
-    P[good] = sub[good] / sub[good].sum(axis=1, keepdims=True)
-    return P
-
-
-def gbm_probs(X, y, train, test, classes, seed=0):
-    from sklearn.ensemble import HistGradientBoostingClassifier
-    prior = np.array([(y[train] == c).mean() for c in classes])
-    tr = train & pd.notna(y) & np.isin(y, classes) & ~np.isnan(X).all(axis=1)
-    keep = [c for c in classes if (y[tr] == c).sum() >= MIN_TRAIN]
-    P = np.tile(prior, (int(test.sum()), 1)) * 0
-    if len(keep) < 2:
-        return np.tile(prior, (int(test.sum()), 1))
-    tr &= np.isin(y, keep)
-    m = HistGradientBoostingClassifier(max_iter=150, learning_rate=0.08, max_leaf_nodes=15, min_samples_leaf=15,
-                                       l2_regularization=1.0, class_weight="balanced", early_stopping=False,
-                                       random_state=seed)
-    m.fit(X[tr], y[tr].astype(str))
-    pr = m.predict_proba(X[test])
-    for j, c in enumerate(m.classes_):
-        P[:, classes.index(c)] = pr[:, j]
-    return P
-
-
-def lr_probs(Z, y, train, test, classes, C=0.5):
-    """Logistic regression (balanced) on meta features or one-hot columns."""
-    from sklearn.linear_model import LogisticRegression
-    prior = np.array([(y[train] == c).mean() for c in classes])
-    tr = train & pd.notna(y) & np.isin(y, classes)
-    keep = [c for c in classes if (y[tr] == c).sum() >= 2]
-    if len(keep) < 2 or Z.shape[1] == 0:
-        return np.tile(prior, (int(test.sum()), 1))
-    tr &= np.isin(y, keep)
-    m = LogisticRegression(C=C, class_weight="balanced", max_iter=3000)
-    m.fit(Z[tr], y[tr].astype(str))
-    pr = m.predict_proba(Z[test])
-    P = np.zeros((int(test.sum()), len(classes)))
-    for j, c in enumerate(m.classes_):
-        P[:, classes.index(c)] = pr[:, j]
-    return P
-
-
-def view_pca(blocks):
-    """Per-view PCA (<= VIEW_PCA components) on covered genes; uncovered genes stay NaN."""
-    from sklearn.decomposition import PCA
-    out = {}
-    for v, B in blocks.items():
-        ok = ~np.isnan(B).any(axis=1)
-        k = min(VIEW_PCA, B.shape[1], max(int(ok.sum()) - 1, 1))
-        Z = np.full((len(B), k), np.nan, np.float32)
-        Z[ok] = PCA(n_components=k, random_state=0).fit_transform(B[ok]) if B.shape[1] > k else B[ok]
-        out[v] = Z
-    return out
-
-
-def onehot(ortho, skip):
-    cols = []
-    for n, v in ortho.items():
-        if n == skip:
-            continue
-        s = pd.Series(v).astype(object)
-        vc = s.value_counts()
-        for c in vc.index[vc >= 5]:
-            cols.append((s == c).to_numpy(float))
-    return np.stack(cols, axis=1) if cols else np.zeros((len(next(iter(ortho.values()))), 0))
-
-
-def run_split(F, name, y, train, test, folds, arm, extra_place=False, per_view_gbm=True):
-    """Every method on one split: OOF predictions over training genes (family folds) and test predictions.
-
-    Returns {method: (P_oof over train genes, P_test)} and the class list."""
-    classes = list(classes_of(y, train).index)
-    Vp = F["vpca"]
-    Xg = np.hstack([Vp[v] for v in Vp])
-    if extra_place and F["place_pca"] is not None:
-        Xg = np.hstack([Xg, F["place_pca"]])
-    O = F["ortho_oh"].get(name)
-    tri = np.flatnonzero(train)
-    res = {}
-
-    def both(fn):
-        oof = np.full((len(tri), len(classes)), np.nan)
-        for f in np.unique(folds[tri]):
-            te_m = np.zeros(len(y), bool); te_m[tri[folds[tri] == f]] = True
-            tr_m = train & ~te_m
-            oof[folds[tri] == f] = fn(tr_m, te_m)
-        return oof, fn(train, test)
-
-    res["knn_int"] = both(lambda a, b: knn_probs(F["Efull"], y, a, b, classes))
-    res["lp_int"] = both(lambda a, b: spread_probs(F["E"], F["rows"], y, a, b, classes))
-    res["gbm"] = both(lambda a, b: gbm_probs(Xg, y, a, b, classes))
-    for v in Vp:
-        res[f"knn:{v}"] = both(lambda a, b, v=v: knn_probs(Vp[v], y, a, b, classes))
-        if per_view_gbm:
-            res[f"gbm:{v}"] = both(lambda a, b, v=v: gbm_probs(Vp[v], y, a, b, classes))
-    if "esm" in Vp:
-        res["esm_1nn"] = both(lambda a, b: knn_probs(F["blocks"]["esm"], y, a, b, classes, k=1))
-    if O is not None and O.shape[1]:
-        res["ortho"] = both(lambda a, b: lr_probs(O, y, a, b, classes))
-    # stacks: meta features = OOF base predictions on training genes, test-fit predictions on test genes
-    def stack(keys):
-        Ztr = np.hstack([res[k][0] for k in keys])
-        Zte = np.hstack([res[k][1] for k in keys])
-        Z = np.zeros((len(y), Ztr.shape[1])); Z[tri] = Ztr
-        te_idx = np.flatnonzero(test); Z[te_idx] = Zte
-        oof = np.full((len(tri), len(classes)), np.nan)
-        for f in np.unique(folds[tri]):
-            te_m = np.zeros(len(y), bool); te_m[tri[folds[tri] == f]] = True
-            oof[folds[tri] == f] = lr_probs(Z, y, train & ~te_m, te_m, classes)
-        return oof, lr_probs(Z, y, train, test, classes)
-    vk = [f"knn:{v}" for v in Vp]
-    res["stack_views"] = stack(vk)
-    if per_view_gbm:
-        res["stack_views_gbm"] = stack([f"gbm:{v}" for v in Vp])
-    res["stack_all"] = stack(vk + ["gbm", "knn_int", "lp_int"])
-    if "ortho" in res:
-        res["stack_all_ortho"] = stack(vk + ["gbm", "knn_int", "lp_int", "ortho"])
-    return res, classes
-
 
 # ============================================================================================ tasks
 def load_features(out):
@@ -427,47 +276,6 @@ def run_tasks(out, jobs, log, only=None):
 
 
 # ============================================================================================ scoring
-def decide(P, classes, kind, rule, thr=None, prior=None):
-    """(predicted class index or -1 for no call, confidence of that call). rule "prior": votes divided by
-    the training frequency of each class (balanced), then renormalised."""
-    if kind == "binary":
-        pos = classes.index(classes[-1])                    # minority class in training, as recovery_f1
-        conf = P[:, pos]
-        return np.where(conf >= thr, pos, -1), conf
-    Q = P / np.maximum(prior, 1e-9)[None, :] if rule == "prior" else P
-    Q = Q / np.maximum(Q.sum(axis=1, keepdims=True), 1e-12)
-    return Q.argmax(axis=1), Q.max(axis=1)
-
-
-def prf(pred, y, classes, kind):
-    """Macro precision, recall, F1 with the recovery_f1 conventions (binary: the minority class only;
-    a class absent from the test genes scores F1 0)."""
-    cl = [classes[-1]] if kind == "binary" else classes
-    Ps, Rs, F1 = [], [], []
-    for c in cl:
-        j = classes.index(c)
-        truth = y == c
-        pr = pred == j
-        tp = int((truth & pr).sum())
-        p = tp / pr.sum() if pr.sum() else 0.0
-        r = tp / truth.sum() if truth.sum() else np.nan
-        Ps.append(p)
-        if np.isfinite(r):
-            Rs.append(r)
-        F1.append(2 * p * r / (p + r) if (p + r) and np.isfinite(r) else 0.0)
-    return float(np.mean(Ps)), float(np.mean(Rs)) if Rs else np.nan, float(np.mean(F1))
-
-
-def best_threshold(conf, truth):
-    best, bt = -1, 0.5
-    for t in np.unique(np.quantile(conf, np.linspace(0.5, 0.995, 120))):
-        pr = conf >= t
-        tp = (pr & truth).sum()
-        f = 2 * tp / (pr.sum() + truth.sum()) if (pr.sum() + truth.sum()) else 0
-        if f > best:
-            best, bt = f, t
-    return bt
-
 
 def coverage_precision(conf, correct, called, kind, n_pos):
     out = {}
