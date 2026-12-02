@@ -57,15 +57,16 @@ def condition_key(label: str) -> str:
     return x.strip() or str(label)
 
 
-def load_runs(root: str | None = None, genes=None, log=None):
+def load_runs(root: str | None = None, genes=None, log=None, reference: str = REFERENCE):
     """All runs of the snapshot: (log2 TPM + 1 genes x runs, run table with QC numbers).
 
-    The run table: run, study, condition, read_count, parasite_reads, parasite_rate, host_share."""
+    `reference`: the quantification build (the Toxoplasma competitive build by default; "Pf3D7_host" for the
+    Plasmodium snapshot). The run table: run, study, condition, read_count, parasite_reads, parasite_rate, host_share."""
     from . import expression_contrast as X
     root = root or default_root()
     log = log or (lambda *_a: None)
     have = X.available(root)
-    have = have[(have.quantifier == QUANTIFIER) & ((have.reference == REFERENCE) | (have.convention == REFERENCE))]
+    have = have[(have.quantifier == QUANTIFIER) & ((have.reference == reference) | (have.convention == reference))]
     mats, runs = [], []
     for study, built in zip(have.study, have.reference):
         try:
