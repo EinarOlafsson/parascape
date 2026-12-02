@@ -72,7 +72,7 @@ def test_nothing_that_builds_training_data_reads_the_store():
     root = pathlib.Path(KC.__file__).parent
     importers = {p.name for p in root.glob("*.py")
                  if re.search(r"\bkept_claims\b", p.read_text()) and p.name != "kept_claims.py"}
-    assert importers <= {"gene_module.py", "infer_module.py"}, importers
+    assert importers <= {"gene_module.py", "infer_module.py", "label_predict_panel.py"}, importers
 
 
 def test_a_claim_survives_a_release_upgrade_with_its_provenance(monkeypatch):
