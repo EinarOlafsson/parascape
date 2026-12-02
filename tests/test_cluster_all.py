@@ -171,3 +171,16 @@ def test_label_transfer_predicts_held_out_families_and_shuffled_labels_do_not(pl
     sh = CA.predict_labels(nodes, {"group": ys}, fam, extras={}, expression=())
     k = sh["known"].notna()
     assert (sh.loc[k, "predicted"] == sh.loc[k, "known"]).mean() < 0.6
+
+
+def test_leiden_is_the_default_and_finds_the_planted_groups(planted):
+    from sklearn.metrics import adjusted_rand_score
+    nodes, g, _truth = planted
+    assert CA.DEFAULT_METHOD == "leiden" and CA.RESOLUTION["leiden"] == 4.0
+    r = CA.cluster_all(nodes, extras={}, expression=(), labels={}, knn=10, resolution=0.3)
+    assert r.settings["method"] == "leiden"
+    assert adjusted_rand_score(g, r.partition) > 0.9
+    lv = CA.cluster_all(nodes, extras={}, expression=(), labels={}, knn=10, resolution=0.3, method="louvain")
+    assert lv.settings["method"] == "louvain" and adjusted_rand_score(g, lv.partition) > 0.9
+    with pytest.raises(ValueError):
+        CA.consensus_partition(np.random.default_rng(0).normal(size=(30, 3)), method="nonsense")

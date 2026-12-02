@@ -349,9 +349,10 @@ def _leiden(A, resolution: float, seed: int) -> np.ndarray:
 
 #: community detection on the kNN graph: "louvain" (networkx, E15) or "leiden" (leidenalg, Brieflow)
 METHODS = {"louvain": _louvain, "leiden": _leiden}
-DEFAULT_METHOD = "louvain"
-#: resolution per method; Leiden's chosen on development genes (Infer benchmark E23)
-RESOLUTION = {"louvain": E15_RESOLUTION, "leiden": E15_RESOLUTION}
+#: Infer benchmark E23 (2026-12-01): Leiden at resolution 4 (chosen on development genes) is not worse than
+#: Louvain on held-out genes (F1 0.300 vs 0.294, 3 seeds; 38.7 vs 36.7 compact islands), so it is the default.
+DEFAULT_METHOD = "leiden"
+RESOLUTION = {"louvain": E15_RESOLUTION, "leiden": 4.0}
 
 
 def consensus_partition(E: np.ndarray, knn: int = E15_KNN, resolution: float | None = None,
