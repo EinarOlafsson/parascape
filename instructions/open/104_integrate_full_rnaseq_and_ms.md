@@ -161,3 +161,25 @@ Einar asleep; recommended options taken.
 - [x] Specificity (shuffled-gene null, 2,000 shuffles, `rip_merip.specificity`, development figure `rip_fig/fig_rip_specificity.png` from `scripts/rip/fig_rip_specificity.py`): m6A MeRIP vs the independent GSE168155 peak genes, z 25, AUC 0.76-0.77 (p < 0.001); eIF4E1/2 vs ribosomal-protein mRNAs (an ASSUMED target set, those papers' lists are not local), z 11-13, AUC 0.76-0.77; HA-BFD2 vs BFD1 mRNA, rank in top 1.2 % (AUC 0.99, one gene, one pair); ROCY1 eCLIP does NOT rank BFD1 (AUC 0.47). The authors' own HA-BFD2 column agrees at Spearman 0.94. m5C IP and TgPRO have no known-target set to test.
 - [ ] at release 0.0.16.0: run `python -m parascape.build_graph --augment`, re-bind the layout, re-count NODE_COLUMNS and the documented column counts, regenerate slots (they will fill), and decide whether the ROCY1 result means the eCLIP columns should stay out of the inference feature set.
 - Note: `rip_merip/` was copied into `parascape_data/stage-0.0.15.0/` so the shipped-cache tests resolve the new registry path before the release exists.
+
+
+### 2026-12-01 Infer: "Predict labels" view (label transfer E18-E22 in the app)
+Asked: show the stacked label-transfer predictions, with calibrated confidence, in the Infer module.
+- [x] `parascape/label_predictions.py`: the labels to predict (known labels; host-facing against observed negatives,
+      as E1/E18), gene families, circular columns left out (lopit*, ortholopit*, cellcycle*), `load_or_compute`
+      (a table shipped in the data folder as `label_predictions.parquet`, else the per-user cache keyed on genes +
+      labels + data release + recipe version, else computed in a worker thread), per-band held-out precision
+      (E22 benchmark bands 0.20/0.28/0.45/0.65/0.91, n 164-370; and the same out-of-fold check on the app data,
+      overall and per label), trust in words ("about 9 in 10 right"), the filtered reading and the sentences.
+- [x] `methods.label_transfer` returns per-view support (times chance the view neighbours carry the predicted
+      label); `cluster_all.predict_labels` adds `supported_by` (top 3 views at >= 1.5x).
+- [x] `parascape/label_predict_panel.py` in Infer: settings "Predict labels" (whose genes, kind of label, confidence
+      threshold); sections "Predicted labels" (sentences for your genes + table, double-click opens the gene) and
+      "How far to trust the predictions"; actions Predict labels, Save the predictions as a table, Keep the chosen
+      predictions (kept claims, never training data).
+- [x] Precompute: `scripts/build_label_predictions.py --out DIR [--ship]` (fills the cache; writes the table and the
+      per-band CSVs that figures read; `--ship` copies it into a data release). Run on stage-0.0.15.0:
+      infer_bench/label_predictions_2026_12_01/.
+- [x] Tests: tests/test_label_predictions.py (pure), tests/test_label_predict_panel.py (real Window),
+      tests/test_cluster_all.py (supported_by). Offscreen renders in infer_bench/label_predictions_2026_12_01/.
+- [ ] Release 0.0.16.0: build with `--ship` so the predictions open at once on every machine.

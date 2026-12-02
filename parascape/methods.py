@@ -833,7 +833,9 @@ def label_transfer(blocks: dict, labels, groups, embedding=None, rows=None, fold
     :param embedding, rows: the integrated embedding and the genes it covers (`cluster_all.embed`); when
         given, kNN and label spreading on it join the stack.
     :returns: {"classes", "proba" (genes x classes, every gene; known genes out of fold), "predicted",
-        "confidence" (calibrated chance the predicted label is right), "raw_confidence", "oof_mask"}.
+        "confidence" (calibrated chance the predicted label is right), "raw_confidence", "oof_mask",
+        "support" ({view: per gene, how many times chance the view's neighbours carry the predicted label;
+        NaN where the view does not measure the gene})}.
     """
     from sklearn.isotonic import IsotonicRegression
     y = np.array(pd.Series(labels, dtype=object).where(pd.notna(pd.Series(labels, dtype=object)), None), object)
@@ -884,5 +886,14 @@ def label_transfer(blocks: dict, labels, groups, embedding=None, rows=None, fold
     raw = proba.max(axis=1)
     pred = np.array(classes, object)[proba.argmax(axis=1)]
     iso = IsotonicRegression(out_of_bounds="clip", y_min=0, y_max=1).fit(raw[known], (pred[known] == y[known]))
+    # Which kinds of data back each call: the share of a gene's neighbours in each view that carry the
+    # predicted label, over that label's share among all known genes (1 = no better than chance; NaN where
+    # the view does not measure the gene). Read from the per-view kNN columns the stack itself used.
+    nc, at = len(classes), proba.argmax(axis=1)
+    base = np.maximum(_prior(y[known], classes), 1e-9)
+    support = {}
+    for i, v in enumerate(V):
+        lift = Z[np.arange(n), i * nc + at] / base[at]
+        support[v] = np.where(~np.isnan(V[v]).any(axis=1), lift, np.nan)
     return {"classes": classes, "proba": proba, "predicted": pred, "confidence": iso.predict(raw),
-            "raw_confidence": raw, "oof_mask": known}
+            "raw_confidence": raw, "oof_mask": known, "support": support}

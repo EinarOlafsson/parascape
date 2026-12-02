@@ -174,6 +174,9 @@ class InferModule(QtCore.QObject):
         # Cluster all information (Einar 2026-11-30): its settings group and result sections.
         from .cluster_all_panel import install as install_cluster_all
         install_cluster_all(self)
+        # Predict labels (Einar 2026-12-01): every kind of label for your genes, with how far to trust it.
+        from .label_predict_panel import install as install_label_predict
+        install_label_predict(self)
 
         # What follows an answer (instruction 98, WP11, found by rendering the two side by
         # side). Infer and Predict are the two halves of one thing -- a question whose holdout
@@ -206,6 +209,7 @@ class InferModule(QtCore.QObject):
                              "in the Gene module as kept, never as facts, and are never training "
                              "data.")
         self.cluster_all.add_actions()
+        self.label_predict.add_actions()
         shell.borrow("Console and AI chat", [("Console", getattr(window, "console_dock", None)),
                                              ("AI chat", getattr(window, "chat_dock", None))],
                      folded=True)
@@ -383,6 +387,8 @@ class InferModule(QtCore.QObject):
         self.mine_note.setText(f"{len(self.mine)} genes of yours" + (f" ({note})" if note else "")
                                if self.mine else "No genes of yours: the whole answer is shown.")
         self._after_answer()
+        if getattr(self, "label_predict", None) is not None:
+            self.label_predict.refresh()
 
     def _typed(self) -> None:
         tokens = [t for t in self.field.text().replace(",", " ").split() if t]

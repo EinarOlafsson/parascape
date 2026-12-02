@@ -161,8 +161,11 @@ def test_label_transfer_predicts_held_out_families_and_shuffled_labels_do_not(pl
     y[::4] = None                                           # a quarter unknown: these get predictions too
     fam = np.array([f"f{i // 2}" for i in range(len(y))])   # pairs of genes share a family
     out = CA.predict_labels(nodes, {"group": y}, fam, extras={}, expression=())
-    assert list(out.columns) == ["gene", "label", "predicted", "confidence", "known"]
+    assert list(out.columns) == ["gene", "label", "predicted", "confidence", "known", "supported_by"]
     unknown = out["known"].isna().to_numpy()
+    # the view that carries the groups backs the calls; the noise view does not
+    assert out["supported_by"].str.startswith("RNA levels").mean() > 0.9
+    assert out["supported_by"].str.contains("translation").mean() < 0.25
     assert (out.loc[unknown, "predicted"].to_numpy() == np.array([f"group {t}" for t in truth])[unknown]).mean() > 0.9
     known = ~unknown
     assert (out.loc[known, "predicted"] == out.loc[known, "known"]).mean() > 0.9   # out of fold

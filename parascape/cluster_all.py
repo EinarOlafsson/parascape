@@ -740,6 +740,32 @@ def predict_labels(nodes: pd.DataFrame, labels: dict, families, views="all", wei
         log(f"Learning {name}")
         r = M.label_transfer(blocks, y, families, embedding=E, rows=rows)
         out.append(pd.DataFrame({"gene": genes, "label": name, "predicted": r["predicted"],
-                                 "confidence": r["confidence"], "known": pd.Series(y, dtype=object).to_numpy()}))
+                                 "confidence": r["confidence"], "known": pd.Series(y, dtype=object).to_numpy(),
+                                 "supported_by": supporting_views(r.get("support") or {}, n=len(genes))}))
     return pd.concat(out, ignore_index=True) if out else pd.DataFrame(
-        columns=["gene", "label", "predicted", "confidence", "known"])
+        columns=["gene", "label", "predicted", "confidence", "known", "supported_by"])
+
+
+#: A view backs a predicted label when its neighbours carry that label at least this many times chance.
+SUPPORT_MIN = 1.5
+
+
+def supporting_views(support: dict, top: int = 3, floor: float = SUPPORT_MIN, n: int = 0) -> np.ndarray:
+    """Per gene, the kinds of data whose neighbours most back the predicted label, in words.
+
+    :param support: {view: per gene, times chance the view's neighbours carry the predicted label}
+        (`methods.label_transfer` "support"; NaN where the view does not measure the gene).
+    :param n: the number of genes, for when there is no view at all.
+    :returns: strings such as "RNA levels 3.1x, partners 2.0x"; "" where no view reaches `floor`.
+    """
+    if not support:
+        return np.full(n, "", object)
+    names = list(support)
+    S = np.vstack([np.asarray(support[v], float) for v in names]).T
+    S = np.where(np.isnan(S), -np.inf, S)
+    order = np.argsort(-S, axis=1)[:, :top]
+    out = np.empty(len(S), object)
+    for g in range(len(S)):
+        out[g] = ", ".join(f"{VIEW_NAMES.get(names[j], names[j])} {S[g, j]:.1f}x"
+                           for j in order[g] if S[g, j] >= floor)
+    return out
