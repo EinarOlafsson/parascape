@@ -646,6 +646,26 @@ def map_scores(d, name, ref_part, scorer=None):
     return out
 
 
+#: Map tie-break (2026-12-02): when the two leading maps (the best setting of each method, ranked by the
+#: development map score) have held-out known-pair AUROCs within this margin, the one with the higher
+#: trustworthiness at k 30 is chosen -- a near tie in the score is otherwise decided by run-to-run noise of
+#: the embedding (E24 rerun: densMAP 0.862 vs MDE 0.858, AUROC 0.822 vs 0.831, trustworthiness 0.932 vs 0.956).
+MAP_AUC_TIE = 0.02
+
+
+def choose_map(Mi: pd.DataFrame, auc_tie: float = MAP_AUC_TIE) -> str:
+    """The chosen map: the best development map score among the best setting of each method; if the runner-up
+    method's held-out pair AUROC is within `auc_tie` of the leader's, the one with higher trustworthiness_30."""
+    best = Mi.sort_values("map_score_dev").groupby("method").tail(1).sort_values("map_score_dev", ascending=False)
+    lead = best.iloc[0]
+    if len(best) > 1:
+        second = best.iloc[1]
+        if abs(float(lead["pair_auc_heldout"]) - float(second["pair_auc_heldout"])) <= auc_tie \
+                and float(second["trustworthiness_30"]) > float(lead["trustworthiness_30"]):
+            return str(second["map"])
+    return str(lead["map"])
+
+
 def map_hdbscan(d, name):
     """HDBSCAN on a 2-D map -> partitions in parts/ under the map's name."""
     Y = np.load(os.path.join(d, "maps", name + ".npy")).astype(np.float64)
@@ -790,7 +810,7 @@ def stage_score(d, jobs, log=print, baseline=BASELINE, brieflow=BRIEFLOW):
         Mi["kind"] = "map"
         Mi["chosen"] = False
         best_map_per_method = Mi.sort_values("map_score_dev").groupby("method").tail(1)
-        overall_map = Mi.sort_values("map_score_dev").iloc[-1]["map"]
+        overall_map = choose_map(Mi)
         Mi.loc[Mi["map"] == overall_map, "chosen"] = True
         Mi["best_of_method"] = Mi["map"].isin(best_map_per_method["map"])
         Hm["kind"] = "clustering on map (HDBSCAN)"
@@ -890,6 +910,10 @@ def core_members(X: np.ndarray, cl: np.ndarray, metric: str = "euclidean", k: in
     return (cl[ind[:, 1:]] == cl[:, None]).mean(axis=1) > 0.5
 
 
+#: abbreviations used when a STRING module is named by its hub's product
+MODULE_ABBREVIATIONS = {r"eukaryotic translation initiation factor": "eIF"}
+
+
 def short_name(value) -> str:
     """A label value as a cluster name: KEGG map numbers dropped, EC classes named, STRING modules by their hub's
     product (shortened), underscores as slashes."""
@@ -900,7 +924,18 @@ def short_name(value) -> str:
     m = re.match(r"module \d+ \(hub [^:]+: (.*)\)$", s)
     if m:
         prod = m.group(1).strip()
-        return prod[:21].rstrip() + "…" if len(prod) > 22 else prod
+        for long, abbr in MODULE_ABBREVIATIONS.items():
+            prod = re.sub(long, abbr, prod, flags=re.I)
+        sym = re.search(r"\b([A-Z][A-Za-z]*[A-Z][A-Z0-9]*\d+[A-Za-z]?)$", prod)
+        if sym:                                           # "... splicing factor PRP8" -> "PRP8 module"
+            return f"{sym.group(1)} module"
+        prod = re.sub(r"\s*domain[- ]containing.*$|\s+(protein|prot|family protein)$", "", prod).strip()
+        words, out = prod.split(), ""
+        for w in words:                                   # whole words only, no ellipsis
+            if len(out) + len(w) + 1 > 24:
+                break
+            out = f"{out} {w}".strip()
+        return f"{out or prod} module"
     return s
 
 

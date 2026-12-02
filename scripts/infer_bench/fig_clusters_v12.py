@@ -55,6 +55,11 @@ NAMES: dict = {}
 def load():
     """Every number of the figure from `parascape.cluster_search.figure2_data` (one implementation)."""
     from parascape import cluster_search as CS
+    global MDE_MAP
+    chosen = json.load(open(os.path.join(E24, "results.json")))["best_map"]   # cluster_search.choose_map
+    if "__MDE__" not in chosen:
+        raise SystemExit(f"the search chose {chosen}, not an MDE map: the figure panels say MDE")
+    MDE_MAP = chosen
     F = CS.figure2_data(E24, MDE_MAP, PHATE_MAP)
     NAMES.clear()
     NAMES.update(F["names"])

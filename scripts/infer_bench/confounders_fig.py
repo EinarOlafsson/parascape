@@ -295,7 +295,11 @@ reference) and after regressing out the phase scores (blue), in each single-cell
 median.
 
 **(D)** Known biology kept together when the genes are clustered on each representation alone (ParaScape
-clustering, three seeds): share of within-set gene pairs placed in the same cluster, as fold over the same
+default clustering, Leiden with the constant Potts model, resolution 0.005, 15 neighbours; three seeds). The folds
+are about half those of the first version of this panel, which clustered with Louvain at 10 neighbours; the
+default changed after the known-interaction search chose Leiden-CPM (with Louvain the package reproduces the first
+values exactly). No representation keeps every set together best; as measured leads for ribosome, IMC
+and the organelle ribosomes, relative to control for the proteasome. Share of within-set gene pairs placed in the same cluster, as fold over the same
 share in the clustering with genes shuffled (size-matched null, 30 permutations); last column, a shuffled
 clustering scored the same way (reference). The housekeeping column equals the as-measured one: the clustering
 standardises every column, which removes a per-run shift. Sets: cytoplasmic ribosome (KEGG tgo03010, outside apicoplast and

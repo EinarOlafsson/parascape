@@ -143,10 +143,26 @@ def test_figure2_helpers():
     assert CS.short_name("Spliceosome (tgo03040)") == "Spliceosome" and CS.short_name("ribosome_RNP") == "ribosome/RNP"
     assert CS.short_name("2") == "EC 2"
     assert CS.short_name("module 07 (hub TGME49_273520: eukaryotic translation initiation factor)") == \
-        "eukaryotic translatio…"
+        "eIF module"
 
 
 def test_panel_hook_is_importable():
     pytest.importorskip("PySide6")
     from parascape import cluster_all_panel as P
     assert callable(getattr(P.ClusterAllPanel, "search_settings", None))
+
+
+def test_choose_map_breaks_near_ties_by_trustworthiness():
+    import pandas as pd
+    from parascape import cluster_search as CS
+    Mi = pd.DataFrame({"map": ["a__densMAP__x", "a__MDE__y", "a__UMAP__z", "a__MDE__w"],
+                       "method": ["densMAP", "MDE", "UMAP", "MDE"],
+                       "map_score_dev": [0.862, 0.858, 0.846, 0.80],
+                       "pair_auc_heldout": [0.822, 0.831, 0.812, 0.70],
+                       "trustworthiness_30": [0.932, 0.956, 0.966, 0.99]})
+    assert CS.choose_map(Mi) == "a__MDE__y"                 # within 0.02, more trustworthy runner-up
+    Mi.loc[1, "pair_auc_heldout"] = 0.86                      # no longer a tie: the leader stays
+    assert CS.choose_map(Mi) == "a__densMAP__x"
+    Mi.loc[1, "pair_auc_heldout"] = 0.83
+    Mi.loc[1, "trustworthiness_30"] = 0.90                    # tie, but the leader is more trustworthy
+    assert CS.choose_map(Mi) == "a__densMAP__x"
