@@ -376,6 +376,7 @@ KNN = {"leiden_cpm": 15}
 
 
 def default_knn(method: str | None = None) -> int:
+    """Neighbours in the cosine kNN graph for `method` (default method if None): 15 for Leiden-CPM (E24), else E15's 10."""
     return KNN.get(method or DEFAULT_METHOD, E15_KNN)
 
 
