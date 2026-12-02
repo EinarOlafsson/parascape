@@ -334,11 +334,35 @@ def _louvain(A, resolution: float, seed: int) -> np.ndarray:
     return out
 
 
-def consensus_partition(E: np.ndarray, knn: int = E15_KNN, resolution: float = E15_RESOLUTION,
-                        consensus: int = E15_CONSENSUS, seed: int = 0):
-    """E15 clustering: cosine kNN graph, Louvain with `consensus` seeds, average-linkage cut of
-    1 - co-association at the median seed group count. Returns (partition, confidence per gene,
-    cohesion per cluster)."""
+def _leiden(A, resolution: float, seed: int) -> np.ndarray:
+    """Leiden communities (leidenalg, RBConfigurationVertexPartition, edge-weighted), as Brieflow clusters."""
+    import igraph as ig
+    import leidenalg as la
+    from scipy.sparse import triu
+    U = triu(A, k=1).tocoo()
+    g = ig.Graph(n=A.shape[0], edges=list(zip(U.row.tolist(), U.col.tolist())))
+    g.es["weight"] = U.data.tolist()
+    p = la.find_partition(g, la.RBConfigurationVertexPartition, weights="weight", resolution_parameter=resolution,
+                          seed=int(seed))
+    return np.asarray(p.membership, int)
+
+
+#: community detection on the kNN graph: "louvain" (networkx, E15) or "leiden" (leidenalg, Brieflow)
+METHODS = {"louvain": _louvain, "leiden": _leiden}
+DEFAULT_METHOD = "louvain"
+#: resolution per method; Leiden's chosen on development genes (Infer benchmark E23)
+RESOLUTION = {"louvain": E15_RESOLUTION, "leiden": E15_RESOLUTION}
+
+
+def consensus_partition(E: np.ndarray, knn: int = E15_KNN, resolution: float | None = None,
+                        consensus: int = E15_CONSENSUS, seed: int = 0, method: str | None = None):
+    """E15 clustering: cosine kNN graph, communities (`method`, Louvain or Leiden) with `consensus` seeds,
+    average-linkage cut of 1 - co-association at the median seed group count. Returns (partition,
+    confidence per gene, cohesion per cluster)."""
+    method = method or DEFAULT_METHOD
+    if method not in METHODS:
+        raise ValueError(f"unknown clustering method {method!r}; choose from {sorted(METHODS)}")
+    resolution = RESOLUTION[method] if resolution is None else resolution
     from scipy.cluster.hierarchy import fcluster, linkage
     from scipy.sparse import csr_matrix
     from scipy.spatial.distance import squareform
@@ -349,7 +373,7 @@ def consensus_partition(E: np.ndarray, knn: int = E15_KNN, resolution: float = E
     r = np.repeat(np.arange(n), k)
     A = csr_matrix((np.ones(len(r)), (r, ind[:, 1:].ravel())), shape=(n, n))
     A = ((A + A.T) > 0).astype(float)
-    runs = [_louvain(A, resolution, seed + 97 * b) for b in range(max(consensus, 1))]
+    runs = [METHODS[method](A, resolution, seed + 97 * b) for b in range(max(consensus, 1))]
     C = np.zeros((n, n), np.float32)
     for lab in runs:
         C += lab[:, None] == lab[None, :]
@@ -562,8 +586,8 @@ def choose_views(available, choice="all") -> list:
 
 def cluster_all(nodes: pd.DataFrame, views="all", weights: dict | None = None, extras: dict | None = None,
                 exclude=(), labels: dict | None = None, seed: int = 0, knn: int = E15_KNN,
-                resolution: float = E15_RESOLUTION, consensus: int = E15_CONSENSUS, shuffles: int = 20,
-                expression=None, min_cover: float | None = None, log=None) -> Result:
+                resolution: float | None = None, consensus: int = E15_CONSENSUS, shuffles: int = 20,
+                expression=None, min_cover: float | None = None, log=None, method: str | None = None) -> Result:
     """Cluster the genes of `nodes` on all information, or the chosen views.
 
     :param views: "all", "relevant", a label name (the views useful for it), or a list of views.
@@ -575,12 +599,16 @@ def cluster_all(nodes: pd.DataFrame, views="all", weights: dict | None = None, e
     :param expression: which RNA-seq representations to add from the runs of the data release
         (`expression_views`: "b" centred within study, "c" against matched controls); they then replace
         the published expression columns of the table. None takes DEFAULT_EXPRESSION; () uses the table.
+    :param method: community detection, "louvain" or "leiden" (None: DEFAULT_METHOD); `resolution` None
+        takes that method's chosen resolution (RESOLUTION).
     """
     log = log or (lambda *_a: None)
     used, used_extra, w, blocks, E, rows = _prepare(nodes, views, weights, extras, exclude, expression,
                                                      min_cover, log)
     log(f"Clustering {len(rows):,} genes ({E.shape[1]} whitened components)")
-    part_r, conf_r, cohesion = consensus_partition(E, knn, resolution, consensus, seed)
+    method = method or DEFAULT_METHOD
+    resolution = RESOLUTION[method] if resolution is None else resolution
+    part_r, conf_r, cohesion = consensus_partition(E, knn, resolution, consensus, seed, method)
     n = len(nodes)
     part = np.full(n, -1)
     part[rows] = part_r
@@ -593,7 +621,7 @@ def cluster_all(nodes: pd.DataFrame, views="all", weights: dict | None = None, e
     drv = drivers(part, {v: b for v, b in blocks.items() if w.get(v, 0) > 0})
     inputs = {name for name, vs in LABEL_INPUTS.items() if any(w.get(v, 0) > 0 for v in vs)}
     table = summarise(part, cohesion, enr, drv, inputs)
-    settings = {"knn": knn, "resolution": resolution, "consensus": consensus, "seed": seed,
+    settings = {"knn": knn, "method": method, "resolution": resolution, "consensus": consensus, "seed": seed,
                 "genes_clustered": int(len(rows)), "whitened_components": int(E.shape[1]),
                 "clusters": int(len(cohesion)), "labels_among_inputs": sorted(inputs),
                 "source": "Infer benchmark E15 strategy (2026-11-28), all information (2026-11-30)"}
