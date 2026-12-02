@@ -68,6 +68,7 @@ def test_planted_groups_are_found_read_and_driven_by_the_right_view(planted):
     from sklearn.metrics import adjusted_rand_score
     nodes, g, truth = planted
     r = CA.cluster_all(nodes, extras={}, expression=(), labels={"planted": truth}, knn=10, resolution=0.3,
+                       method="leiden",
                        weights={"translation": 1.0})
     on = r.partition >= 0
     assert on.all()
@@ -86,7 +87,7 @@ def test_planted_groups_are_found_read_and_driven_by_the_right_view(planted):
 
 def test_shuffled_labels_are_not_called_enriched(planted):
     nodes, g, truth = planted
-    r = CA.cluster_all(nodes, extras={}, expression=(), labels={}, knn=10, resolution=0.3)
+    r = CA.cluster_all(nodes, extras={}, expression=(), labels={}, knn=10, resolution=0.3, method="leiden")
     rng = np.random.default_rng(3)
     y = truth.copy()
     ok = pd.notna(y)
@@ -117,13 +118,14 @@ def test_a_view_its_own_label_was_measured_in_is_flagged(monkeypatch):
     n = 120
     nodes = pd.DataFrame({"gene_id": [f"g{i}" for i in range(n)],
                           **{f"place__{j}": rng.normal(size=n) for j in range(4)}})
-    r = CA.cluster_all(nodes, extras={}, expression=(), labels={}, knn=5, resolution=0.5)
+    r = CA.cluster_all(nodes, extras={}, expression=(), labels={}, knn=5, resolution=0.5, method="leiden")
     assert "hyperLOPIT niche" in r.settings["labels_among_inputs"]
 
 
 def test_gene_evidence_points_members_toward_their_cluster_in_the_view_that_made_it(planted):
     nodes, g, truth = planted
-    r = CA.cluster_all(nodes, extras={}, expression=(), labels={}, knn=10, resolution=0.3, weights={"translation": 1.0})
+    r = CA.cluster_all(nodes, extras={}, expression=(), labels={}, knn=10, resolution=0.3, method="leiden",
+                       weights={"translation": 1.0})
     ev = CA.gene_evidence(r, [0, 150, 299])
     t = ev.pivot_table(index="gene", columns="view", values="toward_cluster")
     assert (t["transcript"] > 0.8).all()
@@ -146,7 +148,7 @@ def test_runs_replace_the_table_expression_and_take_its_weight(planted, monkeypa
     nodes, g, truth = planted
     X = nodes[[c for c in nodes.columns if c.startswith("transcript__")]].to_numpy(float)
     monkeypatch.setattr(EV, "build", lambda ids, which=(), log=None: {"rna_contrasts": CA.ExtraView(X, fill=True)})
-    r = CA.cluster_all(nodes, extras={}, labels={}, knn=10, resolution=0.3, expression=("c",),
+    r = CA.cluster_all(nodes, extras={}, labels={}, knn=10, resolution=0.3, method="leiden", expression=("c",),
                        weights={"transcript": 1.5})
     assert r.weights["transcript"] == 0.0 and r.weights["rna_contrasts"] == 1.5
     assert "rna_contrasts" in r.views and "transcript" in r.weights
@@ -173,11 +175,16 @@ def test_label_transfer_predicts_held_out_families_and_shuffled_labels_do_not(pl
     assert (sh.loc[k, "predicted"] == sh.loc[k, "known"]).mean() < 0.6
 
 
-def test_leiden_is_the_default_and_finds_the_planted_groups(planted):
+def test_leiden_cpm_is_the_default_and_finds_the_planted_groups(planted):
+    """Infer benchmark E24: Leiden CPM, resolution 0.005, k 15 is the default."""
     from sklearn.metrics import adjusted_rand_score
     nodes, g, _truth = planted
-    assert CA.DEFAULT_METHOD == "leiden" and CA.RESOLUTION["leiden"] == 4.0
-    r = CA.cluster_all(nodes, extras={}, expression=(), labels={}, knn=10, resolution=0.3)
+    assert CA.DEFAULT_METHOD == "leiden_cpm" and CA.RESOLUTION["leiden_cpm"] == 0.005
+    assert CA.default_knn() == 15 and CA.default_knn("leiden") == CA.E15_KNN == 10
+    d = CA.cluster_all(nodes, extras={}, expression=(), labels={})
+    assert d.settings["method"] == "leiden_cpm" and d.settings["knn"] == 15 and d.settings["resolution"] == 0.005
+    assert adjusted_rand_score(g, d.partition) > 0.9
+    r = CA.cluster_all(nodes, extras={}, expression=(), labels={}, knn=10, resolution=0.3, method="leiden")
     assert r.settings["method"] == "leiden"
     assert adjusted_rand_score(g, r.partition) > 0.9
     lv = CA.cluster_all(nodes, extras={}, expression=(), labels={}, knn=10, resolution=0.3, method="louvain")

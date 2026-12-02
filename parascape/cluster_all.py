@@ -347,15 +347,39 @@ def _leiden(A, resolution: float, seed: int) -> np.ndarray:
     return np.asarray(p.membership, int)
 
 
-#: community detection on the kNN graph: "louvain" (networkx, E15) or "leiden" (leidenalg, Brieflow)
-METHODS = {"louvain": _louvain, "leiden": _leiden}
-#: Infer benchmark E23 (2026-12-01): Leiden at resolution 4 (chosen on development genes) is not worse than
-#: Louvain on held-out genes (F1 0.300 vs 0.294, 3 seeds; 38.7 vs 36.7 compact islands), so it is the default.
-DEFAULT_METHOD = "leiden"
-RESOLUTION = {"louvain": E15_RESOLUTION, "leiden": 4.0}
+def _leiden_cpm(A, resolution: float, seed: int) -> np.ndarray:
+    """Leiden with the constant Potts model (leidenalg CPMVertexPartition): a community must be denser than
+    `resolution` (share of possible edges), so the size of the communities does not depend on the graph size."""
+    import igraph as ig
+    import leidenalg as la
+    from scipy.sparse import triu
+    U = triu(A, k=1).tocoo()
+    g = ig.Graph(n=A.shape[0], edges=list(zip(U.row.tolist(), U.col.tolist())))
+    g.es["weight"] = U.data.tolist()
+    p = la.find_partition(g, la.CPMVertexPartition, weights="weight", resolution_parameter=resolution, seed=int(seed))
+    return np.asarray(p.membership, int)
 
 
-def consensus_partition(E: np.ndarray, knn: int = E15_KNN, resolution: float | None = None,
+#: community detection on the kNN graph: "louvain" (networkx, E15), "leiden" (leidenalg modularity, Brieflow)
+#: or "leiden_cpm" (leidenalg constant Potts model)
+METHODS = {"louvain": _louvain, "leiden": _leiden, "leiden_cpm": _leiden_cpm}
+#: Infer benchmark E23 (2026-12-01): Leiden at resolution 4 was not worse than Louvain on held-out genes.
+#: Infer benchmark E24 (2026-12-01, hyperparameter search over inputs x methods x k x resolution, scored by
+#: known interacting pairs, known gene sets and held-out F1 together): Leiden CPM at resolution 0.005 on the
+#: k = 15 graph is the best set whose largest cluster stays <= 10 % of genes and whose F1 is kept; on held-out
+#: genes its combined score is 1.132 (SD 0.010, 3 seeds) against 0.995 (SD 0.018) for Leiden 4 at k 10, with
+#: F1 0.304 vs 0.300, known pairs in one cluster 0.429 vs 0.394 and known sets 0.232 vs 0.176 above random.
+DEFAULT_METHOD = "leiden_cpm"
+RESOLUTION = {"louvain": E15_RESOLUTION, "leiden": 4.0, "leiden_cpm": 0.005}
+#: neighbours in the cosine kNN graph per method (E24: 15 for Leiden CPM; E15's 10 otherwise)
+KNN = {"leiden_cpm": 15}
+
+
+def default_knn(method: str | None = None) -> int:
+    return KNN.get(method or DEFAULT_METHOD, E15_KNN)
+
+
+def consensus_partition(E: np.ndarray, knn: int | None = None, resolution: float | None = None,
                         consensus: int = E15_CONSENSUS, seed: int = 0, method: str | None = None):
     """E15 clustering: cosine kNN graph, communities (`method`, Louvain or Leiden) with `consensus` seeds,
     average-linkage cut of 1 - co-association at the median seed group count. Returns (partition,
@@ -364,6 +388,7 @@ def consensus_partition(E: np.ndarray, knn: int = E15_KNN, resolution: float | N
     if method not in METHODS:
         raise ValueError(f"unknown clustering method {method!r}; choose from {sorted(METHODS)}")
     resolution = RESOLUTION[method] if resolution is None else resolution
+    knn = default_knn(method) if knn is None else knn
     from scipy.cluster.hierarchy import fcluster, linkage
     from scipy.sparse import csr_matrix
     from scipy.spatial.distance import squareform
@@ -586,7 +611,7 @@ def choose_views(available, choice="all") -> list:
 
 
 def cluster_all(nodes: pd.DataFrame, views="all", weights: dict | None = None, extras: dict | None = None,
-                exclude=(), labels: dict | None = None, seed: int = 0, knn: int = E15_KNN,
+                exclude=(), labels: dict | None = None, seed: int = 0, knn: int | None = None,
                 resolution: float | None = None, consensus: int = E15_CONSENSUS, shuffles: int = 20,
                 expression=None, min_cover: float | None = None, log=None, method: str | None = None) -> Result:
     """Cluster the genes of `nodes` on all information, or the chosen views.
@@ -600,8 +625,8 @@ def cluster_all(nodes: pd.DataFrame, views="all", weights: dict | None = None, e
     :param expression: which RNA-seq representations to add from the runs of the data release
         (`expression_views`: "b" centred within study, "c" against matched controls); they then replace
         the published expression columns of the table. None takes DEFAULT_EXPRESSION; () uses the table.
-    :param method: community detection, "louvain" or "leiden" (None: DEFAULT_METHOD); `resolution` None
-        takes that method's chosen resolution (RESOLUTION).
+    :param method: community detection, "leiden_cpm", "leiden" or "louvain" (None: DEFAULT_METHOD);
+        `resolution` None takes that method's chosen resolution (RESOLUTION), `knn` None its graph size (KNN).
     """
     log = log or (lambda *_a: None)
     used, used_extra, w, blocks, E, rows = _prepare(nodes, views, weights, extras, exclude, expression,
@@ -609,6 +634,7 @@ def cluster_all(nodes: pd.DataFrame, views="all", weights: dict | None = None, e
     log(f"Clustering {len(rows):,} genes ({E.shape[1]} whitened components)")
     method = method or DEFAULT_METHOD
     resolution = RESOLUTION[method] if resolution is None else resolution
+    knn = default_knn(method) if knn is None else knn
     part_r, conf_r, cohesion = consensus_partition(E, knn, resolution, consensus, seed, method)
     n = len(nodes)
     part = np.full(n, -1)
