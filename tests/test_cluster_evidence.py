@@ -64,3 +64,21 @@ def test_cluster_majority_and_agreeing_calls():
 def test_partner_support_counts_partners_among_set_members():
     S = CE.partner_support([5], {5: [1, 2, 3]}, {"crosslinks": np.array([[5, 1], [5, 9]]), "IP-MS": np.zeros((0, 2))})
     assert S.loc[0, "crosslinks"] == 1 and S.loc[0, "IP-MS"] == 0
+
+
+def test_cluster_theme_name_from_products_then_drivers():
+    prods = ["MORN repeat-containing protein"] * 6 + ["DUSP domain-containing protein", "hypothetical protein"]
+    unc = [False] * 7 + [True]
+    assert CE.cluster_theme_name(prods, unc, ["secondary structure"]) == "MORN proteins"
+    assert CE.cluster_theme_name(["hydrolase, alpha/beta fold family protein"] * 5 + ["kinase"] * 2, [False] * 7) \
+        == "hydrolases"
+    unc = [True] * 8 + [False, False]
+    assert CE.cluster_theme_name(["hypothetical protein"] * 8 + ["kinase", "ligase"], unc,
+                                 ["translation", "domains", "esm"]) == "uncharacterised (translation, domains)"
+    assert CE.cluster_theme_name(["kinase", "ligase"], [False, False], ["protein amounts"]) == "protein amounts group"
+
+
+def test_cluster_theme_name_ignores_a_few_annotated_genes_in_an_uncharacterised_cluster():
+    prods = ["protein kinase"] * 5 + ["hypothetical protein"] * 195
+    unc = [False] * 5 + [True] * 195
+    assert CE.cluster_theme_name(prods, unc, ["translation", "domains"]) == "uncharacterised (translation, domains)"

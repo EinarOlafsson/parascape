@@ -183,3 +183,40 @@ def partner_support(genes, members: dict, pair_sets: dict) -> pd.DataFrame:
             row[name] = len(d.get(int(g), set()) & mem)
         rows.append(row)
     return pd.DataFrame(rows)
+
+
+#: words that say nothing about what a protein is
+_PRODUCT_STOP = {"protein", "proteins", "domain", "domains", "containing", "family", "superfamily", "type", "motif",
+                 "putative", "conserved", "and", "of", "the", "with", "like", "subunit", "repeat", "a", "b", "c",
+                 "hypothetical", "uncharacterized", "uncharacterised", "unspecified", "product", "fold"}
+
+
+def cluster_theme_name(products, uncharacterised, drivers=(), min_share: float = 0.15, min_genes: int = 5,
+                       unchar_share: float = 0.5, min_member_share: float = 0.05) -> str:
+    """A name for a cluster with no enriched known label, from its members only.
+
+    1. The product word shared by the most annotated members (counted once per gene, generic words ignored),
+       when it covers at least `min_share` of the annotated members and `min_genes` genes: "<word> proteins",
+       or the plural for an enzyme ("hydrolases"); the word must also cover `min_member_share` of all members,
+       so that a few annotated genes in a mostly uncharacterised cluster do not name it.
+    2. Otherwise, when at least `unchar_share` of the members are uncharacterised: "uncharacterised
+       (<first two drivers>)".
+    3. Otherwise "<first driver> group". `drivers` are the data types that separate the cluster, best first."""
+    import re
+    prods = [str(p) for p, u in zip(products, uncharacterised) if not u and isinstance(p, str) and p.strip()]
+    counts: dict = {}
+    form: dict = {}
+    for p in prods:
+        words = {w for w in re.split(r"[^A-Za-z0-9]+", p) if len(w) > 2 and w.lower() not in _PRODUCT_STOP}
+        for w in words:
+            counts[w.lower()] = counts.get(w.lower(), 0) + 1
+            form.setdefault(w.lower(), w)
+    if counts:
+        w, n = max(counts.items(), key=lambda kv: (kv[1], kv[0]))
+        if n >= min_genes and n >= min_share * len(prods) and n >= min_member_share * len(np.asarray(uncharacterised)):
+            word = form[w]
+            return f"{word}s" if word.lower().endswith("ase") else f"{word} proteins"
+    drivers = [str(d) for d in drivers]
+    if np.mean(np.asarray(uncharacterised, bool)) >= unchar_share:
+        return f"uncharacterised ({', '.join(drivers[:2])})" if drivers else "uncharacterised"
+    return f"{drivers[0]} group" if drivers else "unnamed group"
