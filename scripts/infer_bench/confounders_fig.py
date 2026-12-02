@@ -502,6 +502,12 @@ def stage_variance(out, log, pilot=False, ann_path=None):
 
 # =========================================================================================== single cell
 SC_TOP_GENES = 2000
+#: held-out-genes label-transfer benchmark (E22): F1 per label for each RNA-seq normalisation, all data combined
+LABEL_BENCH = "/media/carruthers/mnt2/parascape/infer_bench/E22_2026_12_01/run/f1_per_label_long.csv"
+NORM_E = [("centred", "all combined | RNA centred", "Centred within study"),
+          ("control", "all combined | RNA vs control", "Relative to control"),
+          ("both", "all combined | RNA centred + vs control (current)", "Centred + control"),
+          ("mad", "all combined | RNA median/MAD", "Median/MAD")]
 SC_DATASETS = {"RH (type I)": "GSM4306214_0701+0702_adata_allg.h5",
                "ME49 (type II)": "GSM4306208_011_me49_adata_allg.h5",
                "Pru (type II)": "GSM4306210_pru_adata_allg.h5"}
@@ -793,16 +799,32 @@ def draw(out, log):
     cbD.outline.set_visible(False)
     cbD.solids.set_alpha(sfs.ALPHA)
 
+    # ---- E: label prediction on held-out genes with each normalisation (all data combined)
+    LB = pd.read_csv(LABEL_BENCH).groupby(["method", "label"])["f1"].mean().reset_index()
+    E = {name: LB[LB["method"] == m]["f1"].to_numpy() for _k, m, name in NORM_E}
+    pd.DataFrame([{"representation": n, "label": lab, "f1": f} for _k, m, n in NORM_E
+                  for lab, f in LB[LB["method"] == m][["label", "f1"]].itertuples(index=False)]).to_csv(
+        os.path.join(out, "panel_E_f1_per_label.csv"), index=False)
+    axE = sfs.cond_axes(fig, 0.75, 1.25, len(E), 1.35)
+    axE.set_ylim(-0.03, 1.0)
+    sfs.cond_plot(axE, list(E.values()), colors=[sfs.BLUE] * len(E), kind="box", rng=np.random.default_rng(0))
+    axE.set_xticks(range(len(E)))
+    axE.set_xticklabels(list(E), rotation=45, ha="right", rotation_mode="anchor")
+    axE.set_yticks([0, 0.25, 0.5, 0.75, 1.0])
+    axE.set_ylabel("F1 score")
+    sfs.panel_letter(fig, axE, "E", dx_in=0.70)
+    Estats = {n: (float(np.median(v)), float(np.mean(v)), int(len(v))) for n, v in E.items()}
+
     problems = sfs.check_figure(fig)
     log(f"check_figure: {problems if problems else 'no problems'}")
     for ext in ("png", "svg", "pdf"):
         fig.savefig(os.path.join(out, f"supp_confounders.{ext}"), dpi=300)
     json.dump({"check_figure": [str(p) for p in problems], "biggest": list(big),
                "best": {t[0]: t[1] for t in ticks}}, open(os.path.join(out, "figure_check.json"), "w"), indent=1)
-    write_legend(out, A, scA, cover, D, stats, ticks, SV)
+    write_legend(out, A, scA, cover, D, stats, ticks, SV, Estats)
 
 
-def write_legend(out, A, scA, cover, D, stats, ticks, SV):
+def write_legend(out, A, scA, cover, D, stats, ticks, SV, Estats=None):
     shuffled = pd.read_csv(os.path.join(out, "data", "variance_explained.csv"))
     sh = shuffled[shuffled["confounder"] == "shuffled_study"].set_index("representation")["median_r2"] * 100
     cov = cover.set_index("confounder")
@@ -859,6 +881,13 @@ clustering scored the same way (reference). The housekeeping column equals the a
 standardises every column, which removes a per-run shift. Sets: cytoplasmic ribosome (KEGG tgo03010, outside apicoplast and
 mitochondrion), proteasome (KEGG tgo03050), inner membrane complex and glideosome, rhoptry and microneme
 (product names), apicoplast and mitochondrial ribosomal proteins (hyperLOPIT). Log colour scale.
+
+**(E)** Gene-label prediction on held-out genes (the untouched 20 % of gene families) by the ParaScape label
+model with all data combined, for each RNA-seq normalisation; median/MAD is each column against the median and
+median absolute deviation of the study controls. Box plots (median, interquartile range, 5-95 % whiskers) of the
+F1 score over the n = {next(iter(Estats.values()))[2] if Estats else 11} labels (points). Mean F1:
+{"; ".join(f"{k[0].lower() + k[1:]} {v[1]:.3f}" for k, v in (Estats or {}).items())}. The choice changes the mean F1 by
+at most {(max(v[1] for v in Estats.values()) - min(v[1] for v in Estats.values())) if Estats else 0:.3f}.
 
 Sources: ENA read-run reports (cached in data/ena/), BioSample attributes and GEO series matrices of the
 ParaScape omics store; Xue Y, Theisen TC, Rastogi S, et al. A single-parasite transcriptional atlas of
