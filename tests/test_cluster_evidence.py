@@ -1,0 +1,66 @@
+"""How a clustering recovers known biology (parascape/cluster_evidence.py)."""
+import numpy as np
+import pandas as pd
+
+from parascape import cluster_evidence as CE
+
+
+def _two_groups(n=40, seed=0):
+    rng = np.random.default_rng(seed)
+    E = np.vstack([rng.normal([5, 0, 0], 0.3, (n, 3)), rng.normal([0, 5, 0], 0.3, (n, 3))])
+    part = np.r_[np.zeros(n, int), np.ones(n, int)]
+    return E, part
+
+
+def test_known_pairs_rank_near_and_random_pairs_far():
+    E, part = _two_groups()
+    known = np.array([[0, 1], [2, 3], [40, 41], [45, 46]])
+    far = np.array([[0, 40], [1, 41], [2, 42]])
+    rk, rf = CE.pair_ranks(E, known), CE.pair_ranks(E, far)
+    assert rk.max() < 40 <= rf.min()
+    assert CE.rank_curve(rk, [39])[0] == 1.0 and CE.rank_curve(rf, [39])[0] == 0.0
+
+
+def test_random_pairs_are_distinct_genes():
+    P = CE.random_pairs(10, 500, seed=1)
+    assert (P[:, 0] != P[:, 1]).all() and P.min() >= 0 and P.max() < 10
+
+
+def test_pair_enrichment_counts_pairs_inside_clusters():
+    _E, part = _two_groups(10)
+    P = np.array([[0, 1], [2, 3], [0, 15]])
+    T = CE.pair_enrichment(part, P)
+    assert T.loc[0, "pairs_inside"] == 2 and T.loc[1, "pairs_inside"] == 0
+    assert T.loc[0, "enrichment"] > 1
+
+
+def test_set_best_share_beats_shuffled_clusters():
+    _E, part = _two_groups(30)
+    T = CE.set_best_share(part, {"A": np.arange(10), "tiny": [0, 1]}, shuffles=20)
+    assert list(T["set"]) == ["A"]
+    assert T["observed"].iloc[0] == 1.0 and T["random_hi"].iloc[0] < 1.0
+
+
+def test_heldout_partner_recall_uses_only_heldout_genes():
+    _E, part = _two_groups(20)
+    held = np.zeros(40, bool)
+    held[[0, 25]] = True
+    P = np.array([[0, 1], [25, 2]])
+    r = CE.heldout_partner_recall(part, P, held, shuffles=10)
+    assert r["genes"] == 2 and r["observed"] == 0.5
+
+
+def test_cluster_majority_and_agreeing_calls():
+    part = np.array([0, 0, 0, 0, 1, 1, 1, 1])
+    y = ["x", "x", None, None, "z", "z", "z", None]
+    M = CE.cluster_majority(part, y, min_labelled=2)
+    assert M.loc[0, "value"] == "x" and M.loc[1, "value"] == "z"
+    pred = np.array(["x", "x", "x", "z", "z", "z", "z", "x"], object)
+    conf = np.array([0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9])
+    ok = CE.agreeing_calls(part, pred, conf, y, M["value"].to_dict(), 0.5)
+    assert ok.tolist() == [False, False, True, False, False, False, False, False]
+
+
+def test_partner_support_counts_partners_among_set_members():
+    S = CE.partner_support([5], {5: [1, 2, 3]}, {"crosslinks": np.array([[5, 1], [5, 9]]), "IP-MS": np.zeros((0, 2))})
+    assert S.loc[0, "crosslinks"] == 1 and S.loc[0, "IP-MS"] == 0
