@@ -34,6 +34,29 @@ PRJNA386277	GSM2612415	H3K4me3	H3K4me3	chip	signal	False	h3k4me3	h3k4me3	True		h
 PRJNA386277	GSM2612416	H3K14ac	H3K14ac	chip	signal	False	h3k14ac	h3k14ac	True		histone_h3k14ac_prjna386277
 PRJNA386277	GSM2612417	H4K31me1	H4K31me1	chip	signal	False	h4k31me1	h4k31me1	True		histone_h4k31me1_prjna386277
 PRJNA386277	GSM2612418	H4K31ac	H4K31ac	chip	signal	False	h4k31ac	h4k31ac	True		histone_h4k31ac_prjna386277
+PRJNA416926	GSM2795864	H3_3_replicate_1	H3.3 replicate 1	chip	signal	False			False	histone variant, no a priori sign	
+PRJNA416926	GSM2795865	H3_3_replicate_2	H3.3 replicate 2	chip	signal	False			False	histone variant, no a priori sign	
+PRJNA416926	GSM2795866	H2AX_replicate_2	H2AX replicate 2	chip	signal	False			False	histone variant, no a priori sign	
+PRJNA416926	GSM2795867	H2AX_replicate_1	H2AX replicate 1	chip	signal	False			False	histone variant, no a priori sign	
+PRJNA416926	GSM2795868	H2AZ_replicate_1	H2AZ replicate 1	chip	signal	False			False	histone variant, no a priori sign	
+PRJNA416926	GSM2795869	H2AZ_replicate_2	H2AZ replicate 2	chip	signal	False			False	histone variant, no a priori sign	
+PRJNA416926	GSM2795870	H2BV_replicate_1	H2BV replicate 1	chip	signal	False			False	histone variant, no a priori sign	
+PRJNA416926	GSM2795871	H2BV_replicate_2	H2BV replicate 2	chip	signal	False			False	histone variant, no a priori sign	
+PRJNA416926	GSM2795872	H2BV_replicate_3	H2BV replicate 3	chip	signal	False			False	histone variant, no a priori sign	
+PRJNA416926	GSM2795873	H3K4me3_replicate_2	H3K4me3 replicate 2	chip	signal	False	h3k4me3	h3k4me3	True		histone_h3k4me3_prjna416926
+PRJNA416926	GSM2795874	H3K4me3_replicate_1	H3K4me3 replicate 1	chip	signal	False	h3k4me3	h3k4me3	True		histone_h3k4me3_prjna416926
+PRJNA416926	GSM2795875	CenH3_replicate_1	CenH3 replicate 1	chip	signal	False			False	histone variant, no a priori sign	
+PRJNA416926	GSM2795876	H3_3_replicate_1_Input_DNA	H3.3 replicate 1 Input DNA	chip	control	False			False	input / control sample	
+PRJNA416926	GSM2795877	H3_3_replicate_2_Input_DNA	H3.3 replicate 2 Input DNA	chip	control	False			False	input / control sample	
+PRJNA416926	GSM2795878	H2AX_replicate_2_Input_DNA	H2AX replicate 2 Input DNA	chip	control	False			False	input / control sample	
+PRJNA416926	GSM2795879	H2AX_replicate_1_Input_DNA	H2AX replicate 1 Input DNA	chip	control	False			False	input / control sample	
+PRJNA416926	GSM2795880	H2AZ_replicate_1_Input_DNA	H2AZ replicate 1 Input DNA	chip	control	False			False	input / control sample	
+PRJNA416926	GSM2795881	H2AZ_replicate_2_Input_DNA	H2AZ replicate 2 Input DNA	chip	control	False			False	input / control sample	
+PRJNA416926	GSM2795882	H2BV_replicate_1_Input_DNA	H2BV replicate 1 Input DNA	chip	control	False			False	input / control sample	
+PRJNA416926	GSM2795883	H2BV_replicate_2_Input_DNA	H2BV replicate 2 Input DNA	chip	control	False			False	input / control sample	
+PRJNA416926	GSM2795884	H2BV_replicate_3_Input_DNA	H2BV replicate 3 Input DNA	chip	control	False			False	input / control sample	
+PRJNA416926	GSM2795885	H3K4me3_replicate_2_Input_DNA	H3K4me3 replicate 2 Input DNA	chip	control	False			False	input / control sample	
+PRJNA416926	GSM2795886	CenH3_replicate_1_Input_DNA	CenH3 replicate 1 Input DNA	chip	control	False			False	input / control sample	
 PRJNA511411	GSM3526391	Parental_1	Parental 1	chip	control	False			False	input / control sample	
 PRJNA511411	GSM3526392	Parental_2	Parental 2	chip	control	False			False	input / control sample	
 PRJNA511411	GSM3526393	Parental_3	Parental 3	chip	control	False			False	input / control sample	
