@@ -75,10 +75,12 @@ CURRENT_MAP = "a_whitened424__PHATE__knn10_tauto_gamma1_decay40"
 
 
 def key(inp, method, k, r, s) -> str:
+    """Name of one partition: input__method__k__resolution__seed."""
     return f"{inp}__{method}__k{k}__r{r:g}__s{s}"
 
 
 def parse(name):
+    """(input, method, k, resolution, seed) from a partition name."""
     inp, method, k, r, s = name.split("__")
     return inp, method, int(k[1:]), float(r[1:]), int(s[1:])
 
@@ -194,7 +196,10 @@ def prepare_from_result(out: str, result, nodes: pd.DataFrame, labels: dict | No
 # ============================================================================================ partitions
 def infomap(A, markov, seed):
     """Two-level Infomap on the graph (optional library `infomap`)."""
-    from infomap import Infomap
+    try:
+        from infomap import Infomap
+    except ImportError as error:  # optional: the parascape-embed environment has it
+        raise ImportError("this method needs the optional package infomap") from error
     from scipy.sparse import triu
     im = Infomap(silent=True, two_level=True, num_trials=1, seed=int(seed) + 1, markov_time=float(markov))
     U = triu(A, k=1).tocoo()
@@ -236,7 +241,10 @@ def task_nsbm(d, inp, k, seed):
     names = [key(inp, "nsbm", k, lev, seed) for lev in (0, 1, 2)]
     if all(os.path.exists(os.path.join(d, "parts", n + ".npy")) for n in names):
         return []
-    import graph_tool.all as gt
+    try:
+        import graph_tool.all as gt
+    except ImportError as error:  # optional: the parascape-embed environment has it
+        raise ImportError("this method needs the optional package graph-tool") from error
     gt.openmp_set_num_threads(1)
     from scipy.sparse import triu
     A = CA.knn_graph(_load_input(d, inp), k)
@@ -259,7 +267,10 @@ def task_nsbm(d, inp, k, seed):
 
 def phate_operator(X, knn):
     """PHATE's symmetrised diffusion operator (cosine, decay 40) as a genes x genes graph."""
-    import phate
+    try:
+        import phate
+    except ImportError as error:  # optional: the parascape-embed environment has it
+        raise ImportError("this method needs the optional package phate") from error
     p = phate.PHATE(n_components=2, knn=knn, knn_dist="cosine", decay=40, random_state=42, n_jobs=1, verbose=0)
     p.fit(X)
     from scipy.sparse import csr_matrix, issparse
@@ -300,6 +311,7 @@ def hdbscan_partition(X, mcs, ms=0) -> np.ndarray:
 
 
 def task_hdbscan(d, inp, mcs, ms):
+    """HDBSCAN on the L2-normalised profile (one setting), saved as a partition."""
     name = key(inp, "hdbscan", ms, mcs, 0)
     path = os.path.join(d, "parts", name + ".npy")
     if os.path.exists(path):
@@ -332,6 +344,7 @@ def graph_tasks(seed=0, inputs=INPUTS, methods=METHODS):
 
 
 def run_task(d, t):
+    """Run one grid task; a failing method is logged to failures.log and does not stop the grid."""
     kind = t[0]
     try:
         if kind == "graph":
@@ -360,7 +373,10 @@ def run_all(d, tasks, jobs, log=print):
     if jobs <= 1:
         results = (run_task(d, t) for t in tasks)
     else:
-        from joblib import Parallel, delayed
+        try:
+            from joblib import Parallel, delayed
+        except ImportError as error:  # optional: the parascape-embed environment has it
+            raise ImportError("this method needs the optional package joblib (installed with scikit-learn)") from error
         results = Parallel(n_jobs=jobs, backend="loky", return_as="generator_unordered")(
             delayed(run_task)(d, t) for t in tasks)
     for res in results:
@@ -370,6 +386,7 @@ def run_all(d, tasks, jobs, log=print):
 
 # ============================================================================================ maps
 def map_grid():
+    """The map settings searched: [(method, parameters)]."""
     G = []
     for k in (5, 10, 30):
         for t in ("auto", 5, 10, 20):
@@ -388,6 +405,7 @@ def map_grid():
 
 
 def map_name(inp, method, params) -> str:
+    """Name of one map: input__method__parameters."""
     return f"{inp}__{method}__" + "_".join(f"{k}{v}" for k, v in params.items())
 
 
@@ -395,7 +413,10 @@ def embed_map(X: np.ndarray, method: str, params: dict) -> np.ndarray:
     """A 2-D map of the profile X by one method of the grid (libraries imported when asked for)."""
     Xn = X / np.linalg.norm(X, axis=1, keepdims=True)
     if method == "PHATE":
-        import phate
+        try:
+            import phate
+        except ImportError as error:  # optional: the parascape-embed environment has it
+            raise ImportError("this method needs the optional package phate") from error
         return phate.PHATE(n_components=2, knn=params["knn"], decay=params["decay"], t=params["t"],
                            gamma=params["gamma"], knn_dist="cosine", random_state=0, n_jobs=1,
                            verbose=0).fit_transform(X)
@@ -404,13 +425,22 @@ def embed_map(X: np.ndarray, method: str, params: dict) -> np.ndarray:
         return umap.UMAP(n_neighbors=params["n_neighbors"], min_dist=params["min_dist"], metric="cosine",
                          densmap=method == "densMAP", random_state=0, n_jobs=1).fit_transform(X)
     if method == "PaCMAP":
-        import pacmap
+        try:
+            import pacmap
+        except ImportError as error:  # optional: the parascape-embed environment has it
+            raise ImportError("this method needs the optional package pacmap") from error
         return pacmap.PaCMAP(n_components=2, n_neighbors=params["n_neighbors"], random_state=0).fit_transform(Xn)
     if method == "TriMap":
-        import trimap
+        try:
+            import trimap
+        except ImportError as error:  # optional: the parascape-embed environment has it
+            raise ImportError("this method needs the optional package trimap") from error
         return trimap.TRIMAP(n_inliers=params["n_inliers"], distance="angular", verbose=False).fit_transform(Xn)
     if method == "MDE":
-        import pymde
+        try:
+            import pymde
+        except ImportError as error:  # optional: the parascape-embed environment has it
+            raise ImportError("this method needs the optional package pymde") from error
         import torch
         torch.set_num_threads(1)
         pymde.seed(0)
@@ -421,6 +451,7 @@ def embed_map(X: np.ndarray, method: str, params: dict) -> np.ndarray:
 
 
 def task_embed(d, inp, method, params):
+    """Compute one 2-D map (optional embedding packages) and save it."""
     name = map_name(inp, method, params)
     path = os.path.join(d, "maps", name + ".npy")
     if os.path.exists(path):
@@ -467,6 +498,7 @@ class Scorer:
                 self.sets[lab] = S
 
     def null(self, p):
+        """Share of random gene pairs that fall in one cluster of partition p."""
         c = np.bincount(p[p >= 0]).astype(float)
         return float((c * (c - 1)).sum() / (self.n * (self.n - 1)))
 
@@ -659,7 +691,10 @@ def stage_score(d, jobs, log=print, baseline=BASELINE, brieflow=BRIEFLOW):
         names = sorted(set(names))
         if jobs <= 1:
             return [score_part(d, nm) for nm in names]
-        from joblib import Parallel, delayed
+        try:
+            from joblib import Parallel, delayed
+        except ImportError as error:  # optional: the parascape-embed environment has it
+            raise ImportError("this method needs the optional package joblib (installed with scikit-learn)") from error
         return list(Parallel(n_jobs=jobs, backend="loky")(delayed(score_part)(d, nm) for nm in names))
 
     parts = [f[:-4] for f in os.listdir(os.path.join(d, "parts")) if f.endswith(".npy") and "__s0" in f
@@ -727,7 +762,10 @@ def stage_score(d, jobs, log=print, baseline=BASELINE, brieflow=BRIEFLOW):
         if jobs <= 1:
             Mp = pd.DataFrame([map_scores(d, m, wpart) for m in maps])
         else:
-            from joblib import Parallel, delayed
+            try:
+                from joblib import Parallel, delayed
+            except ImportError as error:  # optional: the parascape-embed environment has it
+                raise ImportError("this method needs the optional package joblib (installed with scikit-learn)") from error
             Mp = pd.DataFrame(list(Parallel(n_jobs=max(1, jobs // 2), backend="loky")(
                 delayed(map_scores)(d, m, wpart) for m in maps)))
         mparts = [x for m in maps for x in map_hdbscan(d, m)]

@@ -316,12 +316,14 @@ def make_features(D: dict, names) -> dict:
 
 # ============================================================================================ tasks
 def task_list(D: dict) -> list:
+    """Every (configuration, label, arm, seed) task of the benchmark."""
     t = [(c, lab, "real", 0) for c in configs(D) for lab in D["labels"]]
     t += [(CURRENT, lab, "shuffled labels", s) for lab in D["labels"] for s in SHUFFLE_SEEDS]
     return t
 
 
 def task_file(out, t) -> str:
+    """Where one task's predictions are stored."""
     return os.path.join(out, "tasks", "".join(ch if ch.isalnum() else "_" for ch in "_".join(map(str, t))) + ".pkl")
 
 
@@ -365,6 +367,7 @@ def run_task(out, t) -> str:
 
 
 def run_tasks(out, jobs=1, log=print):
+    """Run every task not stored yet (joblib workers when jobs > 1)."""
     os.makedirs(os.path.join(out, "tasks"), exist_ok=True)
     D = pickle.load(open(os.path.join(out, "inputs.pkl"), "rb"))
     todo = sorted((t for t in task_list(D) if not os.path.exists(task_file(out, t))), key=lambda t: t[0])
@@ -373,7 +376,10 @@ def run_tasks(out, jobs=1, log=print):
         for i, t in enumerate(todo):
             run_task(out, t)
         return
-    from joblib import Parallel, delayed
+    try:
+        from joblib import Parallel, delayed
+    except ImportError as error:  # optional: the parascape-embed environment has it
+        raise ImportError("this method needs the optional package joblib (installed with scikit-learn)") from error
     for i, _p in enumerate(Parallel(n_jobs=jobs, backend="loky", batch_size=4, return_as="generator_unordered")(
             delayed(run_task)(out, t) for t in todo)):
         if (i + 1) % 20 == 0 or i + 1 == len(todo):
@@ -446,6 +452,7 @@ def run_benchmark(out, jobs=1, stages=STAGES, ctx=None, log=print) -> dict:
 
 # ============================================================================================ figure 1 C-E
 def coarse_compartment(v) -> str:
+    """A hyperLOPIT niche mapped to one of the eight compartments of figure 1 E."""
     return COARSE.get(re.sub(r"\s+\d+$", "", str(v)), str(v))
 
 

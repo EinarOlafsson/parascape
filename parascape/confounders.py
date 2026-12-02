@@ -173,6 +173,7 @@ def strain_type(text: str):
 
 
 def life_stage(text: str):
+    """Life stage named in run metadata text, or None."""
     t = text.lower()
     if re.search(r"merozoite|enteroepithelial|feline intestin|cat intestin|\bees\b", t):
         return "merozoite"
@@ -216,6 +217,7 @@ HOST_SPECIES = [("human", r"homo sapiens|\bhuman\b|\bhff\b|foreskin|hela|hek|thp
 
 
 def host_cell(text: str):
+    """Host cell type named in run metadata text, or None."""
     t = text.lower()
     for name, rx in HOST_CELL:
         if re.search(rx, t):
@@ -224,12 +226,14 @@ def host_cell(text: str):
 
 
 def host_species(text: str):
+    """Host species named in run metadata text, or None."""
     t = text.lower()
     hits = [name for name, rx in HOST_SPECIES if re.search(rx, t)]
     return hits[0] if len(hits) == 1 else None
 
 
 def library_prep(protocol: str, selection: str):
+    """Library preparation kind from protocol text and library selection, or None."""
     t = (protocol or "").lower()
     poly = re.search(r"poly ?\(?a\)?|polya|oligo ?\(?d ?t|oligo-dt|mrna (library|isolation|enrich|purif|selection|seq)|"
                      r"truseq (stranded )?mrna|truseq rna|nebnext poly|dynabeads mrna|smart-?seq|mrna-seq|"
@@ -250,6 +254,7 @@ def library_prep(protocol: str, selection: str):
 
 
 def platform(model: str):
+    """Sequencing platform family from the instrument model, or None."""
     m = (model or "").lower()
     for name, rx in (("NovaSeq", "novaseq"), ("NextSeq", "nextseq"), ("HiSeq 3000/4000/X", r"hiseq (3000|4000|x)"),
                      ("HiSeq 2000/2500", r"hiseq (1000|1500|2000|2500)"), ("MiSeq", "miseq"),
@@ -276,6 +281,7 @@ def hours(text: str):
 
 
 def read_length_bin(rl):
+    """Read length grouped into a bin, or None."""
     if not np.isfinite(rl):
         return None
     return "<= 50 bp" if rl <= 55 else "51-100 bp" if rl <= 105 else "101-150 bp" if rl <= 155 else "> 150 bp"

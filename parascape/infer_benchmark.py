@@ -80,22 +80,27 @@ DATA_TYPES = {
 
 
 def cache_dir() -> str:
+    """The cache the labels and views are read from (PARASCAPE_CACHE)."""
     return os.environ.get("PARASCAPE_CACHE", DEFAULT_CACHE)
 
 
 def release_dir() -> str:
+    """The release holding the node table, RNA-seq runs and literature (PARASCAPE_BENCH_RELEASE)."""
     return os.environ.get("PARASCAPE_BENCH_RELEASE", DEFAULT_RELEASE)
 
 
 def select_dir() -> str:
+    """The cluster_all_select output with the chosen strategy (PARASCAPE_SELECT)."""
     return os.environ.get("PARASCAPE_SELECT", DEFAULT_SELECT)
 
 
 def decisions_file() -> str:
+    """The curated control choices for RNA-seq contrasts (PARASCAPE_DECISIONS)."""
     return os.environ.get("PARASCAPE_DECISIONS", os.path.join(release_dir(), "contrast_reference_decisions.tsv"))
 
 
 def labels_dir() -> str:
+    """The STRING / CORUM pair tables (PARASCAPE_LABELS_DIR)."""
     return os.environ.get("PARASCAPE_LABELS_DIR", DEFAULT_LABELS_DIR)
 
 
@@ -324,6 +329,7 @@ class BenchmarkContext:
         self.ev = {v: EV.as_view(*self.reps[key[v]], self.ids) for v in views[self.cfg["rna"]]}
 
     def weights(self) -> dict:
+        """Weights of the chosen strategy per view."""
         w = {k: self.cfg["new_kinds"] for k in NEW_KINDS}
         w["protein_abundance"] = self.cfg["protein"]
         w["transcript"] = 2.0 if self.cfg["rna"] == "current" else 0.0
