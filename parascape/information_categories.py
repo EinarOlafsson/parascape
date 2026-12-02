@@ -166,6 +166,12 @@ DATASET_CATEGORIES = {
     # --- 2026-11-09 (instruction 73). These three share level/kind `post_translation/proteomics`
     # with eighteen other datasets that mean different things, so the pair cannot decide them and
     # each is judged from what it measures.
+    # --- 2026-12-01 (instruction 104). IP over input per gene: the RNA a factor binds is an interaction, an m6A or m5C
+    # antibody picks out a modification, and the ratio still carries the RNA abundance it is measured against.
+    # All three are declared so a question about any of them excludes these columns by default.
+    "rip_merip_enrichment": (("transcript", "interaction", "modification"),
+                             "RIP-seq, MeRIP and m5C-IP enrichment over matched input: RNA bound by a factor, "
+                             "RNA carrying a modification, and RNA abundance in one ratio"),
     "pf_target_engagement": (("interaction",),
                              "thermal proteome profiling: whether a COMPOUND binds this protein, "
                              "which is a binding measurement and not an abundance one"),

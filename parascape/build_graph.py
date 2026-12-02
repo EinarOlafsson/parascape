@@ -26,7 +26,7 @@ import pandas as pd
 
 from . import (cellcycle, chromatin, codons, corpus, expression, identity, interaction_studies,
                phenotype_screen, resistance, drug_sensitivity, enteric, literature_findings,
-               interaction_labels, ms_genes, chromatin_genes,
+               interaction_labels, ms_genes, chromatin_genes, rip_merip,
                deposits, iedb, interactions, palmitome, small_tables,
                literature,
                proteomics,
@@ -157,6 +157,7 @@ def load_nodes() -> pd.DataFrame:
                   interaction_labels.labels(BASE, resolve=resolve, log=log),
                   ms_genes.labels(BASE, resolve=resolve, log=log),
                   chromatin_genes.labels(BASE, resolve=resolve, log=log),
+                  rip_merip.labels(BASE, resolve=resolve, log=log),
                   interactions.pulldown_labels(BASE, resolve=resolve, log=log),
                   deposits.parasite_columns(BASE, "Tg", n.gene_id.astype(str),
                                             resolve=resolve, log=log)):
@@ -670,6 +671,7 @@ def release_tables(resolve=None) -> list:
             interaction_labels.labels(BASE, resolve=resolve, log=log),
             ms_genes.labels(BASE, resolve=resolve, log=log),
             chromatin_genes.labels(BASE, resolve=resolve, log=log),
+            rip_merip.labels(BASE, resolve=resolve, log=log),
             interactions.pulldown_labels(BASE, resolve=resolve, log=log)]
 
 

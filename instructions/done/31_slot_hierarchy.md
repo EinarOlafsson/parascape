@@ -101,9 +101,11 @@ Slots are the leaves of three independent trees. A single tree would create fals
       - stage-unspecified
         - Tg_tf_binding_per_factor
         - Tg_chromatin_accessibility
+        - Tg_rna_binding_rip_seq_eclip_enrichment
         - Tg_splicing_isoform_use
       - bradyzoite
         - Tg_chromatin_state_histone_marks
+        - Tg_rna_modification_merip_ip_enrichment
       - tachyzoite
         - Tg_rna_modification_m6a_5mc
         - Tg_rna_stability_half_life
@@ -423,10 +425,12 @@ Slots are the leaves of three independent trees. A single tree would create fals
     - unperturbed
       - Tg_tf_binding_per_factor
       - Tg_chromatin_accessibility
+      - Tg_rna_binding_rip_seq_eclip_enrichment
       - Tg_splicing_isoform_use
   - bradyzoite
     - unperturbed
       - Tg_chromatin_state_histone_marks
+      - Tg_rna_modification_merip_ip_enrichment
   - tachyzoite
     - unperturbed
       - Tg_rna_modification_m6a_5mc
@@ -567,6 +571,7 @@ Slots are the leaves of three independent trees. A single tree would create fals
           - Tg_stage_conversion_phenotype
         - regulation
           - Tg_chromatin_state_histone_marks
+          - Tg_rna_modification_merip_ip_enrichment
         - localization
           - Tg_cyst_wall_composition
       - sporozoite
@@ -797,6 +802,8 @@ Slots are the leaves of three independent trees. A single tree would create fals
   - no host
     - tissue-unspecified
       - stage-unspecified
+        - regulation
+          - Tg_rna_binding_rip_seq_eclip_enrichment
         - localization
           - Tg_membrane_topology
         - relation

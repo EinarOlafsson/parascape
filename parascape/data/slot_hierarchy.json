@@ -122,10 +122,12 @@
             "stage-unspecified": {
               "Tg_tf_binding_per_factor": {},
               "Tg_chromatin_accessibility": {},
+              "Tg_rna_binding_rip_seq_eclip_enrichment": {},
               "Tg_splicing_isoform_use": {}
             },
             "bradyzoite": {
-              "Tg_chromatin_state_histone_marks": {}
+              "Tg_chromatin_state_histone_marks": {},
+              "Tg_rna_modification_merip_ip_enrichment": {}
             },
             "tachyzoite": {
               "Tg_rna_modification_m6a_5mc": {},
@@ -568,12 +570,14 @@
           "unperturbed": {
             "Tg_tf_binding_per_factor": {},
             "Tg_chromatin_accessibility": {},
+            "Tg_rna_binding_rip_seq_eclip_enrichment": {},
             "Tg_splicing_isoform_use": {}
           }
         },
         "bradyzoite": {
           "unperturbed": {
-            "Tg_chromatin_state_histone_marks": {}
+            "Tg_chromatin_state_histone_marks": {},
+            "Tg_rna_modification_merip_ip_enrichment": {}
           }
         },
         "tachyzoite": {
@@ -752,7 +756,8 @@
                 "Tg_stage_conversion_phenotype": {}
               },
               "regulation": {
-                "Tg_chromatin_state_histone_marks": {}
+                "Tg_chromatin_state_histone_marks": {},
+                "Tg_rna_modification_merip_ip_enrichment": {}
               },
               "localization": {
                 "Tg_cyst_wall_composition": {}
@@ -1091,6 +1096,9 @@
         "no host": {
           "tissue-unspecified": {
             "stage-unspecified": {
+              "regulation": {
+                "Tg_rna_binding_rip_seq_eclip_enrichment": {}
+              },
               "localization": {
                 "Tg_membrane_topology": {}
               },
@@ -1235,6 +1243,7 @@
             "stage-unspecified": {
               "Pf_tf_binding_per_factor": {},
               "Pf_chromatin_accessibility": {},
+              "Pf_rna_binding_rip_seq_eclip_enrichment": {},
               "Pf_splicing_isoform_use": {},
               "Pf_antigenic_variation_family_expression": {}
             },
@@ -1647,6 +1656,7 @@
           "unperturbed": {
             "Pf_tf_binding_per_factor": {},
             "Pf_chromatin_accessibility": {},
+            "Pf_rna_binding_rip_seq_eclip_enrichment": {},
             "Pf_splicing_isoform_use": {},
             "Pf_antigenic_variation_family_expression": {}
           }
@@ -2020,6 +2030,9 @@
         "no host": {
           "tissue-unspecified": {
             "stage-unspecified": {
+              "regulation": {
+                "Pf_rna_binding_rip_seq_eclip_enrichment": {}
+              },
               "localization": {
                 "Pf_membrane_topology": {}
               },

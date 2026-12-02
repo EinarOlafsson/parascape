@@ -3287,6 +3287,76 @@
   },
   {
     "organism": "Tg",
+    "name": "RNA binding · RIP-seq / eCLIP enrichment",
+    "axis": "regulation",
+    "context": "RNA-binding protein IP vs input",
+    "unit": "gene",
+    "patterns": [
+      "rip_PRJNA1017398_",
+      "rip_PRJNA1450078_",
+      "rip_PRJNA873055_",
+      "rip_PRJNA926983_"
+    ],
+    "policy": "separate",
+    "candidates": [],
+    "evidence_path": [
+      "molecular measurements",
+      "regulation",
+      "chromatin and RNA regulation",
+      "stage-unspecified"
+    ],
+    "biology_path": [
+      "gene regulation",
+      "stage-unspecified",
+      "unperturbed"
+    ],
+    "context_path": [
+      "reference or computational",
+      "no host",
+      "tissue-unspecified",
+      "stage-unspecified",
+      "regulation"
+    ],
+    "target_family": "rna_binding_rip_seq_eclip_enrichment",
+    "target_columns": [],
+    "role": "feature"
+  },
+  {
+    "organism": "Tg",
+    "name": "RNA modification · MeRIP / IP enrichment",
+    "axis": "regulation",
+    "context": "m6A (tachyzoite, bradyzoite) and m5C (three strains)",
+    "unit": "gene",
+    "patterns": [
+      "rip_PRJNA693180_",
+      "rip_PRJNA1250472_"
+    ],
+    "policy": "separate",
+    "candidates": [],
+    "evidence_path": [
+      "molecular measurements",
+      "regulation",
+      "chromatin and RNA regulation",
+      "bradyzoite"
+    ],
+    "biology_path": [
+      "gene regulation",
+      "bradyzoite",
+      "unperturbed"
+    ],
+    "context_path": [
+      "in vitro or assay-defined",
+      "no host",
+      "tissue-unspecified",
+      "bradyzoite",
+      "regulation"
+    ],
+    "target_family": "rna_modification_merip_ip_enrichment",
+    "target_columns": [],
+    "role": "feature"
+  },
+  {
+    "organism": "Tg",
     "name": "RNA modification · m6A / 5mC",
     "axis": "regulation",
     "context": "tachyzoite",
@@ -9119,6 +9189,37 @@
   },
   {
     "organism": "Pf",
+    "name": "RNA binding · RIP-seq / eCLIP enrichment",
+    "axis": "regulation",
+    "context": "RNA-binding protein IP vs input",
+    "unit": "gene",
+    "patterns": [],
+    "policy": "separate",
+    "candidates": [],
+    "evidence_path": [
+      "molecular measurements",
+      "regulation",
+      "chromatin and RNA regulation",
+      "stage-unspecified"
+    ],
+    "biology_path": [
+      "gene regulation",
+      "stage-unspecified",
+      "unperturbed"
+    ],
+    "context_path": [
+      "reference or computational",
+      "no host",
+      "tissue-unspecified",
+      "stage-unspecified",
+      "regulation"
+    ],
+    "target_family": "rna_binding_rip_seq_eclip_enrichment",
+    "target_columns": [],
+    "role": "feature"
+  },
+  {
+    "organism": "Pf",
     "name": "5' UTR architecture",
     "axis": "sequence",
     "context": "reannotated transcripts",
@@ -14343,6 +14444,37 @@
       "regulation"
     ],
     "target_family": "chromatin_accessibility",
+    "target_columns": [],
+    "role": "feature"
+  },
+  {
+    "organism": "Cp",
+    "name": "RNA binding · RIP-seq / eCLIP enrichment",
+    "axis": "regulation",
+    "context": "RNA-binding protein IP vs input",
+    "unit": "gene",
+    "patterns": [],
+    "policy": "separate",
+    "candidates": [],
+    "evidence_path": [
+      "molecular measurements",
+      "regulation",
+      "chromatin and RNA regulation",
+      "stage-unspecified"
+    ],
+    "biology_path": [
+      "gene regulation",
+      "stage-unspecified",
+      "unperturbed"
+    ],
+    "context_path": [
+      "reference or computational",
+      "no host",
+      "tissue-unspecified",
+      "stage-unspecified",
+      "regulation"
+    ],
+    "target_family": "rna_binding_rip_seq_eclip_enrichment",
     "target_columns": [],
     "role": "feature"
   },

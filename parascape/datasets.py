@@ -201,7 +201,7 @@ OOCYST_ITRAQ_COLUMNS = (
 #: next data release. Rewriting `parascape/data/nodes.parquet` between releases broke the frozen
 #: functional benchmarks bound to its bytes and its column manifest (2026-11-25), so the table is
 #: rebuilt at a release and nowhere else. Key -> the release that ships the columns.
-JOINED_AT_NEXT_RELEASE = {"pulldown_reprocessed": "0.0.14.0", "literature_affinage": "0.0.14.0", "ms_uniform_research": "0.0.14.0",
+JOINED_AT_NEXT_RELEASE = {"rip_merip_enrichment": "0.0.16.0", "pulldown_reprocessed": "0.0.14.0", "literature_affinage": "0.0.14.0", "ms_uniform_research": "0.0.14.0",
                           "string_tgon_measured": "0.0.14.0",
                           "string_tgon_transferred": "0.0.14.0", "corum_human_by_orthology": "0.0.14.0",
                           "chromatin_atac_promoter": "0.0.16.0", "chromatin_histone_promoter": "0.0.16.0"}
@@ -221,6 +221,12 @@ def _ms_uniform_columns() -> tuple:
         return ()
     with open(path, newline="") as fh:
         return tuple(r["column"] for r in csv.DictReader(fh, delimiter="\t") if r["admitted"] == "True")
+
+
+def _rip_columns() -> tuple:
+    """The RIP/MeRIP enrichment columns, read from the shipped column list (instruction 104)."""
+    from . import rip_merip
+    return rip_merip.columns()
 
 
 REGISTRY = [
@@ -1452,6 +1458,23 @@ REGISTRY = [
                  "(rho -0.13) and H4K20me3 (+0.20), wrong sign; H4K31me1 has no a priori sign and correlates "
                  "-0.34 in two independent studies (kept, flagged). Factor ChIP, histone variants and perturbed arms "
                  "are listed with the reason in chromatin_samples.tsv.", organism=organisms.TOXOPLASMA),
+    Dataset("rip_merip_enrichment", "RIP-seq / MeRIP / m5C-IP / eCLIP enrichment over input (re-quantified)",
+            "transcription", "RIPseq",
+            "Per gene, per immunoprecipitated factor or RNA modification: log2((IP TPM + 1) / (input TPM + 1)), the median "
+            "over replicate pairs",
+            _rip_columns(), "12 columns from 6 studies (30 IP/input pairs), 8,157 genes",
+            accession="PRJNA1017398, PRJNA1250472, PRJNA1450078, PRJNA693180, PRJNA873055, PRJNA926983 (SRA)",
+            url="https://www.ncbi.nlm.nih.gov/sra/",
+            path="parascape/data/rip_merip/rip_merip_enrichment.parquet",
+            note="RE-QUANTIFIED, not deposited: raw IP and input runs quantified with salmon against ME49 "
+                 "(scripts/rip/rip_merip_enrichment.py). The columns are ENRICHMENT, not abundance. Replicate Spearman "
+                 "0.35-0.83 (rip_merip_columns.tsv; HA-BFD2 and TgPRO cMUT have one pair, so no replicate check). "
+                 "Specificity against known targets (shuffled-gene null, parascape/rip_merip.py `specificity`): m6A "
+                 "MeRIP ranks the independent GSE168155 peak genes higher (AUC 0.76-0.77), eIF4E1/2 rank ribosomal-protein "
+                 "mRNAs higher (AUC 0.76-0.77; the target set is an assumption, not taken from those papers), "
+                 "HA-BFD2 ranks BFD1 mRNA in the top 1.2 % (AUC 0.99; one gene), and ROCY1 eCLIP does NOT rank BFD1 "
+                 "(AUC 0.47). m5C IP and TgPRO have no known-target set to test against. The authors' own HA-BFD2 "
+                 "column (`bfd2_rip_log2_ip_over_input`) agrees at Spearman 0.94.", organism=organisms.TOXOPLASMA),
     Dataset("string_tgon_measured", "STRING v12.0, T. gondii VEG, organism's own evidence",
             "reference", "interaction",
             "Modules (Louvain communities of 10 or more genes) of STRING pairs with Toxoplasma's own experimental "

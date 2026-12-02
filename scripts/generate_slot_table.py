@@ -1520,6 +1520,14 @@ SLOTS = [
     # Peaks called by the authors from MeRIP, which GEO does not carry as a processed table -- its
     # deposit for this study is depletion RNA-seq, a different question. Found in the paper's
     # supplement AFTER this slot had been written up as unservable.
+    # Instruction 104: RIP-seq / MeRIP / m5C-IP / eCLIP re-quantified against ME49 (log2 IP over input). Enrichment, not
+    # abundance, and the immunoprecipitated factor is the condition, so each study is its own slot.
+    ("RNA binding · RIP-seq / eCLIP enrichment", "regulation", "RNA-binding protein IP vs input", "gene",
+     ["rip_PRJNA1017398_", "rip_PRJNA1450078_", "rip_PRJNA873055_", "rip_PRJNA926983_"], "separate",
+     []),
+    ("RNA modification · MeRIP / IP enrichment", "regulation", "m6A (tachyzoite, bradyzoite) and m5C (three strains)",
+     "gene", ["rip_PRJNA693180_", "rip_PRJNA1250472_"], "separate",
+     []),
     ("RNA modification · m6A / 5mC", "regulation", "tachyzoite", "gene", ["n_m6a_peaks"],
      "separate",
      [("34263725", "GSE168155", "m6A reader and polyadenylation"),
@@ -2360,6 +2368,17 @@ BLOCKED = {
         "single-gene papers and are joined by build_graph; they reach the shipped node table at "
         "the next data release, when the frozen benchmarks bound to its bytes are re-frozen.",
         "The next data release (0.0.14.0)."),
+    "Tg_RNA binding \u00b7 RIP-seq / eCLIP enrichment": (
+        "unreachable",
+        "The columns (`rip_*`, 12 over 8,157 genes, 6 studies) are built by parascape/rip_merip.py from the re-quantified "
+        "IP and input runs and are joined by build_graph; they reach the shipped node table at the next data release, "
+        "when the frozen benchmarks bound to its bytes are re-frozen.",
+        "The next data release (0.0.16.0)."),
+    "Tg_RNA modification \u00b7 MeRIP / IP enrichment": (
+        "unreachable",
+        "The m6A MeRIP and m5C IP columns of the same table (parascape/rip_merip.py), joined by build_graph and "
+        "shipped at the next data release.",
+        "The next data release (0.0.16.0)."),
     "Pf_literature findings": (
         "missing",
         "The free reading of single-gene papers (scripts/literature_affinage) has been run on the "
