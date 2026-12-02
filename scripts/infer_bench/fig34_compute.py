@@ -54,11 +54,108 @@ MS_PREFIXES = ("proteome_log2", "oocyst_itraq", "msu_", "protein_ibaq_log2")
 Q_MAX = 0.05
 LINES = ("crosslinks", "co-purification", "structure", "Plasmodium location", "Plasmodium name")
 MIN_CONF = 0.8
+#: ToxoDB gene annotation snapshot (product, gene name, EC numbers; GO terms with evidence codes), fetched
+#: 2026-12-02 from the ToxoDB WDK service (GenesByTaxon, Toxoplasma gondii ME49; attributesTabular and the
+#: GOTerms table) with an authenticated session
+ANNOTATION = os.path.join(DATA, "toxodb_annotation")
+#: label class -> label kind (novelty rules, figures)
+KINDS = {"hyperLOPIT niche": "compartment", "compartment (papers)": "compartment",
+         "complex (CORUM human, copied by orthology)": "complex", "KEGG pathway (copied by orthology)": "pathway",
+         "interaction module (STRING, measured in Toxoplasma)": "interaction module",
+         "interaction module (STRING, copied by orthology)": "interaction module",
+         "enzymatic function (EC class)": "enzyme class", "host-facing (papers)": "host-facing"}
+
+
+def novelty(args, log, res, ids, pos, part, labels, known_pairs):
+    """Stage "novelty": classify every confident call on an unlabelled gene by what the current ToxoDB
+    annotation already says (inference_findings.novelty_class), then redo the integration-only calls and the
+    proposal groups per novelty class. Reads the outputs of the main stage in --out."""
+    rel = release_dir()
+    A = pd.read_csv(os.path.join(args.annotation, "gene_annotation.tsv.gz"), sep="\t", dtype=str, quoting=3).drop_duplicates("Gene ID")
+    A = A.set_index("Gene ID")
+    PR = pd.read_csv(os.path.join(args.annotation, "products.tsv.gz"), sep="\t", dtype=str, quoting=3)
+    pr_by = {g: list(zip(d["Product"], d["Evidence Code"], d["Assigned By"])) for g, d in PR.groupby("Gene ID")}
+    UC = pd.read_csv(os.path.join(args.annotation, "user_comments.tsv.gz"), sep="\t", dtype=str, quoting=3)
+    uc_by = {g: list(zip(d["Headline"], d["PubMed ID(s)"])) for g, d in UC.groupby("Gene ID")}
+    GO = pd.read_csv(os.path.join(args.annotation, "go_terms.tsv.gz"), sep="\t", dtype=str, quoting=3)
+    GO = GO[GO["Is Not"].fillna("") == ""]
+    go_by = {g: list(zip(d["Ontology"], d["GO Term Name"], d["Evidence Code"])) for g, d in GO.groupby("Gene ID")}
+    nodes = pd.read_parquet(os.path.join(rel, "nodes.parquet")).set_index("gene_id").reindex(ids)
+    papers = (nodes["lit_n_localisation"].fillna(0) + nodes["lit_n_phenotype"].fillna(0)).to_numpy()
+    prod = A["Product Description"].reindex(ids).to_numpy(object)
+    name = A["Gene Name or Symbol"].reindex(ids).to_numpy(object)
+    ec = (A["EC numbers"].fillna("N/A") + ";" + A["EC numbers from OrthoMCL"].fillna("N/A")).reindex(ids).to_numpy(object)
+    bg = [p for p in prod if isinstance(p, str)]
+    C = pd.read_csv(os.path.join(args.out, "confident_calls_scored.csv"), low_memory=False)
+    words = {}
+    cls, why, ver, vbasis, vsrc = [], [], [], [], []
+    for _, r in C.iterrows():
+        key = (r["label"], str(r["predicted"]))
+        if key not in words:
+            y = labels[r["label"]]
+            mem = np.flatnonzero(np.array([str(v) == key[1] for v in y]))
+            words[key] = IF.specific_words(prod[mem], bg)
+        g = pos[r["gene_id"]]
+        c, w = IF.novelty_class(KINDS[r["label"]], r["predicted"], prod[g], name[g], go_by.get(r["gene_id"], []),
+                                ec[g], int(papers[g]), words[key])
+        cls.append(c)
+        why.append(w)
+        v = IF.annotation_verdict(KINDS[r["label"]], r["predicted"], pr_by.get(r["gene_id"], []), name[g],
+                                  go_by.get(r["gene_id"], []), uc_by.get(r["gene_id"], []), ec[g], words[key])
+        ver.append(v[0])
+        vbasis.append(v[1])
+        vsrc.append(v[2])
+    C["novelty"], C["novelty_reason"] = cls, why
+    C["verdict"], C["verdict_basis"], C["verdict_source"] = ver, vbasis, vsrc
+    C["toxodb_product"] = [prod[pos[g]] for g in C["gene_id"]]
+    C["toxodb_name"] = [name[pos[g]] for g in C["gene_id"]]
+    C["poorly_annotated"] = [IF.poorly_annotated(prod[pos[g]], name[pos[g]]) for g in C["gene_id"]]
+    poor = set(C.loc[C["poorly_annotated"], "gene_id"])
+    C["new_call"] = C["known"].isna() & ~C["low_data"].astype(bool) & (C["confidence"] >= MIN_CONF)
+    tcols = [c for c in C.columns if c.startswith("conf ")]
+    C["integration_only"] = C["new_call"] & IF.integration_only(C["conf_all"], C[tcols])
+    C.to_csv(os.path.join(args.out, "confident_calls_scored.csv"), index=False)
+    S = C[C["new_call"]].groupby(["label", "verdict"]).size().unstack(fill_value=0).reindex(columns=list(IF.VERDICTS),
+                                                                                           fill_value=0)
+    S["integration_only_new"] = C[C["integration_only"] & (C["verdict"] == "new")].groupby("label").size()
+    S["integration_only_supported"] = C[C["integration_only"] & (C["verdict"] == "supported")].groupby("label").size()
+    S = S.fillna(0).astype(int)
+    S["error_rate_vs_experimental"] = S["likely wrong"] / (S["likely wrong"] + S["validated"]).replace(0, np.nan)
+    S["questioned_rate_vs_computational"] = S["questioned"] / (S["questioned"] + S["supported"]).replace(0, np.nan)
+    S.to_csv(os.path.join(args.out, "verdict_counts.csv"))
+    log(f"verdict per label:\n{S.to_string()}")
+    groups, edges = [], []
+    scopes = (("new|integration_only", C["integration_only"] & (C["verdict"] == "new")),
+              ("supported|integration_only", C["integration_only"] & (C["verdict"] == "supported")),
+              ("new|confident", C["new_call"] & (C["verdict"] == "new")),
+              ("all|confident", C["new_call"]))
+    for scope, mask in scopes:
+        for lab in CALL_LABELS:
+            sel = C[mask & (C["label"] == lab)]
+            if not len(sel):
+                continue
+            prop = pd.DataFrame({"gene": [pos[g] for g in sel["gene_id"]], "value": sel["predicted"].astype(str)})
+            G = IF.proposal_groups(part, labels[lab], prop)
+            for _, g in G.iterrows():
+                gid = f"{scope}|{lab}|{g['cluster']}|{g['value']}"
+                groups.append({"group": gid, "scope": scope, "label": lab, "cluster": g["cluster"], "value": g["value"],
+                               "known": g["known"], "proposed": g["proposed"], "enrichment": g["enrichment"],
+                               "proposed_poorly_annotated": int(sum(x in poor for x in ids[g["proposed_genes"]])),
+                               "known_genes": ";".join(ids[g["known_genes"]]),
+                               "proposed_genes": ";".join(ids[g["proposed_genes"]])})
+                E = IF.group_edges(list(g["known_genes"]) + list(g["proposed_genes"]), res.embedding, res.rows, k=4,
+                                   pairs=known_pairs)
+                edges.append(E.assign(group=gid, a=ids[E["a"].to_numpy(int)], b=ids[E["b"].to_numpy(int)]))
+    pd.DataFrame(groups).to_csv(os.path.join(args.out, "proposal_groups.csv"), index=False)
+    pd.concat(edges).to_csv(os.path.join(args.out, "proposal_edges.csv.gz"), index=False)
+    log(f"groups: {pd.DataFrame(groups)['scope'].value_counts().to_dict()}")
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", required=True)
+    ap.add_argument("--stages", default="all", choices=["all", "novelty"])
+    ap.add_argument("--annotation", default=ANNOTATION)
     args = ap.parse_args(argv)
     os.makedirs(args.out, exist_ok=True)
     log = lambda m: print(m, flush=True)  # noqa: E731
@@ -81,6 +178,11 @@ def main(argv=None) -> int:
     xl = np.c_[m2n[erow[meta["pairs"]["crosslink (XL-MS, measured)"][:, 0]]],
                m2n[erow[meta["pairs"]["crosslink (XL-MS, measured)"][:, 1]]]]
     xl = xl[(xl >= 0).all(axis=1)]
+    if args.stages == "novelty":
+        sp = meta["pairs"]["STRING, measured in Toxoplasma"]
+        st = np.c_[m2n[erow[sp[:, 0]]], m2n[erow[sp[:, 1]]]]
+        novelty(args, log, res, ids, pos, part, labels, {"crosslinks": xl, "STRING": st[(st >= 0).all(axis=1)]})
+        return 0
 
     rel = release_dir()
     nodes = pd.read_parquet(os.path.join(rel, "nodes.parquet")).set_index("gene_id").reindex(ids)
@@ -143,6 +245,8 @@ def main(argv=None) -> int:
     calls = []
     trust = []
     words_by = {}
+    TB = IF.type_blocks(res.blocks)
+    typeconf = []
     for lab in CALL_LABELS:
         y = labels[lab]
         T = ME.label_transfer(res.blocks, y, fam, embedding=res.embedding, rows=res.rows, seed=0)
@@ -157,6 +261,14 @@ def main(argv=None) -> int:
             pd.DataFrame(P, columns=[str(c) for c in cls]).assign(gene_id=ids, known=y, oof=T["oof_mask"]).to_parquet(
                 os.path.join(args.out, f"proba_{lab.split()[0]}.parquet"), index=False)
         trust.append(tr)
+        # the same call read by models trained on one data type each (integration test, figure 3A)
+        tc = {"gene_id": ids, "label": lab, "predicted": pred, "confidence": conf,
+              "conf_all": IF.value_confidence(T["proba"], T["classes"], y, T["oof_mask"], pred)}
+        for tname, tb in TB.items():
+            Tt = ME.label_transfer(tb, y, fam, seed=0)
+            tc[f"conf {tname}"] = IF.value_confidence(Tt["proba"], Tt["classes"], y, Tt["oof_mask"], pred)
+        typeconf.append(pd.DataFrame(tc))
+        log(f"  {lab}: single-type models done")
         if binary:                                           # a binary label: the call is "True"
             tcls = POSITIVE[lab]
             score = P[:, cls.index(tcls)]
@@ -192,6 +304,8 @@ def main(argv=None) -> int:
                 row.update({"words Plasmodium name": ",".join(w["words"]), "P Plasmodium name": w["P"]})
                 calls.append(row)
         log(f"{lab}: {int((~known & (conf >= MIN_CONF)).sum())} confident calls on unlabelled genes")
+    TC = pd.concat(typeconf)
+    TC.to_csv(os.path.join(args.out, "type_confidence.csv.gz"), index=False)
     C = pd.DataFrame(calls)
     C.to_csv(os.path.join(args.out, "confident_calls.csv"), index=False)
     TR = pd.concat(trust)
@@ -240,6 +354,37 @@ def main(argv=None) -> int:
     log(f"findings (q <= {Q_MAX}): {Fd['label'].value_counts().to_dict()}")
     log(f"null: {len(NU)} shuffled calls; supported {np.mean(NU['lines_supporting'] > 0):.3f} vs real "
         f"{np.mean(N['lines_supporting'] > 0):.3f}")
+
+    # ------------------------------------------------------------------ integration-only calls and groups
+    tcols = [c for c in TC.columns if c.startswith("conf ")]
+    Cn = Cn.merge(TC.drop(columns=["confidence"]), on=["gene_id", "label", "predicted"], how="left")
+    Cn["best_single"] = Cn[tcols].max(axis=1)
+    Cn["integration_only"] = Cn["new_confident"] & IF.integration_only(Cn["conf_all"], Cn[tcols])
+    Cn.to_csv(os.path.join(args.out, "confident_calls_scored.csv"), index=False)
+    log(f"integration-only calls: {Cn[Cn['integration_only']]['label'].value_counts().to_dict()}")
+    known_pairs = {"crosslinks": xl, "STRING": np.c_[m2n[erow[meta["pairs"]["STRING, measured in Toxoplasma"][:, 0]]],
+                                                     m2n[erow[meta["pairs"]["STRING, measured in Toxoplasma"][:, 1]]]]}
+    known_pairs = {k: P[(P >= 0).all(axis=1)] for k, P in known_pairs.items()}
+    groups, edges = [], []
+    for scope, mask in (("integration_only", Cn["integration_only"]), ("confident", Cn["new_confident"])):
+        for lab in CALL_LABELS:
+            sel = Cn[mask & (Cn["label"] == lab)]
+            if not len(sel):
+                continue
+            prop = pd.DataFrame({"gene": [pos[g] for g in sel["gene_id"]], "value": sel["predicted"].astype(str)})
+            G = IF.proposal_groups(part, labels[lab], prop)
+            for _, g in G.iterrows():
+                gid = f"{scope}|{lab}|{g['cluster']}|{g['value']}"
+                groups.append({"group": gid, "scope": scope, "label": lab, "cluster": g["cluster"], "value": g["value"],
+                               "known": g["known"], "proposed": g["proposed"], "enrichment": g["enrichment"],
+                               "known_genes": ";".join(ids[g["known_genes"]]),
+                               "proposed_genes": ";".join(ids[g["proposed_genes"]])})
+                E = IF.group_edges(list(g["known_genes"]) + list(g["proposed_genes"]), res.embedding, res.rows, k=4,
+                                   pairs=known_pairs)
+                edges.append(E.assign(group=gid, a=ids[E["a"].to_numpy(int)], b=ids[E["b"].to_numpy(int)]))
+    pd.DataFrame(groups).to_csv(os.path.join(args.out, "proposal_groups.csv"), index=False)
+    pd.concat(edges).to_csv(os.path.join(args.out, "proposal_edges.csv.gz"), index=False)
+    log(f"groups: {len(groups)}")
 
     # ------------------------------------------------------------------ host evidence (figure 4B)
     seq = nodes["sequence"].to_numpy(object)

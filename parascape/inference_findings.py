@@ -36,6 +36,17 @@ same numbers (Einar 2026-12-01: figure data are the output of a ParaScape module
   rate_with_ci          a share with its Wilson 95 % interval
   kegg_category         the KEGG top category of a pathway name ("... (tgo00620)" -> "metabolism")
   group_rates           share of genes with a flag per group, with Wilson 95 % intervals
+  type_blocks           the prepared blocks grouped by data type (for single-type models)
+  value_confidence      calibrated chance that a gene carries a given value, from any label model
+  integration_only      confident integrated calls that no single data type supports
+  proposal_groups       clusters of known biology holding proposed new members (clustering and labels agree)
+  group_edges           network edges of a gene group: profile neighbours and known pairs
+  pick_groups           the groups to show, one per label class
+  label_terms           annotation words or symbols that already imply a label value
+  poorly_annotated      no symbol and a hypothetical, domain-only or putative product
+  annotation_verdict    validated / likely wrong / supported / questioned / new against the ToxoDB annotation
+  compartment_groups    compartments a piece of annotation text names
+  novelty_class         experimentally known / computationally predicted / new, from ToxoDB annotation
   texel_motif           the RRL export (TEXEL) motif after the signal peptide
 """
 from __future__ import annotations
@@ -380,3 +391,330 @@ def group_rates(flags: pd.DataFrame, groups: dict) -> pd.DataFrame:
             rows.append({"flag": col, "group": g, "measured": int(len(x)), "with_flag": int(x.sum()),
                          "share": p, "lo": lo, "hi": hi})
     return pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------------------------------------- integration
+#: the data types a single-type model is trained on: {type: blocks of `cluster_all.Result.blocks`}
+DATA_TYPES = {"RNA-seq": ("rna_centred", "rna_contrasts", "transcript"),
+              "ribosome profiling": ("translation",),
+              "protein abundance": ("protein_abundance",),
+              "modifications": ("modification",),
+              "interaction partners": ("interaction",),
+              "sequence and structure": ("sequence", "structure_computed", "structure_measured", "domain", "esm",
+                                         "secondary_structure", "3di"),
+              "conservation": ("conservation",)}
+
+
+def type_blocks(blocks: dict, types: dict | None = None) -> dict:
+    """{data type: {block: array}} for the types that have at least one block in `blocks`."""
+    types = DATA_TYPES if types is None else types
+    out = {}
+    for t, names in types.items():
+        sub = {b: blocks[b] for b in names if b in blocks}
+        if sub:
+            out[t] = sub
+    return out
+
+
+def value_confidence(proba, classes, labels, oof_mask, values) -> np.ndarray:
+    """Calibrated chance that each gene carries `values[g]` (one value per gene), from a label model's class
+    probabilities. One isotonic map is fitted on every (known gene, class) pair, out of fold: the
+    probability the model gave the class against whether the gene carries it. Unlike the confidence of the
+    top call, this is defined for any value, so models trained on different data can be compared on the
+    same call. NaN where the value is not a class of the model or the value is missing."""
+    from sklearn.isotonic import IsotonicRegression
+    P = np.asarray(proba, float)
+    cls = [str(c) for c in classes]
+    y = np.array([str(v) if pd.notna(v) else None for v in pd.Series(labels, dtype=object)], object)
+    k = np.asarray(oof_mask, bool) & np.array([v is not None for v in y])
+    x = P[k].ravel()
+    t = np.array([[yy == c for c in cls] for yy in y[k]], bool).ravel()
+    iso = IsotonicRegression(out_of_bounds="clip", y_min=0, y_max=1).fit(x, t)
+    out = np.full(len(P), np.nan)
+    pos = {c: j for j, c in enumerate(cls)}
+    vals = [str(v) if pd.notna(v) else None for v in pd.Series(values, dtype=object)]
+    rows = [i for i, v in enumerate(vals) if v in pos]
+    if rows:
+        out[rows] = iso.predict(P[rows, [pos[vals[i]] for i in rows]])
+    return out
+
+
+def integration_only(all_conf, single_conf: pd.DataFrame, min_all: float = 0.8, max_single: float = 0.5) -> np.ndarray:
+    """Calls the integrated model makes with confidence >= `min_all` while every single-type model gives the
+    same value < `max_single` (columns of `single_conf`, NaN counts as below): visible only by merging data."""
+    a = np.asarray(all_conf, float)
+    best = np.nanmax(np.where(np.isnan(single_conf.to_numpy(float)), -1.0, single_conf.to_numpy(float)), axis=1)
+    return (a >= min_all) & (best < max_single)
+
+
+def proposal_groups(partition, labels, proposals: pd.DataFrame, min_known: int = 3) -> pd.DataFrame:
+    """Clusters of known biology that contain proposed new members.
+
+    `proposals` has one row per proposed call (gene index `gene`, `value`). A group is (cluster, value) where
+    the value is the cluster's most enriched known value (`cluster_evidence.cluster_majority`), so the
+    clustering and the label model agree. Returns cluster, value, known (members of the value in the
+    cluster), proposed, enrichment (the value's fold in the cluster over all labelled genes) and the gene
+    indices, largest proposed count first."""
+    from .cluster_evidence import cluster_majority
+    part = np.asarray(partition)
+    y = np.asarray(pd.Series(labels, dtype=object).where(pd.notna(pd.Series(labels, dtype=object)), None), object)
+    M = cluster_majority(part, y, min_labelled=min_known)
+    rows = []
+    for k, r in M.iterrows():
+        if r["carriers"] < min_known:
+            continue
+        p = proposals[(part[proposals["gene"].to_numpy()] == k) & (proposals["value"].astype(str) == str(r["value"]))]
+        if not len(p):
+            continue
+        known = np.flatnonzero((part == k) & np.array([str(v) == str(r["value"]) for v in y]))
+        rows.append({"cluster": int(k), "value": r["value"], "known": int(len(known)), "proposed": int(len(p)),
+                     "enrichment": float(r["fold"]), "known_genes": known.tolist(),
+                     "proposed_genes": p["gene"].astype(int).tolist()})
+    G = pd.DataFrame(rows)
+    return G.sort_values(["proposed", "enrichment"], ascending=False).reset_index(drop=True) if len(G) else G
+
+
+def group_edges(genes, embedding, rows, k: int = 5, pairs: dict | None = None) -> pd.DataFrame:
+    """Edges of a gene group for a network drawing: each gene to its `k` most similar group members in the
+    integrated profile (cosine; `embedding` rows are the genes `rows`), plus known pairs inside the group
+    ({kind: index pairs}). Returns a, b, kind, weight (cosine similarity for profile edges, 1 otherwise)."""
+    genes = [int(g) for g in genes]
+    rp = {int(r): i for i, r in enumerate(rows)}
+    have = [g for g in genes if g in rp]
+    out = []
+    if len(have) > 1:
+        U = _unit_rows(np.asarray(embedding, float)[[rp[g] for g in have]])
+        S = U @ U.T
+        np.fill_diagonal(S, -np.inf)
+        seen = set()
+        for i, g in enumerate(have):
+            for j in np.argsort(-S[i])[:min(k, len(have) - 1)]:
+                e = tuple(sorted((g, have[j])))
+                if e not in seen:
+                    seen.add(e)
+                    out.append({"a": e[0], "b": e[1], "kind": "profile", "weight": float(S[i, j])})
+    gs = set(genes)
+    for kind, P in (pairs or {}).items():
+        for a, b in np.asarray(P, int).reshape(-1, 2):
+            if a in gs and b in gs and a != b:
+                out.append({"a": int(min(a, b)), "b": int(max(a, b)), "kind": kind, "weight": 1.0})
+    E = pd.DataFrame(out, columns=["a", "b", "kind", "weight"])
+    return E.drop_duplicates(["a", "b", "kind"]).reset_index(drop=True)
+
+
+def _unit_rows(E):
+    n = np.linalg.norm(E, axis=1, keepdims=True)
+    return E / np.where(n > 0, n, 1)
+
+
+def pick_groups(groups: pd.DataFrame, n: int = 3, min_proposed: int = 1, min_enrichment: float = 1.0,
+                by: str = "proposed") -> pd.DataFrame:
+    """The groups to show: at most one per label class, among groups whose value is at least
+    `min_enrichment` times enriched in its cluster; the largest `by` count first (e.g. "proposed" or
+    "proposed_poorly_annotated"), then the highest enrichment."""
+    G = groups[(groups["proposed"] >= min_proposed) & (groups["enrichment"] >= min_enrichment)]
+    G = G.sort_values([by, "enrichment"], ascending=False)
+    return G.groupby("label", sort=False).head(1).head(n)
+
+
+# ---------------------------------------------------------------------------------------- novelty
+#: GO evidence codes that rest on experiments or curator judgement, and those that rest on computation only
+GO_EXPERIMENTAL = {"EXP", "IDA", "IPI", "IMP", "IGI", "IEP", "HTP", "HDA", "HMP", "HGI", "HEP", "TAS", "IC"}
+GO_COMPUTATIONAL = {"IEA", "ISS", "ISO", "ISA", "ISM", "IBA", "RCA", "IGC", "IKR", "IRD"}
+NOVELTY_CLASSES = ("experimentally known", "computationally predicted", "new")
+#: words in a product name that mark it as a prediction rather than a characterised protein
+PREDICTED_WORDS = re.compile(r"\b(putative|probable|predicted|possible|-like|like|domain[- ]containing|family)\b", re.I)
+#: compartment keywords (lower case; a leading "\b" pattern is a regular expression on symbols)
+COMPARTMENT_TERMS = {
+    "dense granule": ["dense granule", r"\bgra\d", r"\bmag1\b", "ntpase", "nucleoside triphosphate hydrolase",
+                      "cyst wall", "matrix antigen"], "rhoptr": ["rhoptr", r"\brop\d", r"\bron\d"],
+    "microneme": ["microneme", r"\bmic\d"], "apicoplast": ["apicoplast"], "mitochondri": ["mitochondri", "cytochrome c", "cytochrome b", "atp synthase", "ubiquinol", "nadh dehydrogenase",
+                    "succinate dehydrogenase", "mc family", "mitochondrial carrier", r"\btim\d", r"\btom\d"],
+    "nucle": [r"\bnucle(us|ar|ol)"], "er": ["endoplasmic reticulum", r"\ber\b"], "golgi": ["golgi"],
+    "imc": ["inner membrane complex", r"\bimc\d", "alveolin", "suture", "basal complex", r"\bimc\b"], "apical": ["apical", "conoid"], "pm": ["plasma membrane"],
+    "cytosol": ["cytosol", "cytoplasm"], "proteasome": ["proteasome"], "ribosom": ["ribosom"],
+    "pvm": ["parasitophorous vacuol", r"\bgra\d"], "tubulin": ["tubulin", "microtubule"]}
+HOST_TERMS = ["dense granule", "rhoptr", "microneme", "parasitophorous vacuol", "host cell", r"\bgra\d", r"\brop\d",
+              r"\bron\d", r"\bmic\d", r"\bsag\d", r"\bsrs\d", "tgist", "myr1"]
+#: enzyme words per EC class (first digit)
+EC_WORDS = {"1": ["oxidoreductase", "dehydrogenase", "reductase", "oxidase", "peroxidase", "oxygenase"],
+            "2": ["transferase", "kinase", "synthase", "polymerase"],
+            "3": ["hydrolase", "protease", "peptidase", "phosphatase", "esterase", "lipase", "nuclease",
+                  "ase domain"],
+            "4": ["lyase", "decarboxylase", "aldolase", "dehydratase", "hydratase"],
+            "5": ["isomerase", "mutase", "epimerase", "racemase"],
+            "6": ["ligase", "synthetase", "carboxylase"]}
+
+
+def _has(text, term) -> bool:
+    if not isinstance(text, str):
+        return False
+    t = text.lower()
+    return bool(re.search(term, t)) if term.startswith("\\b") else term in t
+
+
+def label_terms(kind: str, value, member_words=()) -> list:
+    """Words or symbol patterns whose presence in a gene's annotation already implies `value` of label
+    kind `kind` ("compartment", "complex", "pathway", "interaction module", "enzyme class", "host-facing").
+    Compartments and host-facing use the curated lists above; complexes, pathways and modules use the words
+    of the value name (before any parenthesis) plus `member_words` (`specific_words` of the members' names);
+    an enzyme class uses its enzyme words."""
+    v = str(value).lower()
+    if kind == "compartment":
+        out = []
+        base = v.split(" - ")[0].strip()
+        for key, terms in COMPARTMENT_TERMS.items():
+            if base.startswith(key) or (key == "er" and base in ("er", "er 2")) or (key == "pm" and base.startswith("pm")):
+                out += terms
+        return out
+    if kind == "host-facing":
+        return list(HOST_TERMS)
+    if kind == "enzyme class":
+        d = re.sub(r"\D", "", v)[:1]
+        return list(EC_WORDS.get(d, []))
+    head = re.sub(r"\(.*", "", v)
+    head = re.sub(r"module \d+", "", head)
+    words = [w for w in re.split(r"[^a-z0-9]+", head) if len(w) > 3 and w not in STOP]
+    return sorted(set(words) | {str(w).lower() for w in member_words})
+
+
+def novelty_class(kind: str, value, product=None, gene_name=None, go=None, ec_numbers=None, papers: int = 0,
+                  member_words=()) -> tuple:
+    """Whether a call is already known from the gene's ToxoDB annotation, and on what evidence.
+
+    :param go: GO annotations of the gene, rows of (ontology, term name, evidence code).
+    :param ec_numbers: the gene's EC numbers as text ("2.7.11.1; 3.1.3.16") or None.
+    :param papers: papers that localise or phenotype the gene (ParaScape literature counts).
+    :returns: (class, reason). Classes: "experimentally known" (a GO term with an experimental code implies
+        the value, or the gene has a paper and a characterised name implying it, or a non-predicted named
+        product implies it); "computationally predicted" (only computational GO codes, a "putative"/"-like"/
+        "domain-containing" product, or an EC number implies it); "new" (nothing implies it).
+    """
+    terms = label_terms(kind, value, member_words)
+    go = [] if go is None else list(go)
+    cc_only = kind in ("compartment", "host-facing")
+    hits = [(o, n, e) for o, n, e in go if (not cc_only or str(o).lower().startswith("cellular"))
+            and any(_has(n, t) for t in terms)]
+    if any(str(e).upper() in GO_EXPERIMENTAL for _, _, e in hits):
+        return "experimentally known", "GO, experimental evidence"
+    name_hit = any(_has(gene_name, t) for t in terms if t.startswith("\\b")) or any(_has(product, t) for t in terms)
+    ec_hit = False
+    if kind == "enzyme class" and isinstance(ec_numbers, str):
+        d = re.sub(r"\D", "", str(value))[:1]
+        ec_hit = any(x.strip().startswith(f"{d}.") for x in re.split(r"[;,|]", ec_numbers))
+    if name_hit:
+        predicted = bool(PREDICTED_WORDS.search(str(product))) if isinstance(product, str) else True
+        named = isinstance(gene_name, str) and gene_name not in ("", "N/A", "nan")
+        if (not predicted and named) or (papers > 0 and not predicted):
+            return "experimentally known", "characterised product name"
+        return "computationally predicted", "predicted product name"
+    if hits:
+        return "computationally predicted", "GO, computational evidence"
+    if ec_hit:
+        return "computationally predicted", "EC number"
+    return "new", ""
+
+
+def poorly_annotated(product, gene_name=None) -> bool:
+    """True for a gene whose annotation says little: no gene symbol and a product that is hypothetical,
+    unknown, or only a domain, family or putative name."""
+    named = isinstance(gene_name, str) and gene_name not in ("", "N/A", "nan") and not gene_name.startswith("TGME49_")
+    if named:
+        return False
+    if not isinstance(product, str) or not product.strip():
+        return True
+    return bool(re.search(r"hypothetical|unknown|unspecified|domain[- ]containing|family|putative|conserved", product, re.I))
+
+
+# ---------------------------------------------------------------------------------------- annotation verdict
+#: verdict classes of a call against the existing annotation (Einar 2026-12-02)
+VERDICTS = ("validated", "likely wrong", "supported", "questioned", "new")
+#: compartment groups that do not contradict each other (a call in one, an annotation in another)
+_COMPATIBLE = [{"dense granule", "pvm"}, {"apical", "imc", "tubulin"}, {"er", "golgi"}, {"proteasome", "cytosol"},
+               {"ribosom", "cytosol"}]
+#: compartments a host-facing protein cannot sit in only (an experimental annotation there contradicts the call)
+_INTRACELLULAR_ONLY = {"mitochondri", "apicoplast", "ribosom", "proteasome", "nucle"}
+
+
+def compartment_groups(text) -> set:
+    """The parasite compartment groups (`COMPARTMENT_TERMS` keys except the generic cytosol) that a text names.
+    Host-cell terms ("host cell nucleus") and the generic "apical part of cell" name none."""
+    if not isinstance(text, str) or re.search(r"\bhost\b|apical part of cell", text, re.I):
+        return set()
+    return {k for k, terms in COMPARTMENT_TERMS.items() if k != "cytosol" and any(_has(text, t) for t in terms)}
+
+
+def _group_of(value) -> set:
+    base = str(value).lower().split(" - ")[0].strip()
+    out = set()
+    for key in COMPARTMENT_TERMS:
+        if base.startswith(key) or (key == "er" and base in ("er", "er 1", "er 2")) or (key == "pm" and base.startswith("pm")):
+            out.add(key)
+    return out
+
+
+def _compatible(a: set, b: set) -> bool:
+    if a & b:
+        return True
+    return any((a & s) and (b & s) for s in _COMPATIBLE)
+
+
+def annotation_verdict(kind: str, value, products=(), gene_name=None, go=(), comments=(), ec_numbers=None,
+                       member_words=()) -> tuple:
+    """How a label call stands against the gene's existing ToxoDB annotation, weighted by its basis.
+
+    :param products: (product, evidence code, assigned by) rows (ToxoDB table AllProducts).
+    :param go: (ontology, term name, evidence code) rows (GOTerms).
+    :param comments: (headline, PubMed IDs) rows (UserComments); a comment with a PubMed ID is experimental.
+    :returns: (verdict, basis, reason). Verdicts: "validated" (an experimental annotation agrees), "likely wrong"
+        (an experimental annotation names another value of the same kind), "supported" (a computational
+        annotation agrees), "questioned" (a computational annotation disagrees), "new" (nothing says either).
+        Experimental evidence outranks computational; within a basis, agreement outranks disagreement.
+        Disagreement is read for compartments (another compartment group), host-facing calls (a non-secretory
+        compartment) and enzyme classes (an EC number of another class only).
+    """
+    terms = label_terms(kind, value, member_words)
+    cc_only = kind in ("compartment", "host-facing")
+    called = _group_of(value) if kind == "compartment" else set()
+    ev = []                                     # (basis, agrees, disagrees, source)
+    for p, code, _by in products:
+        if not isinstance(p, str) or re.search(r"hypothetical|unspecified product", p, re.I):
+            continue
+        basis = "experimental" if str(code).upper() in GO_EXPERIMENTAL else "computational"
+        ev.append((basis, p, "product"))
+    if isinstance(gene_name, str) and gene_name not in ("", "N/A", "nan"):
+        ev.append(("computational", gene_name, "gene name"))
+    for o, n, code in go:
+        if cc_only and not str(o).lower().startswith("cellular"):
+            continue
+        ev.append(("experimental" if str(code).upper() in GO_EXPERIMENTAL else "computational", n, "GO"))
+    for h, pm in comments:
+        has_pm = isinstance(pm, str) and pm.strip() not in ("", "N/A", "nan")
+        ev.append(("experimental" if has_pm else "computational", h, "user comment"))
+    found = {}
+    for basis, text, src in ev:
+        agree = any(_has(text, t) for t in terms)
+        disagree = False
+        if not agree and kind == "compartment" and called:
+            g = compartment_groups(text)
+            agree = bool(g) and _compatible(g, called)          # a compatible compartment supports the call
+            disagree = bool(g) and not agree
+        elif not agree and kind == "host-facing":
+            g = compartment_groups(text)
+            disagree = bool(g) and g <= _INTRACELLULAR_ONLY
+        if agree:
+            found.setdefault((basis, "agree"), src)
+        elif disagree:
+            found.setdefault((basis, "disagree"), src)
+    if kind == "enzyme class" and isinstance(ec_numbers, str):
+        d = re.sub(r"\D", "", str(value))[:1]
+        ecs = [x.strip() for x in re.split(r"[;,|]", ec_numbers) if re.match(r"\d\.", x.strip())]
+        if any(x.startswith(f"{d}.") for x in ecs):
+            found.setdefault(("computational", "agree"), "EC number")
+        elif ecs:
+            found.setdefault(("computational", "disagree"), "EC number")
+    for key, verdict in ((("experimental", "agree"), "validated"), (("experimental", "disagree"), "likely wrong"),
+                         (("computational", "agree"), "supported"), (("computational", "disagree"), "questioned")):
+        if key in found:
+            return verdict, key[0], found[key]
+    return "new", "", ""

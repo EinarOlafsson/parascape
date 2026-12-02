@@ -137,3 +137,139 @@ def test_bh_q():
     q = IF.bh_q([0.01, 0.04, np.nan, 0.03, 0.5])
     assert np.isnan(q[2])
     assert np.allclose(q[[0, 3, 1, 4]], [0.04, 0.16 / 3, 0.16 / 3, 0.5])
+
+
+def test_type_blocks_groups_and_skips_missing():
+    B = {"translation": np.zeros((3, 2)), "esm": np.zeros((3, 4)), "3di": np.zeros((3, 2))}
+    T = IF.type_blocks(B)
+    assert set(T) == {"ribosome profiling", "sequence and structure"}
+    assert set(T["sequence and structure"]) == {"esm", "3di"}
+
+
+def test_value_confidence_is_calibrated_for_any_value():
+    rng = np.random.default_rng(0)
+    n = 400
+    y = np.array(["a", "b"] * (n // 2), object)
+    good = np.where(y == "a", 0.9, 0.1) + rng.normal(0, 0.02, n)
+    P = np.c_[good, 1 - good]
+    c = IF.value_confidence(P, ["a", "b"], y, np.ones(n, bool), y)
+    assert np.nanmean(c) > 0.9                      # the model is right: high confidence in the true value
+    wrong = np.where(y == "a", "b", "a")
+    assert np.nanmean(IF.value_confidence(P, ["a", "b"], y, np.ones(n, bool), wrong)) < 0.1
+    assert np.isnan(IF.value_confidence(P, ["a", "b"], y, np.ones(n, bool), ["z"] * n)).all()
+
+
+def test_integration_only_needs_every_single_type_below():
+    allc = np.array([0.9, 0.9, 0.7, 0.95])
+    single = pd.DataFrame({"rna": [0.3, 0.6, 0.1, np.nan], "seq": [0.4, 0.2, 0.1, 0.2]})
+    assert list(IF.integration_only(allc, single)) == [True, False, False, True]
+
+
+def test_proposal_groups_and_edges():
+    part = np.array([0] * 6 + [1] * 4)
+    y = ["x", "x", "x", None, None, "z", "z", "z", "z", None]
+    prop = pd.DataFrame({"gene": [3, 4, 9], "value": ["x", "z", "z"]})
+    G = IF.proposal_groups(part, y, prop, min_known=3)
+    assert list(G["cluster"]) == [0, 1]
+    assert G.iloc[0]["proposed_genes"] == [3] and G.iloc[0]["known"] == 3   # gene 4 called z in an x cluster
+    assert G.iloc[1]["proposed_genes"] == [9]
+    E = np.eye(10)[:, :4] + 0.01
+    edges = IF.group_edges([0, 1, 2, 3], E, np.arange(10), k=1, pairs={"crosslinks": [[0, 3], [5, 6]]})
+    assert set(edges["kind"]) == {"profile", "crosslinks"}
+    assert ((edges["a"] == 0) & (edges["b"] == 3) & (edges["kind"] == "crosslinks")).sum() == 1
+
+
+def test_pick_groups_one_per_label():
+    G = pd.DataFrame({"label": ["L1", "L1", "L2", "L3"], "proposed": [5, 6, 2, 1], "enrichment": [3, 2, 9, 9]})
+    S = IF.pick_groups(G, n=2)
+    assert list(S.index) == [1, 2]
+    assert list(IF.pick_groups(G, n=3, min_enrichment=5).index) == [2, 3]
+
+
+def test_novelty_classes():
+    eif = [("Cellular Component", "eukaryotic translation initiation factor 3 complex", "IEA")]
+    words = {"initiation": 40.0, "translation": 20.0}
+    cls, _ = IF.novelty_class("complex", "eIF3 complex (EIF3S6, EIF3S5)",
+                              "eukaryotic translation initiation factor 3 subunit M, putative", "N/A", eif, None, 0, words)
+    assert cls == "computationally predicted"                      # eIF3m: a putative name and IEA GO only
+    cls, _ = IF.novelty_class("compartment", "dense granules", "dense granule protein GRA20", "GRA20", [], None, 1)
+    assert cls == "experimentally known"
+    go = [("Cellular Component", "rhoptry", "IDA")]
+    assert IF.novelty_class("compartment", "rhoptries 1", "hypothetical protein", "N/A", go)[0] == "experimentally known"
+    go = [("Cellular Component", "apicoplast", "IEA")]
+    assert IF.novelty_class("compartment", "apicoplast", "hypothetical protein", "N/A", go)[0] == "computationally predicted"
+    assert IF.novelty_class("compartment", "dense granules", "hypothetical protein", "N/A", [])[0] == "new"
+    # a cytoplasm GO term does not imply a dense granule call; a biological-process term never implies a compartment
+    go = [("Cellular Component", "cytoplasm", "IDA"), ("Biological Process", "dense granule exocytosis", "IDA")]
+    assert IF.novelty_class("compartment", "dense granules", "hypothetical protein", "N/A", go)[0] == "new"
+    assert IF.novelty_class("enzyme class", "2", "protein kinase, putative", "N/A", [])[0] == "computationally predicted"
+    assert IF.novelty_class("enzyme class", "2", "hypothetical protein", "N/A", [], "2.7.11.1")[0] == \
+        "computationally predicted"
+    assert IF.novelty_class("host-facing", "host-facing", "hypothetical protein", "ROP54", [])[0] != "new"
+    assert IF.novelty_class("host-facing", "host-facing", "hypothetical protein", "N/A", [])[0] == "new"
+
+
+def test_label_terms_by_kind():
+    assert "rhoptr" in IF.label_terms("compartment", "rhoptries 2")
+    assert "endoplasmic reticulum" in IF.label_terms("compartment", "ER 2")
+    assert any("nucle" in t for t in IF.label_terms("compartment", "nucleus - chromatin"))
+    assert IF.novelty_class("compartment", "nucleus - chromatin", "nucleotide-binding protein", "N/A", [])[0] == "new"
+    assert "spliceosome" in IF.label_terms("pathway", "Spliceosome (tgo03040)")
+    assert "kinase" in IF.label_terms("enzyme class", "2")
+
+
+def test_novelty_knows_proteins_named_without_the_compartment_word():
+    assert IF.novelty_class("compartment", "dense granules", "MAG1", "MAG1", [])[0] != "new"
+    assert IF.novelty_class("compartment", "mitochondrion - membranes", "cytochrome c oxidase subunit 8A", "N/A", [])[0] \
+        != "new"
+    assert IF.novelty_class("compartment", "mitochondrion - membranes", "MC family transporter, putative", "N/A", [])[0] \
+        == "computationally predicted"
+
+
+def test_poorly_annotated_and_imc_words():
+    assert IF.poorly_annotated("hypothetical protein", "N/A")
+    assert IF.poorly_annotated("EF hand domain-containing protein", None)
+    assert not IF.poorly_annotated("basal complex component BCC3", "BCC3")
+    assert not IF.poorly_annotated("cytochrome c oxidase subunit 8A", "N/A")
+    assert IF.novelty_class("compartment", "IMC", "transverse sutures component TSC3", "TSC3", [])[0] != "new"
+
+
+def test_annotation_verdicts():
+    V = IF.annotation_verdict
+    # eIF3m: a computational (ISM) product agrees
+    eif = [("eukaryotic translation initiation factor 3 subunit M, putative", "ISM", "VEuPathDB"),
+           ("PCI domain | domain-containing protein", "IEA", "ARBA")]
+    assert V("complex", "eIF3 complex (EIF3S6)", eif, None, [], [], None, {"initiation": 9.0})[0] == "supported"
+    # a user comment with a paper localising the protein to the ER contradicts a dense granule call
+    hyp = [("hypothetical protein", "N/A", "GenBank")]
+    v = V("compartment", "dense granules", hyp, None, [], [("YFP fusion localizes to ER", "23027733")])
+    assert v[:2] == ("likely wrong", "experimental")
+    # an IDA product agreeing
+    assert V("compartment", "dense granules", [("dense granule protein GRA20", "IDA", "VEuPathDB")])[0] == "validated"
+    # computational GO naming another compartment
+    go = [("Cellular Component", "mitochondrion", "IEA")]
+    assert V("compartment", "apicoplast", hyp, None, go)[0] == "questioned"
+    # compatible groups do not contradict; generic cytoplasm never does
+    assert V("compartment", "PVM", [], None, [("Cellular Component", "dense granule", "IDA")])[0] == "validated"
+    assert V("compartment", "nucleus - chromatin", [], None, [("Cellular Component", "cytoplasm", "IDA")])[0] == "new"
+    # host-facing called on an experimentally mitochondrial protein
+    assert V("host-facing", "host-facing", [], None, [("Cellular Component", "mitochondrial matrix", "IDA")])[0] == \
+        "likely wrong"
+    # enzyme class against EC numbers
+    assert V("enzyme class", "2", hyp, None, [], [], "3.1.3.16")[0] == "questioned"
+    assert V("enzyme class", "2", hyp, None, [], [], "2.7.11.1")[0] == "supported"
+    assert V("compartment", "dense granules", hyp)[0] == "new"
+    # experimental outranks computational
+    mixed = [("Cellular Component", "dense granule", "IEA"), ("Cellular Component", "endoplasmic reticulum", "IDA")]
+    assert V("compartment", "dense granules", hyp, None, mixed)[0] == "likely wrong"
+
+
+def test_verdict_ignores_host_and_generic_terms():
+    V = IF.annotation_verdict
+    go = [("Cellular Component", "host cell nucleus", "IDA")]
+    assert V("compartment", "dense granules", [("secreted effector protein NSM", "N/A", "GenBank")], None, go)[0] != \
+        "likely wrong"
+    go = [("Cellular Component", "plasma membrane", "EXP"), ("Cellular Component", "apical part of cell", "EXP")]
+    assert V("host-facing", "host-facing", [("toxofilin", "N/A", "GenBank")], None, go)[0] != "likely wrong"
+    go = [("Cellular Component", "rhoptry", "IDA")]
+    assert V("compartment", "micronemes", [("subtilisin SUB2", "N/A", "GenBank")], None, go)[0] == "likely wrong"
