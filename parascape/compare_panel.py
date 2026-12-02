@@ -16,6 +16,7 @@ from PySide6 import QtCore, QtWidgets
 
 from . import expression_contrast as X
 from . import theme as TH
+from .rna_organisms import ORGANISMS
 
 TIPS = {
     "study": "A public study quantified from its raw reads. Its title, accession and sample count are "
@@ -63,11 +64,18 @@ class ComparePanel(QtWidgets.QWidget):
         lay.setContentsMargins(8, 8, 8, 8)
 
         self.available = X.available(root)
+        self.toxo_root = root
         row = QtWidgets.QHBoxLayout()
+        # The organism: the P. falciparum RNA component has its own studies and gene axis, never mixed with Toxoplasma.
+        self.organism = QtWidgets.QComboBox()
+        self.organism.addItem(ORGANISMS["toxoplasma"].label, "toxoplasma")
+        if root == X.NAS and not X.available(X.NAS_PF).empty:
+            self.organism.addItem(ORGANISMS["pf"].label, "pf")
+        self.organism.setVisible(self.organism.count() > 1)
+        self.organism.setToolTip("Which parasite's RNA-seq studies to compare; each has its own genes.")
+        row.addWidget(self.organism)
         self.study = QtWidgets.QComboBox()
-        for study in sorted(set(self.available["study"])):
-            title = self.titles.get(study, "")
-            self.study.addItem(f"{study} — {title[:70]}" if title else study, study)
+        self._fill_studies()
         self.study.setToolTip(TH.tip(TIPS["study"]))
         row.addWidget(self.study, 1)
         lay.addLayout(row)
@@ -142,6 +150,7 @@ class ComparePanel(QtWidgets.QWidget):
         self.result_table.setMinimumWidth(120)
         lay.addWidget(self.result_table, 1)
 
+        self.organism.currentIndexChanged.connect(self._organism_changed)
         self.study.currentIndexChanged.connect(self._study_changed)
         self.quantifier.currentIndexChanged.connect(self._study_changed)
         self.reference.currentIndexChanged.connect(self._study_changed)
@@ -155,6 +164,28 @@ class ComparePanel(QtWidgets.QWidget):
         self._study_changed()
 
     # ------------------------------------------------------------------ choices
+    def _fill_studies(self):
+        self.study.clear()
+        for study in sorted(set(self.available["study"])):
+            title = self.titles.get(study, "")
+            self.study.addItem(f"{study} — {title[:70]}" if title else study, study)
+
+    def _organism_changed(self):
+        """Switch between the Toxoplasma and P. falciparum snapshots: studies and builds of the chosen one."""
+        organism = ORGANISMS[self.organism.currentData()]
+        self.root = self.toxo_root if organism.name == "toxoplasma" else organism.root
+        self.available = X.available(self.root)
+        for box in (self.study, self.reference):
+            box.blockSignals(True)
+        self._fill_studies()
+        self.reference.clear()
+        builds = X.REFERENCES if organism.name == "toxoplasma" else tuple(reversed(organism.references))
+        for build in builds:
+            self.reference.addItem(build.replace("_", " "), build)
+        for box in (self.study, self.reference):
+            box.blockSignals(False)
+        self._study_changed()
+
     def _conventions(self, study: str) -> pd.DataFrame:
         return self.available[self.available["study"] == study]
 

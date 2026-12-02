@@ -24,6 +24,12 @@ class Organism:
     references: tuple            # every build of this organism
     gene_pattern: str            # parasite gene ids of this organism
     scope: str                   # manifest scope of its competitive snapshot
+    folder: str = "rnaseq"       # its component folder in a data release
+
+    @property
+    def root(self) -> str:
+        """Where the installed release keeps this organism's snapshot."""
+        return X.NAS if self.name == "toxoplasma" else X.NAS_PF
 
     def is_competitive(self, reference: str) -> bool:
         """Whether a reference is this parasite plus a labelled host transcriptome."""
@@ -59,7 +65,7 @@ PLASMODIUM = Organism(
     competitive={"Pf3D7_host": {"human": "ENSG"}}, default_competitive="Pf3D7_host",
     alternatives=("Pf3D7",), references=("Pf3D7", "Pf3D7_host"),
     gene_pattern=r"^PF3D7_",
-    scope="Partial queue snapshot; competitive P. falciparum 3D7 + human reference")
+    scope="Partial queue snapshot; competitive P. falciparum 3D7 + human reference", folder="rnaseq_pf")
 
 ORGANISMS = {o.name: o for o in (TOXOPLASMA, PLASMODIUM)}
 
@@ -71,3 +77,17 @@ def organism_of(references) -> Organism:
     if found and refs - set(found[0].references):
         raise ValueError(f"references of more than one organism: {sorted(refs)}")
     return found[0] if found else TOXOPLASMA
+
+
+def route(genes, root: str | None = None, reference: str = X.COMPETITIVE) -> tuple:
+    """(root, reference) that answers these genes: P. falciparum genes read the Pf snapshot, anything else
+    the Toxoplasma one (unchanged). Genes of both organisms in one request are refused, never mixed."""
+    genes = [str(g) for g in genes]
+    pf = [bool(re.match(PLASMODIUM.gene_pattern, g, re.I)) for g in genes]
+    if any(pf) and not all(pf):
+        raise ValueError("Genes of two organisms in one request; ask for Toxoplasma and P. falciparum separately")
+    if not any(pf):
+        return (root or TOXOPLASMA.root), reference
+    if reference == X.COMPETITIVE or reference not in PLASMODIUM.references:
+        reference = PLASMODIUM.default_competitive
+    return PLASMODIUM.root, reference

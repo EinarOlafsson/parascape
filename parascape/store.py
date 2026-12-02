@@ -83,8 +83,8 @@ READ_THROUGH_STORE = ("all_geo_samples", "pride_projects", "protein_column_desig
 #: matrices, one pack per study, and the submitted GEO matrices with their platform identifier links,
 #: one pack per matrix or platform. Their readers list and open through `subfolders`, `files_in` and
 #: `read_bytes`, so a release and a loose snapshot read the same (tests/test_store.py checks it).
-PACKED_PER_SUBFOLDER = ("rnaseq/matrices", "rnaseq/host_matrices", "source_matrices", "platform_identifiers",
-                        "deposited_values")
+PACKED_PER_SUBFOLDER = ("rnaseq/matrices", "rnaseq/host_matrices", "rnaseq_pf/matrices", "rnaseq_pf/host_matrices",
+                        "source_matrices", "platform_identifiers", "deposited_values")
 
 #: Top-level folders a release ships whole as `<folder>.pack.parquet`: the 181 sparse dataset descriptors.
 PACKED_WHOLE = ("sparse_datasets",)

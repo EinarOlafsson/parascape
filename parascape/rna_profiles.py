@@ -17,6 +17,7 @@ import pandas as pd
 
 from . import expression_contrast as X
 from . import store
+from .rna_organisms import PLASMODIUM, route
 
 
 def snapshot(root: str = X.NAS) -> dict:
@@ -29,7 +30,8 @@ def _selected(quantifier: str, reference: str, root, convention: bool = True) ->
     """Matrices of one reference. By convention ``ME49_host`` takes every competitive build, so the parasite
     genes of a rat or pig study are selected exactly like a human one; ``convention=False`` (QC of the files
     themselves) and a named build (``ME49_rat``) take only that build."""
-    if quantifier not in X.QUANTIFIERS or not (reference in X.REFERENCES or X.is_competitive(reference)):
+    if quantifier not in X.QUANTIFIERS or not (reference in X.REFERENCES or X.is_competitive(reference)
+                                               or reference in PLASMODIUM.references):
         raise ValueError('Unknown quantifier or reference')
     available = X.available(str(root))
     match = available.reference == reference
@@ -50,6 +52,8 @@ def profiles(genes, quantifier: str = 'salmon', reference: str = 'ME49_host',
     genes = list(dict.fromkeys(str(g).upper() for g in genes if str(g).strip()))
     if not genes:
         raise ValueError('Enter at least one gene accession')
+    if str(root) == X.NAS:                      # the installed release: P. falciparum genes read their own component
+        root, reference = route(genes, root, reference)
     have = _selected(quantifier, reference, root)
     if study:
         have = have[have.study == study]

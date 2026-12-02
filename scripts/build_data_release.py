@@ -65,8 +65,10 @@ def build(source: Path, output: Path, descriptor: Path):
                 if allowed is not None and any(p.is_file() and p.name not in allowed for p in study.rglob('*')):
                     continue                     # holds values, which their readers open from disk: ship loose
                 per_study[study.resolve()] = (parent, study)
-    files.extend(p for p in (source / 'rnaseq').rglob('*') if p.is_file() and p.suffix in ('.parquet', '.tsv', '.json')
-                 and not any(parent.resolve() in per_study for parent in p.parents))
+    # `rnaseq_pf/` is the P. falciparum RNA component, packed the same way beside the Toxoplasma `rnaseq/`.
+    for rna in ('rnaseq', 'rnaseq_pf'):
+        files.extend(p for p in (source / rna).rglob('*') if p.is_file() and p.suffix in ('.parquet', '.tsv', '.json')
+                     and not any(parent.resolve() in per_study for parent in p.parents))
     # The information map release: the three aligned tables, their evidence and pairs, and the tier-2
     # measurement tables the panel reads beside them. Without these the map panel ships with nothing to show.
     # Audit folders that no module of the application reads ship as ONE packed Parquet each, with
@@ -96,7 +98,7 @@ def build(source: Path, output: Path, descriptor: Path):
         inside = [study, *study.rglob('*'), *(p for p in study.parents if source in p.parents)]
         if any(p.is_symlink() for p in inside):
             raise ValueError(f'Data release cannot contain symlinks: {study}')
-        kinds = ('.parquet', '.tsv', '.json') if parent.startswith('rnaseq/') else shipped
+        kinds = ('.parquet', '.tsv', '.json') if parent.startswith(('rnaseq/', 'rnaseq_pf/')) else shipped
         keep = lambda p, s=kinds, f=study: (p.suffix in s
                                                and not any(part.startswith('.') for part in p.relative_to(f).parts))
         in_memory[f'{parent}/{study.name}{store.SUFFIX}'] = store.pack_bytes(study, keep)

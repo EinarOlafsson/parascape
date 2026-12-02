@@ -35,6 +35,9 @@ import pandas as pd
 from scipy import special, stats
 
 NAS = os.environ.get("PARASCAPE_OMICS", os.path.join(_data_paths.data_dir(), "rnaseq"))
+#: The P. falciparum RNA component of a release, beside (never inside) the Toxoplasma one: its own snapshot,
+#: its own gene axis (`parascape.rna_organisms`).
+NAS_PF = os.environ.get("PARASCAPE_OMICS_PF", os.path.join(_data_paths.data_dir(), "rnaseq_pf"))
 QUANTIFIERS = ("salmon", "kallisto")
 #: References a study may be quantified against; strain references only for strain studies.
 REFERENCES = ("ME49", "ME49_host", "GT1", "VEG")

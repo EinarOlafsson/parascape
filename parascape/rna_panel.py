@@ -8,6 +8,7 @@ from PySide6 import QtCore, QtWidgets
 
 from . import expression_contrast as X
 from . import rna_profiles as R
+from .rna_organisms import route
 from .panes.tables import show_headings
 
 
@@ -30,7 +31,7 @@ class RNAProfilesPanel(QtWidgets.QWidget):
         self.coverage.setWordWrap(True)
         layout.addWidget(self.coverage)
         self.genes = QtWidgets.QLineEdit()
-        self.genes.setPlaceholderText('Toxoplasma gene accessions, separated by spaces or commas')
+        self.genes.setPlaceholderText('Toxoplasma or P. falciparum (PF3D7_) gene accessions, separated by spaces or commas')
         self.genes.setToolTip('Enter one or more exact reference gene IDs. Missing genes are reported; zeros remain measured zeros.')
         layout.addWidget(self.genes)
         row = QtWidgets.QHBoxLayout()
@@ -38,7 +39,8 @@ class RNAProfilesPanel(QtWidgets.QWidget):
         self.study.setToolTip('Limit expression measurements to one study, or browse all completed studies. Cross-study TPM retains protocol and batch effects.')
         self.study.addItem('All studies', None)
         available = X.available(root)
-        for study in sorted(set(available.study)):
+        pf_have = X.available(X.NAS_PF) if root == X.NAS else available.iloc[0:0]   # P. falciparum component
+        for study in sorted(set(available.study) | set(pf_have.study)):
             self.study.addItem(study, study)
         row.addWidget(self.study)
         self.quantifier = QtWidgets.QComboBox()
@@ -48,6 +50,8 @@ class RNAProfilesPanel(QtWidgets.QWidget):
         self.reference = QtWidgets.QComboBox()
         self.reference.setToolTip('Reference transcript set. ME49_host lets parasite transcripts compete for reads with the host of each study: human + mouse, or the study\'s own species (rat, pig, hamster, cow). Parasite genes read the same either way.')
         for ref in sorted(set(available.convention)):     # an own-species build is the ME49_host convention
+            self.reference.addItem(ref)
+        for ref in sorted(set(pf_have.reference)):        # P. falciparum builds, read when its genes are entered
             self.reference.addItem(ref)
         self.reference.setCurrentText('ME49_host')
         row.addWidget(self.reference)
@@ -83,8 +87,11 @@ class RNAProfilesPanel(QtWidgets.QWidget):
         import re
         requested = list(dict.fromkeys(g.upper() for g in re.split(r'[\s,;]+', self.genes.text().strip()) if g))
         try:
-            self.result = R.profiles(requested, self.quantifier.currentText(),
-                                     self.reference.currentText(), self.root, self.study.currentData())
+            root, reference = route(requested, self.root, self.reference.currentText())
+            study = self.study.currentData()
+            if root != self.root and study not in set(X.available(root).study):
+                study = None                    # a study of the other organism does not limit this one
+            self.result = R.profiles(requested, self.quantifier.currentText(), reference, root, study)
         except (ValueError, OSError) as exc:
             self.result = None
             self.table.setRowCount(0)
@@ -93,7 +100,8 @@ class RNAProfilesPanel(QtWidgets.QWidget):
         found = set(self.result.gene)
         missing = [g for g in requested if g not in found]
         self.summary.setText(f"{len(found)} genes, {len(self.result)} measurements. "
-                             + ("Not measured in this selection: " + ', '.join(missing) if missing else ''))
+                             + ("Not measured in this selection: " + ', '.join(missing) if missing else '')
+                             + (f" P. falciparum snapshot: {R.snapshot(root).get('verified_runs')} verified runs." if root != self.root else ''))
         self.table.setSortingEnabled(False)
         self.table.setRowCount(len(self.result))
         for i, row in enumerate(self.result.to_dict('records')):

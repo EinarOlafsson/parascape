@@ -142,3 +142,11 @@ Also Einar: the leave-one-data-type-out loss must account for how many columns e
 - IP-MS (Einar idea): stratify pairs by bait prey rank (top 5/10/20/all; scripts/infer_bench/ipms_strata.py, pairs from ms_enrichment/pairs.parquet). Recovery falls with depth (top 5 2.2x shuffled, all 1.3x), so the panel stays in Fig 2.
 - General: one statistic for the error bars in a panel; seed points never mixed with 95 % bars; n = 3 clustering restarts (technical), said in every legend.
 - [ ] Einar: choose 1C (i) heatmap or (ii) scatter.
+
+### 2026-12-01 P. falciparum RNA-seq as its own release component (rnaseq_pf/)
+Einar asleep; recommended options taken.
+- [x] `rnaseq_pf/` component beside `rnaseq/`: `scripts/stage_rnaseq_pf.py` stages the Pf snapshot (organism pf, reference Pf3D7 / Pf3D7_host); `store.PACKED_PER_SUBFOLDER` and `build_data_release.py` pack `rnaseq_pf/matrices` and `host_matrices` one pack per study.
+- [x] PRJNA1001644 excluded at staging (maps 0.02 % to Pf3D7; small-RNA or host library mislabelled), recorded as `excluded_studies` with its reason in the staged snapshot.json, the same way the SOLiD/Nanopore removals are recorded. Shipped: 19 studies, 135 runs.
+- [x] Pf space wiring: `expression_contrast.NAS_PF`, `rna_organisms.route` (PF3D7_ genes read the Pf snapshot, Toxoplasma genes unchanged, mixed requests refused), `rna_profiles.profiles` accepts Pf3D7 / Pf3D7_host, the Gene expression panel routes by gene, the Condition comparison panel has an organism choice (shown only when the component is installed).
+- [x] Tests: tests/test_rnaseq_pf_release.py. Release NOT published; the next release build (0.0.16.0) needs `stage_rnaseq_pf.py` run into its stage folder first.
+- [ ] Open: Pf expression is not yet in expression_views (cluster_all) or coexpression; Pf control pairing is unverified (manifest says so).
