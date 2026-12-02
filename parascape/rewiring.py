@@ -338,8 +338,11 @@ def run_comparison(out_dir: str, C: pd.DataFrame, groups_a: dict, groups_b: dict
         os.replace(tmp, path)
         return path
 
-    if jobs > 1:
+    try:                                     # parallel draws when joblib is there (optional), else one by one
         from joblib import Parallel, delayed
+    except ImportError:
+        jobs = 1
+    if jobs > 1:
         Parallel(n_jobs=jobs, backend="loky")(delayed(one)(k, i) for k, i in tasks)
     else:
         for j, (k, i) in enumerate(tasks):
