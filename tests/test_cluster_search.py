@@ -160,9 +160,11 @@ def test_choose_map_breaks_near_ties_by_trustworthiness():
                        "map_score_dev": [0.862, 0.858, 0.846, 0.80],
                        "pair_auc_heldout": [0.822, 0.831, 0.812, 0.70],
                        "trustworthiness_30": [0.932, 0.956, 0.966, 0.99]})
-    assert CS.choose_map(Mi) == "a__MDE__y"                 # within 0.02, more trustworthy runner-up
-    Mi.loc[1, "pair_auc_heldout"] = 0.86                      # no longer a tie: the leader stays
+    assert CS.choose_map(Mi) == "a__UMAP__z"                # all three within 0.02: the most trustworthy
+    Mi.loc[2, "pair_auc_heldout"] = 0.79                      # UMAP no longer a near-tie
+    assert CS.choose_map(Mi) == "a__MDE__y"
+    Mi.loc[1, "pair_auc_heldout"] = 0.86                      # MDE no longer a near-tie: the leader stays
     assert CS.choose_map(Mi) == "a__densMAP__x"
     Mi.loc[1, "pair_auc_heldout"] = 0.83
-    Mi.loc[1, "trustworthiness_30"] = 0.90                    # tie, but the leader is more trustworthy
+    Mi.loc[1, "trustworthiness_30"] = 0.90                    # near-tie, but the leader is more trustworthy
     assert CS.choose_map(Mi) == "a__densMAP__x"

@@ -654,16 +654,14 @@ MAP_AUC_TIE = 0.02
 
 
 def choose_map(Mi: pd.DataFrame, auc_tie: float = MAP_AUC_TIE) -> str:
-    """The chosen map: the best development map score among the best setting of each method; if the runner-up
-    method's held-out pair AUROC is within `auc_tie` of the leader's, the one with higher trustworthiness_30."""
+    """The chosen map. Take the best setting of each method; the leader has the best development map score.
+    Every method whose held-out known-pair AUROC is within `auc_tie` of the leader's is a near-tie; among
+    the leader and its near-ties, the most trustworthy map (trustworthiness_30) is chosen (Einar 2026-12-02:
+    "the most trustworthy map among all near-ties")."""
     best = Mi.sort_values("map_score_dev").groupby("method").tail(1).sort_values("map_score_dev", ascending=False)
-    lead = best.iloc[0]
-    if len(best) > 1:
-        second = best.iloc[1]
-        if abs(float(lead["pair_auc_heldout"]) - float(second["pair_auc_heldout"])) <= auc_tie \
-                and float(second["trustworthiness_30"]) > float(lead["trustworthiness_30"]):
-            return str(second["map"])
-    return str(lead["map"])
+    lead_auc = float(best.iloc[0]["pair_auc_heldout"])
+    near = best[(best["pair_auc_heldout"].astype(float) - lead_auc).abs() <= auc_tie]
+    return str(near.sort_values("trustworthiness_30", ascending=False, kind="stable").iloc[0]["map"])
 
 
 def map_hdbscan(d, name):
