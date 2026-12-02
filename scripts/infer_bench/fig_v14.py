@@ -136,6 +136,9 @@ def figure2(nums):
     for i, (name, short) in enumerate(PAIR_NAMES.items()):
         ax = sfs.square_axes(fig, 0.55 + i * (s2 + 0.18), dtop - s2, s2)
         d = Cv[Cv["pairs"] == name]
+        # Einar 2026-12-02: fill the area under each curve in the line colour, translucent
+        ax.fill_between(d["rank"], 0, d["known"], color=PARA, alpha=0.25, lw=0)
+        ax.fill_between(d["rank"], 0, d["random"], color=GREY, alpha=0.35, lw=0)
         ax.plot(d["rank"], d["random"], color=GREY, lw=sfs.DATA_LW, alpha=sfs.ALPHA)
         ax.plot(d["rank"], d["known"], color=PARA, lw=sfs.DATA_LW, alpha=0.9)
         ax.set_xscale("log")
