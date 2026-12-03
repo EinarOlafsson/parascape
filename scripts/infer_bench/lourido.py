@@ -323,5 +323,6 @@ def corner_key(ax, entries, loc="upper right", marker="o", **kw):
     preference 2). Never a legend strip under the figure."""
     handles = [Line2D([], [], ls="", marker=marker, ms=3.5, color=c, alpha=sfs.ALPHA, label=t)
                for t, c in entries]
-    return ax.legend(handles=handles, loc=loc, frameon=False, handletextpad=0.3,
-                     labelspacing=0.2, borderaxespad=0.2, **kw)
+    kw.setdefault("labelspacing", 0.2)
+    kw.setdefault("borderaxespad", 0.2)
+    return ax.legend(handles=handles, loc=loc, frameon=False, handletextpad=0.3, **kw)

@@ -277,7 +277,7 @@ def p_cat_callout(fig, nums, left, top, width=1.55, per_type=2, max_rows=16, col
     return h
 
 
-def p_pair_enrichment(fig, nums, left, top, height=1.30):
+def p_pair_enrichment(fig, nums, left, top, height=1.30, ylabel=None):
     PE, NAMES = d("pair")
     top8 = list(PE[PE["pairs_inside"] >= 20].sort_values("enrichment", ascending=False).index[:8])
     ax = sfs.cond_axes(fig, left, top - height, len(top8), height)
@@ -288,14 +288,14 @@ def p_pair_enrichment(fig, nums, left, top, height=1.30):
                alpha=sfs.ALPHA, lw=0)
     ax.axhline(1, **sfs.REFLINE, zorder=0)
     ax.set_xticks(range(len(top8)))
-    ax.set_xticklabels([short_label(NAMES.get(k, str(k)), 18) for k in top8], rotation=45,
+    ax.set_xticklabels([short_label(NAMES.get(k, str(k)), 24) for k in top8], rotation=45,
                        ha="right", rotation_mode="anchor")
-    ax.set_ylabel("Known-pair enrichment\nover random genes")
+    ax.set_ylabel(ylabel or "Known-pair enrichment\nover random genes")
     nums["pair_enrichment"] = {NAMES.get(k, str(k)): round(float(PE.loc[k, "enrichment"]), 1) for k in top8}
     return height
 
 
-def p_partner_recall(fig, nums, left, top, height=1.30):
+def p_partner_recall(fig, nums, left, top, height=1.30, ylabel=None):
     R = d("recall")
     ax = sfs.cond_axes(fig, left, top - height, 2 * len(R), height)
     ax.set_ylim(0, 1.0)
@@ -306,7 +306,7 @@ def p_partner_recall(fig, nums, left, top, height=1.30):
     ax.set_xticks([])
     HS.ticks(ax, 0, 1.0, 5, axis="y", fmt="%.2g")
     ax.set_ylim(0, 1.0)
-    ax.set_ylabel("Held-out genes with a\npartner in their cluster")
+    ax.set_ylabel(ylabel or "Held-out genes with a\npartner in their cluster")
     HS.text_legend(ax, [("random", GREY), ("ParaScape", PARA)], loc="upper left", labelspacing=0.1)
     nums["partner_recall"] = R.round(3).to_dict("records")
     return height
@@ -342,7 +342,7 @@ def p_curves(fig, nums, left, top, size=1.20, gap=0.16):
     return size
 
 
-def p_auc(fig, nums, left, top, height=1.20):
+def p_auc(fig, nums, left, top, height=1.20, ylabel=None):
     """The area under those curves as one number each, a fraction of the maximum."""
     Cv = d("curves")
     names = list(PAIR_NAMES)
@@ -361,11 +361,11 @@ def p_auc(fig, nums, left, top, height=1.20):
     ax.set_xticks([])
     HS.ticks(ax, 0, 1.0, 5, axis="y", fmt="%.2g")
     ax.set_ylim(0, 1.0)
-    ax.set_ylabel("Area under the curve\n(fraction of the maximum)")
+    ax.set_ylabel(ylabel or "Area under the curve\n(fraction of the maximum)")
     return height
 
 
-def p_parity(fig, nums, left, top, size=1.25):
+def p_parity(fig, nums, left, top, size=1.25, ylabel=None, key_short=False):
     S = d("sets")
     ax = sfs.square_axes(fig, left, top - size, size)
     kc = {"complex": sfs.BLUE, "compartment": sfs.TEAL, "pathway": sfs.MAGENTA}
@@ -382,8 +382,11 @@ def p_parity(fig, nums, left, top, size=1.25):
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1.02)
     ax.set_xlabel("Shuffled clusters")
-    ax.set_ylabel("Members in best cluster\n(fraction)")
-    LO.corner_key(ax, list(kc.items()), loc="lower right")
+    ax.set_ylabel(ylabel or "Members in best cluster\n(fraction)")
+    names = {"complex": "cplx", "compartment": "compart.", "pathway": "pathway"} if key_short \
+        else {k: k for k in kc}
+    LO.corner_key(ax, [(names[k], c) for k, c in kc.items()], loc="lower right",
+                  labelspacing=0.15)
     nums["parity"] = {"sets": int(len(S)), "above_shuffled_95": int((S["observed"] > S["random_hi"]).sum())}
     return size
 
