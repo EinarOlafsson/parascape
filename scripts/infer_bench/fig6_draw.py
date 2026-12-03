@@ -68,6 +68,8 @@ EXPECTED = [("ATQ", "PRJEB95133", "^atovaquone$", "ETC / OXPHOS"), ("OLI", "PRJE
             ("stress WT", "GSE132238", "^WT_stress", "glycolysis"), ("AMPKγ KO", "PRJNA782309", "iKO", "glycolysis"),
             ("TCS", "PRJEB95133", "^triclosan$", "apicoplast FASII"), ("FBXL2 kd", "PRJNA1111515", "tATC", "apicoplast FASII")]
 NET_LABEL = {"ETC / OXPHOS": "atovaquone", "glycolysis": "bradyzoites"}
+#: held-out precision is shown only for pathways with at least this many held-out calls
+MIN_CALLS = 5
 ISOFORMS = {"TGME49_232350": "LDH1", "TGME49_291040": "LDH2", "TGME49_268850": "ENO2", "TGME49_268860": "ENO1"}
 
 
@@ -124,10 +126,8 @@ def draw(data, out):
     P = D["prec"][D["prec"]["threshold"] == PA.MIN_CONFIDENCE].set_index("pathway").reindex(paths)
     for j, p in enumerate(paths):
         v = P.loc[p, "precision"]
-        if np.isfinite(v):
+        if np.isfinite(v) and P.loc[p, "calls"] >= MIN_CALLS:
             axP.bar(j, 100 * v, bw, color=sfs.BLUE, alpha=sfs.ALPHA, lw=0)
-        else:
-            axP.text(j, 50, "none", rotation=90, ha="center", va="center", color=GREY, fontsize=sfs.SMALL_PT)
     axP.set_ylim(0, 100)
     axP.set_xticks(range(len(paths)))
     axP.set_xticklabels([SHORT[p] for p in paths], rotation=90)
@@ -237,8 +237,6 @@ def draw(data, out):
                 axE.bar(x, np.clip(v.mean(), ylo, yhi), bw, color=col, alpha=sfs.ALPHA, lw=0)
                 axE.scatter(x + rng.uniform(-0.12, 0.12, len(v)), np.clip(v, ylo + 0.3, yhi - 0.3), s=sfs.POINT_S,
                             color="black", alpha=sfs.ALPHA, lw=0, zorder=4)
-            else:
-                axE.text(x, 3.5, "n/s", rotation=90, ha="center", va="center", color=GREY, fontsize=sfs.SMALL_PT)
         resp.append({"perturbation": short, "pathway": p, "contrasts": len(cs),
                      "known_z_mean": float(np.nanmean(kz)) if np.isfinite(kz).any() else None,
                      "added_z_mean": float(np.nanmean(az)) if np.isfinite(az).any() else None,
@@ -249,11 +247,14 @@ def draw(data, out):
     gs = 0
     for k in range(1, len(EXPECTED) + 1):
         if k == len(EXPECTED) or EXPECTED[k][3] != EXPECTED[gs][3]:
-            sfs.group_line(axE, 2 * gs - 0.3, 2 * k - 0.7, SHORT[EXPECTED[gs][3]], y_axes=-0.56)
+            import matplotlib.transforms as mtr2
+            tb = mtr2.blended_transform_factory(axE.transData, axE.transAxes)
+            axE.text((2 * gs + 2 * k - 1) / 2, 1.03, SHORT[EXPECTED[gs][3]], transform=tb, ha="center", va="bottom",
+                     fontsize=sfs.FONT_PT)
             if k < len(EXPECTED):
                 axE.axvline(2 * k - 0.5, color="#E0E0E0", lw=0.5, zorder=0)
             gs = k
-    sfs.panel_letter(fig, axE, "C")
+    sfs.panel_letter(fig, axE, "C", dy_in=0.28)
     legE = [Patch(color=GREY, alpha=sfs.ALPHA, lw=0, label="known"),
             Patch(color=sfs.BLUE, alpha=sfs.ALPHA, lw=0, label="added"),
             Line2D([], [], **sfs.REFLINE, label="|z| = 1.96")]
@@ -263,21 +264,24 @@ def draw(data, out):
     # tracking across all contrasts, against random genes
     trk = D["track"].set_index("pathway")
     tp = [p for p in paths if p in trk.index and np.isfinite(trk.loc[p, "rho"])]
-    hC = 1.25
-    topC = topE - hE - 1.25
+    size = 1.45
+    hC = size
+    topC = topE - hE - 1.02
     axC = sfs.cond_axes(fig, xE, topC - hC, len(tp), hC)
     nul = D["null"]
     axC.set_ylim(-0.6, 1.75)
     sfs.cond_plot(axC, [nul.loc[nul["pathway"] == p, "rho"].to_numpy() for p in tp], colors=[GREY] * len(tp),
                   kind="violin", points=False, rng=rng)
     for j, p in enumerate(tp):
-        axC.scatter([j], [trk.loc[p, "rho"]], s=16, marker="D", color=sfs.BLUE, edgecolor="black", lw=0.5, zorder=5)
+        axC.plot([j - bw / 2, j + bw / 2], [trk.loc[p, "rho"]] * 2, color=sfs.BLUE, lw=2.0, solid_capstyle="butt",
+                 zorder=5)
     axC.axhline(0, **sfs.REFLINE, zorder=0)
     axC.set_xticks(range(len(tp)))
     axC.set_xticklabels([SHORT[p] for p in tp], rotation=90)
     axC.set_ylabel("Spearman (ρ)", labelpad=2)
     axC.set_yticks([-0.5, 0, 0.5, 1.0])
-    legC = [Line2D([], [], marker="D", ls="", color=sfs.BLUE, markeredgecolor="black", markersize=3.5, label="added"),
+    sfs.panel_letter(fig, axC, "D")
+    legC = [Line2D([], [], color=sfs.BLUE, lw=2.0, label="added"),
             Patch(color=GREY, alpha=sfs.ALPHA, lw=0, label="random (ref.)")]
     axC.legend(handles=legC, loc="upper left", frameon=False, fontsize=sfs.SMALL_PT, handlelength=0.8,
                borderaxespad=0.15, ncol=1, labelspacing=0.2)
@@ -287,8 +291,7 @@ def draw(data, out):
     # ------------------------------------------------------------------ D: pathway networks
     import networkx as nx
     Nn, Ne = D["nodes"], D["edges"]
-    size = 1.45
-    xD = xE + len(tp) * sfs.SLOT_IN + 0.32
+    xD = xE + len(tp) * sfs.SLOT_IN + 0.22
     vlim = 0.5
     nets = list(pd.unique(Nn["network"]))
     for k, net in enumerate(nets):
@@ -302,14 +305,15 @@ def draw(data, out):
         ax = sfs.free_axes(fig, xD + k * (size + 0.1), topC - size, size, size, kind="other")
         for a, b in G.edges:
             ax.plot([pos[a][0], pos[b][0]], [pos[a][1], pos[b][1]], color="#C8C8C8", lw=0.35, zorder=1)
-        for status, marker, s_ in (("known", "o", 10), ("added", "D", 12)):
+        for status, marker, s_ in (("known", "o", 10), ("added", "o", 13)):
             sub = shown[shown["status"] == status]
             if not len(sub):
                 continue
             xy = np.array([pos[g] for g in sub["gene_id"]])
             ax.scatter(xy[:, 0], xy[:, 1], c=np.clip(sub["lfc"], -vlim, vlim), cmap=cmap,
                        norm=TwoSlopeNorm(0, -vlim, vlim), s=s_, marker=marker,
-                       edgecolors="black", linewidths=0.4 if status == "added" else 0.15, alpha=0.85, zorder=3)
+                       edgecolors="black" if status == "added" else "none", linewidths=0.6, alpha=0.85,
+                       zorder=4 if status == "added" else 3)
         if net == "glycolysis":
             numbers["isoform_lfc_brady"] = {lab: float(nd.set_index("gene_id")["lfc"].get(g, np.nan))
                                             for g, lab in ISOFORMS.items()}
@@ -326,7 +330,7 @@ def draw(data, out):
             sp.set_color("#B4B4B4")
         ax.set_title(f"{SHORT[net]}: {NET_LABEL[net]}", fontsize=sfs.FONT_PT, pad=2)
         if k == 0:
-            sfs.panel_letter(fig, ax, "D", dx_in=0.15)
+            sfs.panel_letter(fig, ax, "E", dx_in=0.15)
         numbers.setdefault("networks", {})[net] = {
             "genes_in_set": int(len(nd)), "genes_shown": int(len(shown)),
             "added_shown": int((shown["status"] == "added").sum()), "fold": int(nd["fold"].iloc[0]),
@@ -340,8 +344,8 @@ def draw(data, out):
     cb.ax.set_xticklabels(["≤−0.5", "0", "≥0.5"])
     cb.set_label("log2 fold change", labelpad=2)
     cb.outline.set_linewidth(0.4)
-    legD = [Line2D([], [], marker="o", ls="", color=GREY, markersize=3.5, label="known"),
-            Line2D([], [], marker="D", ls="", color=GREY, markeredgecolor="black", markersize=3.5, label="added")]
+    legD = [Line2D([], [], marker="o", ls="", color=GREY, markersize=3.5, markeredgecolor="none", label="known"),
+            Line2D([], [], marker="o", ls="", color=GREY, markeredgecolor="black", markersize=3.8, label="added")]
     fig.legend(handles=legD, loc="upper left", bbox_to_anchor=((xD - 0.05) / W, (topC - size - 0.78) / H),
                frameon=False, fontsize=sfs.SMALL_PT, handlelength=0.8, ncol=2, labelspacing=0.2, columnspacing=0.8)
 
@@ -362,14 +366,15 @@ def draw(data, out):
     axI.set_xticks(range(len(iso)))
     axI.set_xticklabels([ISOFORMS[g] for g in iso], rotation=90)
     axI.set_ylabel("log2 fold change", labelpad=2)
+    sfs.panel_letter(fig, axI, "F")
     numbers["isoform_switch_GSE132248"] = {ISOFORMS[g]: [float(x) for x in v] for g, v in zip(iso, vals)}
 
     probs = sfs.check_figure(fig)
     os.makedirs(out, exist_ok=True)
     for ext in ("png", "pdf", "svg"):
-        fig.savefig(os.path.join(out, f"fig6.{ext}"), dpi=300)
-    json.dump(numbers, open(os.path.join(out, "fig6_numbers.json"), "w"), indent=1, default=float)
-    json.dump(probs, open(os.path.join(out, "fig6_check.json"), "w"), indent=1, default=str)
+        fig.savefig(os.path.join(out, f"fig6_v2.{ext}"), dpi=300)
+    json.dump(numbers, open(os.path.join(out, "fig6_v2_numbers.json"), "w"), indent=1, default=float)
+    json.dump(probs, open(os.path.join(out, "fig6_v2_check.json"), "w"), indent=1, default=str)
     print("check_figure:", probs if probs else "no problems")
     return numbers
 
