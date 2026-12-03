@@ -760,6 +760,10 @@ def level_summary(explanation: Explanation) -> pd.DataFrame:
     support a domain test, and a gene with no model cannot support a fold test -- so "nothing found"
     and "nothing to look at" are different answers. `members tested` separates them, and it is what
     a reader needs beside the enrichment itself.
+
+    `strongest q` is the smallest q found whether or not it passes, so a level that WAS looked at
+    and came back with nothing carries a real (weak) number rather than a missing one. Only a level
+    that could not be looked at at all is NaN.
     """
     e = explanation
     n = len(e.members)
@@ -783,15 +787,19 @@ def level_summary(explanation: Explanation) -> pd.DataFrame:
             within = e.structure.get("within") or {}
             p = within.get("P", np.nan)
             rows.append({"level": level, "members tested": members, "of members": n,
+                         "features tested": int(np.isfinite(p)),
                          "features at q < 0.05": int(np.isfinite(p) and p < 0.05),
                          "strongest q": p if np.isfinite(p) else np.nan})
             continue
         T = found.get(level)
-        sig = T[T["q"] < 0.05] if T is not None and len(T) and "q" in T else None
+        has_q = T is not None and len(T) and "q" in T
+        sig = T[T["q"] < 0.05] if has_q else None
         rows.append({"level": level, "members tested": members, "of members": n,
+                     "features tested": int(len(T)) if T is not None else 0,
                      "features at q < 0.05": int(len(sig)) if sig is not None else 0,
-                     "strongest q": float(sig["q"].min()) if sig is not None and len(sig)
-                     else np.nan})
+                     # the smallest q found, whether or not it passes: a level that was looked at
+                     # and came back with nothing is a result, and must not read as "not looked at"
+                     "strongest q": float(T["q"].min()) if has_q else np.nan})
     return pd.DataFrame(rows)
 
 

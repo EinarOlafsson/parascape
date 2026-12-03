@@ -279,6 +279,9 @@ def test_the_level_summary_separates_nothing_found_from_nothing_to_look_at():
     assert T.loc["fold", "members tested"] == len(members)  # every member has a 3Di string
     assert T.loc["domains", "features at q < 0.05"] >= 1
     assert T.loc["domains", "strongest q"] < 0.05
+    # a level looked at and found wanting carries a real, weak q -- never a missing one
+    looked = T[T["members tested"] > 0]
+    assert looked["strongest q"].notna().all() or (looked["features tested"] == 0).any()
 
 
 def test_a_level_with_no_data_is_zero_members_tested_not_zero_enrichment():
