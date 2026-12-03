@@ -27,6 +27,8 @@ from matplotlib.lines import Line2D  # noqa: E402
 #: used / not used in a combination matrix. Two steps of one hue, both from the same scale, so the
 #: matrix reads as a heatmap rather than as a second palette.
 USED, UNUSED = "#2F6FB0", "#E8EDF2"
+#: UpSet dots: used, and the pale dot that marks a row the column does not use.
+UPSET_ON, UPSET_OFF = "#222222", "#DDDDDD"
 
 
 def letter(fig, x_in, y_in, s):
@@ -104,8 +106,38 @@ def legend_line(fig, x_in, y_in, entries, title="", gap_pt=3.0):
     return box
 
 
+def upset_matrix(ax, columns, rows, on=UPSET_ON, off=UPSET_OFF, band="#F3F3F3"):
+    """The UpSet intersection matrix in its ESTABLISHED form: a dot per (row, column), filled
+    where the column uses the row, with a line joining the filled dots of a column.
+
+    Reinstated 2026-12-03 (round 8). The heatmap substitute below was technically compliant and
+    harder to read; the field converged on the dot grid for a reason, so this is what figure 1
+    uses. Columns keep the pitch of the chart above them so the two line up.
+    """
+    n = len(columns)
+    for i in range(0, len(rows), 2):
+        ax.axhspan(i - 0.5, i + 0.5, color=band, lw=0, zorder=0)
+    for j, c in enumerate(columns):
+        used_rows = [i for i, r in enumerate(rows) if r in c]
+        ax.scatter([j] * len(rows), range(len(rows)), s=14, color=off, lw=0, zorder=1)
+        if used_rows:
+            ax.scatter([j] * len(used_rows), used_rows, s=14, color=on, lw=0, zorder=3)
+            ax.plot([j, j], [min(used_rows), max(used_rows)], color=on, lw=sfs.LINE_PT, zorder=2,
+                    solid_capstyle="butt")
+    ax.set_xlim(-0.5, n - 0.5)
+    ax.set_ylim(len(rows) - 0.5, -0.5)
+    ax.set_xticks([])
+    ax.set_yticks(range(len(rows)))
+    for sp in ("top", "right", "bottom", "left"):
+        ax.spines[sp].set_visible(False)
+    ax.tick_params(length=0)
+    return ax
+
+
 def combination_heatmap(ax, columns, rows, used=USED, unused=UNUSED):
-    """The UpSet combination matrix as a HEATMAP (round 7), not as a dot grid.
+    """SUPERSEDED 2026-12-03 (round 8) by `upset_matrix`; kept only so the v18 figures still draw.
+
+    The UpSet combination matrix as a heatmap rather than a dot grid.
 
     `columns`: one iterable of row names per column. Columns keep the pitch of the chart above
     them, so the two line up; the cells are therefore not square and that is deliberate -- this is
