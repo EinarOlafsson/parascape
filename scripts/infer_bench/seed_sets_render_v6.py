@@ -1,0 +1,767 @@
+"""Draw the seed-set figure and its validation supplement (version 6, Einar 2026-12-03).
+
+The figure answers one question: *around a handful of genes known to do a job, what is there, and
+does it share with them the things that matter for that job?* One lettered panel per question --
+the network region around the seeds, with every neighbour coloured by what the ToxoDB annotation
+already says about it, and beside it a tight circle matrix of the traits it shares with the seeds.
+The last panel is the new reading: whether a neighbour shares a short LOCAL region of structure
+with a seed, which no whole-protein comparison can see.
+
+The validation of the search itself (hidden-seed recovery, shuffled seeds, how much of the pool
+each hidden gene outranks) moves to the supplement: Einar does not want the figure to be about
+validation.
+
+Every number is read from the files `seed_sets`, `seed_set_features` and `seed_sets_local` wrote.
+
+    python seed_sets_render_v6.py --data DIR --local DIR --results DIR --out DIR [--version v1]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+from matplotlib.colors import LinearSegmentedColormap, Normalize  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+sys.path.insert(0, ROOT)
+import fig_house_v18 as HS  # noqa: E402
+import fig_label_transfer_v5 as LT  # noqa: E402  (the shared colour-bar helper)
+import seed_sets_figure_v5 as V5  # noqa: E402  (its cumulative-curve panels become the supplement)
+from fig_house_v18 import letter, tilt  # noqa: E402
+from parascape import figstyle as FS  # noqa: E402
+from seed_sets_figure_v6 import MAIN, SHORT  # noqa: E402
+
+sfs = V5.sfs
+
+
+def banner(fig, x_in, y_in, entries, title=""):
+    """A legend written as coloured label text on one figure-level line.
+
+    `fig_house_v18.legend_line` is the shared implementation; it is used when the copy of that
+    module in the tree has it, and this falls back to the same drawing otherwise, so the two never
+    diverge and neither lane has to edit the other's file.
+    """
+    if hasattr(HS, "legend_line"):
+        return HS.legend_line(fig, x_in, y_in, entries, title=title)
+    from matplotlib.offsetbox import AnchoredOffsetbox, HPacker, TextArea
+    W, H = fig.get_size_inches()
+    kids = ([TextArea(title, textprops=dict(fontsize=sfs.FONT_PT, color="black"))] if title else [])
+    kids += [TextArea(t, textprops=dict(fontsize=sfs.FONT_PT, color=c)) for c, t in entries]
+    box = AnchoredOffsetbox(loc="lower left", child=HPacker(children=kids, pad=0, sep=3.0,
+                                                            align="center"),
+                            pad=0.0, borderpad=0.0, frameon=False,
+                            bbox_to_anchor=(x_in / W, y_in / H), bbox_transform=fig.transFigure)
+    fig.add_artist(box)
+    return box
+GREY, NAVY, TEAL, BLUE, LBLUE = sfs.CONTROL, sfs.NAVY, sfs.TEAL, sfs.BLUE, sfs.LIGHTBLUE
+AMBER, MAG, BACK = sfs.AMBER, sfs.MAGENTA, sfs.BACKGROUND
+#: the five classes a call can take against the ToxoDB annotation, with the names and colours the
+#: clustering figure of this paper uses, so a reader learns them once.
+VERDICT_COL = {"new": TEAL, "supported": LBLUE, "questioned": AMBER, "validated": GREY,
+               "likely wrong": MAG, "seed": NAVY}
+VERDICT_SHORT = {"new": "new", "supported": "supported", "questioned": "conflicting",
+                 "validated": "validated", "likely wrong": "incorrect"}
+VERDICT_ORDER = ["new", "supported", "validated", "questioned", "likely wrong"]
+#: trait rows, in the order they are drawn. Each is "does this neighbour share it with a seed?"
+TRAITS = ["Domain shared with a seed", "Motif shared with a seed",
+          "Measured physical link to a seed", "ParaScape call",
+          "Whole-chain fold match to a seed",
+          "Local 3D region shared with a seed", "Local 2D region shared with a seed"]
+TRAIT_SHORT = {"Domain shared with a seed": "Shared domain",
+               "Motif shared with a seed": "Shared motif",
+               "Measured physical link to a seed": "Measured link",
+               "ParaScape call": "ParaScape call",
+               "Whole-chain fold match to a seed": "Whole-chain fold",
+               "Local 3D region shared with a seed": "Local 3D region",
+               "Local 2D region shared with a seed": "Local 2D region"}
+CMAP = LinearSegmentedColormap.from_list("white_navy", ["#FFFFFF", LBLUE, NAVY])
+TITLE = {"host-escrt": "Host ESCRT", "chaperone-like": "Chaperone-like",
+         "rhoptry-injected": "Rhoptry, injected", "cyst-wall": "Cyst wall",
+         "host-nuclear": "Host nucleus", "myr-dependent": "MYR export",
+         "gra45-clients": "GRA45 clients", "rhoptry-retained": "Rhoptry, kept",
+         "apicoplast-no-signal": "Apicoplast", "host-er-recruitment": "Host ER"}
+N_TRAIT_COLS = 8
+
+
+# =============================================================================== reading the files
+def read(data_dir, local_dir, names):
+    D = {}
+    for name in names:
+        stem = name.replace("-", "_")
+        q = {"set": name, "stem": stem}
+        for what in ("nodes", "edges", "traits"):
+            path = os.path.join(data_dir, f"{stem}_{what}.csv")
+            if os.path.exists(path):
+                q[what] = pd.read_csv(path, dtype={"gene_id": str, "a": str, "b": str})
+        for what in ("local_pairs", "local_seed_control", "local_summary"):
+            path = os.path.join(local_dir, f"{stem}_{what}.csv")
+            if os.path.exists(path):
+                q[what] = pd.read_csv(path, dtype={"candidate": str, "seed": str})
+        D[name] = q
+    return D
+
+
+def short_gene(g, names):
+    """The name a biologist uses, or the numeric part of the gene id."""
+    n = names.get(str(g))
+    return n if n else str(g).replace("TGME49_", "")
+
+
+# ======================================================================================== panels
+def network_panel(ax, q, names, node_s=14, seed_s=20):
+    """The seeds and their neighbourhood: grey lines are closeness in the integrated profile, black
+    lines are measured physical links. Node colour is the class of the call against ToxoDB."""
+    import networkx as nx
+    N = q["nodes"]
+    E = q.get("edges", pd.DataFrame(columns=["a", "b", "kind", "weight"]))
+    role = dict(zip(N["gene_id"].astype(str), N["role"]))
+    verdict = dict(zip(N["gene_id"].astype(str), N["verdict"]))
+    nodes = list(dict.fromkeys(N["gene_id"].astype(str)))
+    G = nx.Graph()
+    G.add_nodes_from(nodes)
+    for _i, e in E.iterrows():
+        G.add_edge(str(e["a"]), str(e["b"]), w=max(float(e["weight"]), 0.05))
+    pos = nx.spring_layout(G, weight="w", seed=1, k=1.5 / np.sqrt(max(len(nodes), 1)))
+    for _i, e in E[E["kind"] == "profile"].iterrows():
+        ax.plot(*zip(pos[str(e["a"])], pos[str(e["b"])]), color=BACK, lw=sfs.LINE_PT,
+                alpha=sfs.ALPHA, zorder=1)
+    for _i, e in E[E["kind"] != "profile"].iterrows():
+        ax.plot(*zip(pos[str(e["a"])], pos[str(e["b"])]), color="black", lw=sfs.LINE_PT, zorder=2)
+    for g in nodes:
+        seed = role.get(g) == "seed"
+        ax.scatter(*pos[g], s=seed_s if seed else node_s,
+                   color=VERDICT_COL.get("seed" if seed else verdict.get(g, "new"), TEAL),
+                   alpha=1.0 if seed else sfs.ALPHA, lw=0, zorder=4 if seed else 3)
+    P = np.array(list(pos.values()))
+    pad = 0.12
+    ax.set_xlim(P[:, 0].min() - pad, P[:, 0].max() + pad)
+    ax.set_ylim(P[:, 1].min() - pad, P[:, 1].max() + pad)
+    ax.set_xticks([])
+    ax.set_yticks([])
+    for s in ("top", "right", "bottom", "left"):
+        ax.spines[s].set_visible(False)
+    return pos
+
+
+def trait_matrix(q, genes):
+    """values (traits x genes) and support (how many seeds share the trait)."""
+    T = q["traits"]
+    V = np.full((len(TRAITS), len(genes)), np.nan)
+    S = np.zeros_like(V)
+    for i, t in enumerate(TRAITS):
+        # the compartment-call row is named after the compartment the question is about
+        rows = (T["trait"].astype(str).str.startswith(t) if t == "ParaScape call"
+                else T["trait"] == t)
+        part = T[rows].set_index(T.loc[rows, "gene_id"].astype(str))
+        for j, g in enumerate(genes):
+            if g in part.index:
+                V[i, j] = part.loc[g, "value"]
+                S[i, j] = part.loc[g, "seeds"]
+    return V, S
+
+
+def local_scatter(ax, D, names):
+    """Every candidate-seed pair: the local 3Di alignment score against the mean of the proteins
+    matched to that candidate. The seeds read against each other are the positive control."""
+    xs, ys, cs, ss = [], [], [], []
+    for name in names:
+        for key, colour in (("local_pairs", BLUE), ("local_seed_control", TEAL)):
+            P = D[name].get(key)
+            if P is None or not len(P):
+                continue
+            P = P[(P["reading"] == "3Di local alignment") & P["decoy mean"].notna()]
+            xs += list(P["decoy mean"])
+            ys += list(P["score"])
+            cs += [colour] * len(P)
+            ss += list(P["q"].fillna(1.0))
+    if not xs:
+        return 0, 0
+    x, y, q = np.array(xs, float), np.array(ys, float), np.array(ss, float)
+    # most pairs sit in a tenth of a linear axis and one pair is ten times the rest, so both axes
+    # are logarithmic; the line of equality is unchanged by that
+    lo = max(1.0, np.floor(min(x[x > 0].min(), y[y > 0].min())))
+    hi = max(x.max(), y.max()) * 1.3
+    ax.plot([lo, hi], [lo, hi], **sfs.REFLINE)
+    ax.scatter(np.maximum(x, lo), np.maximum(y, lo), s=3, c=cs, alpha=sfs.ALPHA, lw=0)
+    hit = q < 0.05
+    if hit.any():
+        ax.scatter(np.maximum(x[hit], lo), np.maximum(y[hit], lo), s=9, facecolors="none",
+                   edgecolors="black", lw=sfs.LINE_PT, zorder=4)
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.set_xlim(lo, hi)
+    ax.set_ylim(lo, hi)
+    ax.set_xlabel("Matched proteins, mean score", labelpad=2)
+    ax.set_ylabel("Local 3Di alignment score", labelpad=2)
+    return len(x), int(hit.sum())
+
+
+def local_counts(ax, D, names, readings):
+    """Per question and reading: how many candidate-seed pairs beat their matched proteins."""
+    M = np.full((len(readings), len(names)), np.nan)
+    S = np.zeros_like(M)
+    for j, name in enumerate(names):
+        P = D[name].get("local_pairs")
+        if P is None or not len(P):
+            continue
+        for i, r in enumerate(readings):
+            part = P[(P["reading"] == r) & P["q"].notna()]
+            if not len(part):
+                continue
+            M[i, j] = float((part["q"] < 0.05).sum())
+            S[i, j] = float(len(part))
+    return M, S
+
+
+# ========================================================================================= figure
+def build(D, out, version, names=None):
+    names = names or MAIN
+    sfs.apply_style()
+    gname = V5.gene_names_or_ids()
+    W = 7.5
+    lab_w = 1.00                 # the trait row names, written once for the whole row
+    pitch, panel_w = 1.30, 1.22
+    key_x = lab_w + 4 * pitch + 0.22
+    net_h = 1.00
+    cell = 0.15
+    nrows, ncols = len(TRAITS), N_TRAIT_COLS
+    heat_w, heat_h = ncols * cell, nrows * cell
+    gene_lab, banner_h, scatter = 0.58, 0.40, 1.45
+    H = 0.30 + net_h + 0.16 + heat_h + gene_lab + banner_h + 0.22 + scatter + 0.76
+    fig = sfs.figure(W, H)
+    top = H - 0.30
+    nums = {"version": version, "questions": {}}
+    heat_bottom = top - net_h - 0.16 - heat_h
+
+    scale = None
+    for i, name in enumerate(names):
+        q = D[name]
+        x0 = lab_w + i * pitch
+        axN = sfs.free_axes(fig, x0, top - net_h, panel_w, net_h, kind="other")
+        network_panel(axN, q, gname)
+        axN.set_title(TITLE.get(name, name), fontsize=sfs.FONT_PT, pad=1.5, loc="left")
+        letter(fig, x0 - 0.20, top + 0.30, "ABCDEFG"[i])
+        genes = [g for g in q["nodes"].loc[q["nodes"]["role"] == "candidate", "gene_id"]
+                 .astype(str)][:ncols]
+        V, S = trait_matrix(q, genes)
+        axH = FS.circle_heatmap_axes(fig, x0, heat_bottom, ncols, nrows, cell_in=cell)
+        axH._fs_n, axH._fs_kind, axH._fs_cells = None, "heatmap", (ncols, nrows)
+        fig._fs_axes.append(axH)
+        scale = FS.circle_heatmap(axH, V, S, CMAP, Normalize(0, 1), cell_in=cell, area="log",
+                                  alpha=1.0, support_max=6)
+        axH.set_yticklabels([TRAIT_SHORT[t] for t in TRAITS] if i == 0 else [""] * nrows)
+        tilt(axH, [short_gene(g, gname) for g in genes], abbrev=False)
+        verdict = dict(zip(q["nodes"]["gene_id"].astype(str), q["nodes"]["verdict"]))
+        for g, t in zip(genes, axH.get_xticklabels()):
+            t.set_color(VERDICT_COL.get(verdict.get(g, "new"), TEAL))
+        nums["questions"][name] = {
+            "seeds": list(q["nodes"].loc[q["nodes"]["role"] == "seed", "gene_id"].astype(str)),
+            "genes shown": genes,
+            "verdicts": q["nodes"].loc[q["nodes"]["role"] == "candidate", "verdict"]
+            .value_counts().to_dict(),
+            "traits": {TRAITS[r]: {genes[c]: (None if not np.isfinite(V[r, c]) else round(float(V[r, c]), 3))
+                                   for c in range(len(genes))} for r in range(len(TRAITS))}}
+
+    # ---- one colour bar and one size key for the four trait matrices, in the right-hand column
+    cb = LT.colourbar(fig, (key_x + 0.06, heat_bottom, 0.07, heat_h), CMAP, Normalize(0, 1),
+                      [0, 0.25, 0.5, 0.75, 1], ["0", "0.25", "0.5", "0.75", "1"],
+                      "Evidence for the trait")
+    axK = fig.add_axes(sfs._rect(fig, key_x + 0.30, heat_bottom - 0.10, 0.48, heat_h + 0.10))
+    axK.set_xticks([])
+    axK.set_yticks([])
+    FS.circle_size_key(axK, scale, supports=[1, 3, 6], title="Seeds shared")
+    axK._fs_n, axK._fs_kind = None, "other"
+    fig._fs_axes.append(axK)
+
+    # ---- the keys, as coloured text, under the row of panels
+    ybase = heat_bottom - gene_lab
+    banner(fig, 0.14, ybase - 0.02,
+           [(NAVY, "seed")] + [(VERDICT_COL[v], VERDICT_SHORT[v]) for v in VERDICT_ORDER],
+           "Neighbour against the ToxoDB annotation:")
+    banner(fig, 0.14, ybase - 0.18,
+           [(BACK, "closest in the integrated profile"), ("black", "measured physical link")],
+           "Network lines:")
+
+    # ---- the local reading, over every question
+    ybot = ybase - banner_h - 0.22 - scatter
+    axS = sfs.square_axes(fig, lab_w - 0.14, ybot, scatter)
+    n_pairs, n_hits = local_scatter(axS, D, list(D))
+    letter(fig, 0.14, ybot + scatter + 0.28, "E")
+    # the cloud fills the panel, so this key goes under the row rather than over the data
+    banner(fig, 0.14, ybot - 0.62,
+           [(BLUE, "candidate against a seed"), (TEAL, "seed against a seed"),
+            ("black", "ringed: beats its matched proteins")], "Local regions:")
+    readings = ["3Di local alignment", "3Di 30-residue window",
+                "secondary structure local alignment"]
+    rshort = ["3D local", "3D window", "2D local"]
+    allq = list(D)
+    M, S2 = local_counts(None, D, allq, readings)
+    fx = lab_w + scatter + 0.70
+    fy = ybot + scatter - len(readings) * cell
+    axC = FS.circle_heatmap_axes(fig, fx, fy, len(allq), len(readings), cell_in=cell)
+    axC._fs_n, axC._fs_kind, axC._fs_cells = None, "heatmap", (len(allq), len(readings))
+    fig._fs_axes.append(axC)
+    top_n = max(np.nanmax(M) if np.isfinite(M).any() else 1, 1)
+    sc2 = FS.circle_heatmap(axC, M, S2, CMAP, Normalize(0, top_n), cell_in=cell, area="log",
+                            alpha=1.0)
+    axC.set_yticklabels(rshort)
+    tilt(axC, [SHORT.get(n, n) for n in allq], abbrev=False)
+    letter(fig, fx - 0.76, fy + len(readings) * cell + 0.28, "F")
+    steps = np.linspace(0, top_n, 4)
+    cb2 = LT.colourbar(fig, (key_x + 0.06, fy, 0.07, len(readings) * cell * 1.6), CMAP,
+                       Normalize(0, top_n), list(steps), ["%g" % round(v, 1) for v in steps],
+                       "Pairs above the matched")
+    axK2 = fig.add_axes(sfs._rect(fig, key_x + 0.44, fy - 0.26, 0.44, len(readings) * cell * 1.6))
+    axK2.set_xticks([])
+    axK2.set_yticks([])
+    # the cross is explained once, in the key above
+    FS.circle_size_key(axK2, sc2, title="Pairs tested", untested_mark=None)
+    axK2._fs_n, axK2._fs_kind = None, "other"
+    fig._fs_axes.append(axK2)
+    nums["local findings"] = local_findings(D)
+    nums["local"] = {"pairs drawn": int(n_pairs), "pairs above the matched proteins": int(n_hits),
+                     "per question": {allq[j]: {readings[i]: (None if not np.isfinite(M[i, j]) else int(M[i, j]))
+                                                for i in range(len(readings))} for j in range(len(allq))},
+                     "pairs tested": {allq[j]: {readings[i]: int(S2[i, j]) for i in range(len(readings))}
+                                      for j in range(len(allq))}}
+    return fig, nums
+
+
+# ==================================================================================== supplement
+def build_supplement(D, results, version):
+    """The validation of the search, and of the local reading, kept out of the main figure.
+
+    A  every hidden seed and every kept-out gene: how much of the candidate pool it outranks,
+       against seed sets drawn to match the ones given (`seed_sets_figure_v5.panel_a`).
+    B  each question from its own matched random reference to what it reached (panel_b).
+    C  where the top candidates sit on the whole ranked pool (panel_c).
+    D  the matched-protein null of one candidate-seed pair, with the extreme-value fit the P value
+       is read off -- the counted P cannot go below 1/(decoys + 1), so the fit is what the test
+       stands on and it has to be shown.
+    E  the positive control of the local reading: the seeds read against each other, exactly as a
+       candidate is, per question and reading.
+    """
+    sfs.apply_style()
+    V5data = V5.read(results)
+    W = 7.5
+    sq, slope = 1.55, 1.05
+    H = 0.30 + sq + 1.16 + 0.30 + sq + 0.56
+    fig = sfs.figure(W, H)
+    top = H - 0.30
+    nums = {"version": version}
+    axA, rowsA, counts = V5.panel_a(fig, 0.60, top - sq, sq, V5data)
+    entries_a = legend_entries(axA)
+    letter(fig, 0.10, top + 0.30, "A")
+    axB, rowsB = V5.panel_b(fig, 0.60 + sq + 0.80, top - sq, slope, sq, V5data)
+    letter(fig, 0.60 + sq + 0.30, top + 0.30, "B")
+    axC, rowsC = V5.panel_c(fig, 0.60 + sq + 0.86 + slope + 0.86, top - sq, sq, V5data)
+    entries_c = legend_entries(axC)
+    banner(fig, 0.14, top - sq - 0.74, [(c, t) for t, c in entries_a], "Hidden genes:")
+    banner(fig, 0.14, top - sq - 0.92, [(c, t) for t, c in entries_c], "Ranked candidates:")
+    letter(fig, 0.60 + sq + 0.86 + slope + 0.24, top + 0.30, "C")
+    nums["counts"] = counts
+
+    t2 = top - sq - 1.16 - 0.30
+    axD = sfs.square_axes(fig, 0.60, t2 - sq, sq)
+    pair = draw_null(axD, D)
+    letter(fig, 0.10, t2 + 0.30, "D")
+    nums["null example"] = pair
+
+    readings = ["3Di local alignment", "3Di 30-residue window",
+                "secondary structure local alignment"]
+    rshort = ["3D local", "3D window", "2D local"]
+    allq = list(D)
+    cell = 0.155
+    M = np.full((len(readings), len(allq)), np.nan)
+    S = np.zeros_like(M)
+    for j, name in enumerate(allq):
+        P = D[name].get("local_seed_control")
+        if P is None or not len(P):
+            continue
+        for i, r in enumerate(readings):
+            part = P[(P["reading"] == r) & P["q"].notna()]
+            if len(part):
+                M[i, j] = float((part["q"] < 0.05).sum())
+                S[i, j] = float(len(part))
+    ey = t2 - sq / 2 - len(readings) * cell / 2      # centred against panel D, not hung from the top
+    axE = FS.circle_heatmap_axes(fig, 0.60 + sq + 1.30, ey,
+                                 len(allq), len(readings), cell_in=cell)
+    axE._fs_n, axE._fs_kind, axE._fs_cells = None, "heatmap", (len(allq), len(readings))
+    fig._fs_axes.append(axE)
+    hi = max(np.nanmax(M) if np.isfinite(M).any() else 1, 1)
+    sc = FS.circle_heatmap(axE, M, S, CMAP, Normalize(0, hi), cell_in=cell, area="log", alpha=1.0)
+    axE.set_yticklabels(rshort)
+    tilt(axE, [SHORT.get(n, n) for n in allq], abbrev=False)
+    letter(fig, 0.60 + sq + 0.84, t2 + 0.30, "E")
+    steps = np.linspace(0, hi, 4)
+    cb = LT.colourbar(fig, (W - 1.62, ey, 0.07,
+                            len(readings) * cell * 1.6), CMAP, Normalize(0, hi),
+                      list(steps), ["%g" % round(v, 1) for v in steps],
+                      "Seed pairs above the matched")
+    axK = fig.add_axes(sfs._rect(fig, W - 1.30, ey - 0.14, 0.44,
+                                 len(readings) * cell * 1.6))
+    axK.set_xticks([])
+    axK.set_yticks([])
+    FS.circle_size_key(axK, sc, title="Seed pairs tested")
+    axK._fs_n, axK._fs_kind = None, "other"
+    fig._fs_axes.append(axK)
+    nums["seed control"] = {allq[j]: {readings[i]: (None if not np.isfinite(M[i, j]) else int(M[i, j]))
+                                      for i in range(len(readings))} for j in range(len(allq))}
+    frames = {"panelA": rowsA, "panelB": rowsB, "panelC": rowsC}
+    return fig, nums, frames
+
+
+def legend_entries(ax):
+    """Take the key box off a reused panel and hand back what it said, as (text, colour).
+
+    Round 7: a legend is coloured label text, and it never sits over the data. These panels fill
+    their axes, so the text goes on a figure-level line under the row instead.
+    """
+    lg = ax.get_legend()
+    if lg is None:
+        return []
+    entries = [(t.get_text(), h.get_color() if hasattr(h, "get_color") else "black")
+               for t, h in zip(lg.get_texts(), lg.legend_handles)]
+    lg.remove()
+    return entries
+
+
+def draw_null(ax, D):
+    """The matched-protein scores of the single strongest candidate-seed pair, with the
+    extreme-value fit, and the observed score as a reference line."""
+    best, name = None, None
+    for n, q in D.items():
+        P = q.get("local_pairs")
+        if P is None or not len(P):
+            continue
+        P = P[(P["reading"] == "3Di local alignment") & P["P"].notna()]
+        if not len(P):
+            continue
+        r = P.sort_values("P").iloc[0]
+        if best is None or r["P"] < best["P"]:
+            best, name = r, n
+    if best is None:
+        ax.set_axis_off()
+        return {}
+    from parascape import seed_set_features as SF
+    from scipy import stats
+    data = _features()
+    S = (data.three_di or {})
+    q = D[name]
+    keep = set(q["nodes"]["gene_id"].astype(str)) if "nodes" in q else set()
+    decoys = _decoys_for(data, str(best["candidate"]), keep)
+    null = np.array([SF.local_alignment(S[d], S[str(best["seed"])], "3di")["score"]
+                     for d in decoys if S.get(d)], float)
+    top = max(null.max(), float(best["score"])) * 1.1
+    step = 10 ** np.floor(np.log10(top / 3))
+    hi = float(np.ceil(top / step) * step)
+    lo = 0.0
+    ax.hist(null, bins=24, range=(lo, hi), color=GREY, alpha=sfs.ALPHA, lw=0, density=True)
+    loc, scale = stats.gumbel_r.fit(null)
+    x = np.linspace(lo, hi, 300)
+    ax.plot(x, stats.gumbel_r.pdf(x, loc, scale), color=NAVY, lw=sfs.LINE_PT)
+    ax.axvline(float(best["score"]), color=BLUE, lw=sfs.LINE_PT)
+    ax.set_xlim(lo, hi)
+    HS.ticks(ax, lo, hi, 4, "x", fmt="%.0f")
+    ax.set_xlabel("Local 3Di alignment score", labelpad=2)
+    ax.set_ylabel("Matched proteins (density)", labelpad=2)
+    HS.text_legend(ax, [("matched proteins", GREY), ("extreme-value fit", NAVY),
+                        ("the pair", BLUE)], loc="upper right", labelspacing=0.15)
+    return {"set": name, "candidate": str(best["candidate"]), "seed": str(best["seed"]),
+            "score": float(best["score"]), "P": float(best["P"]), "decoys": int(len(null))}
+
+
+_CACHE = {}
+
+
+def _features():
+    if "data" not in _CACHE:
+        from parascape import seed_set_features as SF
+        _CACHE["data"] = SF.load_features()
+    return _CACHE["data"]
+
+
+def _decoys_for(data, gene, exclude):
+    """The same matched proteins the run drew for this candidate: same pool, same exclusions,
+    same seed, so the histogram is the null the P value was read against and not a near-copy."""
+    from parascape import seed_set_features as SF
+    pool = [g for g in map(str, data.ids) if (data.three_di or {}).get(g)]
+    cov = SF.match_covariates(data, set(pool) | set(exclude) | {gene})
+    return SF.matched_decoys(cov, gene, pool, exclude=sorted(exclude), n=SF.LOCAL_DECOYS)
+
+
+def local_findings(D):
+    """What the local reading found, counted the way the legend states it."""
+    parts = [q[k] for q in D.values() for k in ("local_pairs", "local_seed_control") if k in q]
+    if not parts:
+        return {}
+    A = pd.concat(parts, ignore_index=True)
+    tested = A["q"].notna()
+    hits = A[A["q"] < 0.05]
+    plain = hits[(~hits["whole-chain structural neighbour"])
+                 & (hits["3-mer sequence identity"] < 0.15)
+                 & (~hits["shares an annotated domain"])]
+    out = {"pairs tested": int(tested.sum()), "pairs above the matched proteins": int(len(hits)),
+           "not explained by whole-chain, sequence or domain likeness": int(len(plain)),
+           "local-only": int(hits["local only"].sum())}
+    if len(plain):
+        best = plain.sort_values("q").iloc[0]
+        out["strongest unexplained"] = {
+            "set": best.get("set"), "role": best.get("role"), "candidate": best["candidate"],
+            "seed": best["seed"], "reading": best["reading"], "q": float(best["q"]),
+            "aligned length": int(best["aligned length"]),
+            "coverage of the candidate": float(best["coverage of the candidate"]),
+            "coverage of the seed": float(best["coverage of the seed"])}
+    lo = hits[hits["local only"]]
+    if len(lo):
+        r = lo.sort_values("q").iloc[0]
+        out["the local-only pair"] = {
+            "set": r.get("set"), "role": r.get("role"), "candidate": r["candidate"],
+            "seed": r["seed"], "q": float(r["q"]), "aligned length": int(r["aligned length"]),
+            "coverage of the candidate": float(r["coverage of the candidate"]),
+            "coverage of the seed": float(r["coverage of the seed"])}
+    return out
+
+
+def legend_md(D, nums, version, local_dir):
+    """The figure legend: status first, then every element of every panel, and what was not done."""
+    L = nums["local"]
+    total = sum(sum(v.values()) for v in L["pairs tested"].values())
+    above = sum(x or 0 for v in L["per question"].values() for x in v.values())
+    lines = [f"# Seed-set figure ({version})", "",
+             "**FINAL.** Every number comes from `parascape.seed_sets` (who else belongs to a "
+             "question), `parascape.seed_set_features` (what the members share) and the stage-3 "
+             "run of `seed_set_features.local_similarity` (whether they share a short region).", "",
+             "## The figure", "",
+             "**Known genes, their neighbourhood, and what the neighbours share with them.** Ten "
+             "curated questions were each given a handful of genes with published experimental "
+             "support (the seeds); ParaScape ranked the rest of the genome against them. Four "
+             "questions are shown.", ""]
+    for i, name in enumerate(MAIN):
+        q = nums["questions"].get(name, {})
+        lines.append(
+            f"**({'ABCD'[i]})** {TITLE.get(name, name)}. Network: the {len(q.get('seeds', []))} "
+            f"seeds (navy) and the 15 highest-ranked candidates. A grey line joins a gene to its "
+            f"closest group members in the integrated profile; a black line is a measured physical "
+            f"link (crosslinking mass spectrometry, immunoprecipitation mass spectrometry or a "
+            f"reprocessed pull-down). Candidate colour is the class of the call against the current "
+            f"ToxoDB annotation, read with `inference_findings.annotation_verdict`: new (nothing in "
+            f"the annotation says either way), supported (a computational annotation agrees), "
+            f"validated (an experimental annotation agrees), conflicting (a computational "
+            f"annotation disagrees), incorrect (an experimental annotation disagrees). Here: "
+            + ", ".join(f"{v} {VERDICT_SHORT.get(k, k)}" for k, v in sorted(q.get("verdicts", {}).items()))
+            + ". Matrix: the eight highest-ranked candidates (columns, coloured by the same "
+              "classes) against the traits that matter for this question (rows).")
+    lines += ["", "Trait rows, in order: **Shared domain** - the candidate carries an InterPro or "
+              "Pfam entry one of the seeds also carries. **Shared motif** - it carries one of the "
+              "short linear motifs curated for this question and so does a seed (a question with no "
+              "motif list is not tested). **Measured link** - a measured physical link to a seed. "
+              "**Whole-chain fold** - a Foldseek structural neighbour of a seed over the whole "
+              "chain (TM-score at or above 0.7). **Local 3D region** and **Local 2D region** - the "
+              "new reading below. Colour is the evidence for the trait, from 0 to 1: an observed "
+              "trait is 0 or 1, a tested one is 1 - q. Circle area is how many of the seeds the "
+              "candidate shares the trait with. A cell that could not be read at all - no "
+              "structural model, no annotated domain, no motif list - carries a cross and no "
+              "circle, which is not the same as a tested cell whose answer is zero.", "",
+              "**(E, F) Does a neighbour share a short region with a seed?** Two proteins can be "
+              "unalike over their whole length and still share one short region they use for the "
+              "same job; a whole-chain comparison cannot see that, and a motif scan only finds "
+              "regions that are already known patterns. Each candidate was compared with each seed "
+              "by local alignment in Foldseek's 3Di structural alphabet (tertiary structure), by "
+              "the best ungapped 30-residue 3Di window, and by local alignment of the "
+              "helix/strand/coil string (secondary structure), each against "
+              f"{local_decoys()} proteins matched to that candidate for length, disorder "
+              "(AlphaFold confidence turned around), residue make-up and helix/strand content. "
+              "(E) every candidate-seed pair and every seed-seed pair: the score against the mean "
+              "of its own matched proteins, with the line of equality dotted; a pair that beats its "
+              "matched proteins after Benjamini-Hochberg correction is ringed in black. (F) per "
+              "question and reading, how many pairs beat their matched proteins (colour) out of how "
+              "many could be tested (circle area).", "",
+              f"Across all ten questions {above} of {total} testable pairs beat their matched "
+              "proteins.", "", findings_sentence(D), "",
+              "Statistics: the score of a local alignment between unrelated sequences is "
+              "extreme-value distributed, so the matched proteins are summarised by a Gumbel fit "
+              "and the P value read off it (the counted P cannot go below 1/(matched proteins + 1), "
+              "which no multiple-testing threshold would survive); Benjamini-Hochberg over the "
+              "pairs of one reading. Controls: the seeds read against each other are the positive "
+              "control (supplementary figure E) and the matched proteins are the null the P value "
+              "is read against.", "",
+              "Abbreviations: 3Di, Foldseek's twenty-letter structural alphabet; TM-score, "
+              "template-modelling score; ToxoDB, the Toxoplasma genome database; q, "
+              "Benjamini-Hochberg corrected P value.", "",
+              "## What this figure cannot do", "",
+              "* No protein was folded for it (standing decision): the AlphaFold models, 3Di "
+              "strings and secondary structure already in the package are what was read, and a "
+              "gene with no model is marked not tested rather than scored.", "",
+              "* The package holds no per-residue domain coordinates, so a shared region cannot be "
+              "placed inside or outside a domain. A pair is instead marked local-only when it "
+              "shares no annotated domain at all, has a 3-mer sequence identity below 0.15, is not "
+              "a whole-chain structural neighbour, and the region covers no more than 40 per cent "
+              "of either chain.", "",
+              "* Over half of the 3Di letters of these models are one low-confidence coil state. "
+              "That state is masked, and a constant is taken off the rest of the matrix so that an "
+              "aligned position of two unrelated proteins is worth -1; without both the best local "
+              "alignment runs the length of both chains.", ""]
+    return "\n".join(lines)
+
+
+def supplement_legend_md(numsS, version):
+    """The supplementary legend: what each validation panel shows and what it does not prove."""
+    null = numsS.get("null example", {}) or {}
+    lines = [f"# Supplementary figure: the seed-set search, checked ({version})", "",
+             "**FINAL.** Every number comes from `parascape.seed_sets` and "
+             "`parascape.seed_set_features`.", "",
+             "**(A)** How much of the candidate pool each gene with published support outranks, as "
+             "a cumulative distribution. Three families on one axis: every seed hidden in turn from "
+             "the nine searches that worked, the seeds of the one search that did not (host "
+             "endoplasmic reticulum recruitment, two seeds), and genes with published support that "
+             "were never given to a search. Grey is the same check on seed sets drawn to match the "
+             "ones given (matched for recorded partners, how alike a gene is to everything, and "
+             "protein length).", "",
+             "**(B)** Each question from its own matched random reference to what it reached. The "
+             "one line that descends is the failed search.", "",
+             "**(C)** Where the candidates sit on the whole ranked pool, for two questions: the "
+             "score above matched random seed sets against the candidate rank.", "",
+             "**(D)** The local-alignment test, shown on the single strongest candidate-seed pair"
+             + (f" ({null.get('candidate', '')} against {null.get('seed', '')}, "
+                f"{null.get('set', '')})" if null else "")
+             + ": the scores of the proteins matched to that candidate (grey), the extreme-value "
+               "fit the P value is read off (navy), and the pair itself (blue). The counted P "
+               "cannot go below 1/(matched proteins + 1), so the fit is what the test stands on.",
+             "",
+             "**(E)** The positive control of the local reading: the seeds of each question read "
+             "against each other, exactly as a candidate is. Colour is how many seed pairs beat "
+             "their matched proteins, circle area how many could be tested. A reading that finds "
+             "nothing among genes already known to do the same job has no power to find it among "
+             "candidates, which is why this panel is here.", "",
+             "Abbreviations: 3Di, Foldseek's structural alphabet; ref., reference.", ""]
+    return "\n".join(lines)
+
+
+def findings_sentence(D):
+    """The result in one paragraph, including the negative part of it."""
+    f = local_findings(D)
+    if not f:
+        return ""
+    lines = [f"**What the local reading found.** Of {f['pairs tested']} candidate-seed and "
+             f"seed-seed pairs that could be tested, {f['pairs above the matched proteins']} beat "
+             f"their matched proteins; "
+             f"{f['not explained by whole-chain, sequence or domain likeness']} of those are not "
+             "explained by whole-chain structural likeness, sequence likeness or a shared annotated "
+             f"domain, and {f['local-only']} meets every condition for a short region "
+             "(it also covers no more than 40 per cent of either chain)."]
+    p = f.get("the local-only pair")
+    if p:
+        lines.append(f"That pair is {p['candidate']} against {p['seed']} "
+                     f"({p['set']}, {p['role']}): {p['aligned length']} residues, "
+                     f"{p['coverage of the candidate'] * 100:.0f} per cent of one chain and "
+                     f"{p['coverage of the seed'] * 100:.0f} per cent of the other, q = "
+                     f"{p['q']:.3f}.")
+    b = f.get("strongest unexplained")
+    if b:
+        lines.append(f"The strongest unexplained pair is {b['candidate']} against {b['seed']} "
+                     f"({b['set']}, {b['role']}, {b['reading']}): {b['aligned length']} residues, "
+                     f"q = {b['q']:.2g}.")
+    lines.append("For most questions the reading found nothing: no candidate shares a short "
+                 "structural region with a seed beyond what proteins matched to it share, and for "
+                 "six of the ten questions that is true of the seeds themselves, so the reading has "
+                 "no power there rather than the neighbours having no such region.")
+    return " ".join(lines)
+
+
+def local_decoys():
+    from parascape import seed_set_features as SF
+    return SF.LOCAL_DECOYS
+
+
+def provenance_md(args, nums):
+    import subprocess
+    try:
+        sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT).decode().strip()
+    except Exception:
+        sha = "unknown"
+    return "\n".join([
+        f"# Provenance: seed-set figure ({args.version})", "",
+        f"* repository commit `{sha}`",
+        f"* per-panel data `{args.data}` (`scripts/infer_bench/seed_sets_figure_v6.py --stage compute`)",
+        f"* local structural readings `{args.local}` (`scripts/infer_bench/seed_sets_local.py`)",
+        f"* seed-set rankings `{args.results}` (`scripts/infer_bench/seed_sets_run.py`)",
+        f"* drawn by `scripts/infer_bench/seed_sets_render_v6.py`", "",
+        "Modules used: `parascape.seed_sets` (ranking, matched nulls, leave-one-out, shuffled "
+        "seeds), `parascape.seed_set_features` (traits, local alignment, matched decoys), "
+        "`parascape.inference_findings` (annotation verdicts, group edges), "
+        "`parascape.figstyle` (circle heatmaps).", "",
+        "Numbers: see the `_numbers.json` beside the figure and the per-panel CSVs.", ""])
+
+
+def save(fig, out, stem):
+    os.makedirs(out, exist_ok=True)
+    paths = []
+    for ext in ("png", "pdf", "svg"):
+        p = os.path.join(out, f"{stem}.{ext}")
+        fig.savefig(p, dpi=300)
+        paths.append(p)
+    return paths
+
+
+def panel_csvs(D, out, version):
+    """One CSV per panel: the nodes, the edges and the trait matrix of each question, and every
+    local-alignment pair drawn in the last two panels."""
+    for name, q in D.items():
+        stem = name.replace("-", "_")
+        for what in ("nodes", "edges", "traits", "local_pairs", "local_seed_control"):
+            if what in q:
+                q[what].to_csv(os.path.join(out, f"fig_seed_sets_{version}_{stem}_{what}.csv"),
+                               index=False)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--data", required=True, help="the per-panel folder seed_sets_figure_v6 wrote")
+    p.add_argument("--local", required=True)
+    p.add_argument("--results", required=True, help="the stage-1 seed-set folder (supplement)")
+    p.add_argument("--out", required=True)
+    p.add_argument("--version", default="v1")
+    args = p.parse_args()
+    index = json.load(open(os.path.join(args.data, "figure_v6_index.json")))
+    D = read(args.data, args.local, list(index))
+    fig, nums = build(D, args.out, args.version)
+    report = sfs.check_figure(fig)
+    print(report)
+    paths = save(fig, args.out, f"fig_seed_sets_{args.version}")
+    json.dump(nums, open(os.path.join(args.out, f"fig_seed_sets_{args.version}_numbers.json"), "w"),
+              indent=1, default=str)
+    open(os.path.join(args.out, f"fig_seed_sets_{args.version}_check.txt"), "w").write(str(report))
+    open(os.path.join(args.out, f"fig_seed_sets_{args.version}_legend.md"), "w").write(
+        legend_md(D, nums, args.version, args.local))
+    open(os.path.join(args.out, f"fig_seed_sets_{args.version}_provenance.md"), "w").write(
+        provenance_md(args, nums))
+    panel_csvs(D, args.out, args.version)
+    print("\n".join(paths))
+    figS, numsS, frames = build_supplement(D, args.results, args.version)
+    reportS = sfs.check_figure(figS)
+    print(reportS)
+    paths += save(figS, args.out, f"figS_seed_sets_validation_{args.version}")
+    json.dump(numsS, open(os.path.join(args.out,
+              f"figS_seed_sets_validation_{args.version}_numbers.json"), "w"), indent=1, default=str)
+    for what, frame in frames.items():
+        frame.to_csv(os.path.join(args.out,
+                     f"figS_seed_sets_validation_{args.version}_{what}.csv"), index=False)
+    open(os.path.join(args.out, f"figS_seed_sets_validation_{args.version}_check.txt"), "w") \
+        .write(str(reportS))
+    open(os.path.join(args.out, f"figS_seed_sets_validation_{args.version}_legend.md"), "w") \
+        .write(supplement_legend_md(numsS, args.version))
+    print("\n".join(paths))
+
+
+if __name__ == "__main__":
+    main()

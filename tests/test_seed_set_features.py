@@ -302,3 +302,120 @@ def test_write_puts_the_level_summary_in_its_own_file(tmp_path):
     out = SF.write(e, str(tmp_path), "toy")
     assert "levels" in out
     assert len(pd.read_csv(out["levels"])) == 5
+
+
+# ----------------------------------------------------------------- local structural similarity
+def coil_string(rng, n, coil="D", share=0.55):
+    """A 3Di string like the ones in the release: mostly one low-confidence coil state."""
+    letters = list(SF.TDI_ALPHABET[:20])
+    out = []
+    for _ in range(n):
+        out.append(coil if rng.random() < share else str(rng.choice(letters)))
+    return "".join(out)
+
+
+def test_the_local_aligner_finds_a_planted_region_and_not_the_whole_chain():
+    """A short structured block shared by two mostly disordered strings is where it lands."""
+    rng = np.random.default_rng(1)
+    letters = list(SF.TDI_ALPHABET[:20])
+    block = "".join(c for c in rng.choice(letters, 45) if c != "D")
+    a = coil_string(rng, 150) + block + coil_string(rng, 150)
+    b = coil_string(rng, 60) + block + coil_string(rng, 240)
+    table = SF.scoring("3di", strings=[coil_string(rng, 4000)])
+    hit = SF.local_alignment(a, b, "3di", score=table)
+    assert hit["score"] > 0
+    assert hit["a start"] >= 120 and hit["a end"] <= 220          # it lands on the block
+    assert hit["coverage of the candidate"] < 0.4 and hit["coverage of the seed"] < 0.4
+
+
+def test_self_alignment_covers_the_whole_chain():
+    a = "ACEFGHIKLMNPQRSTVWY" * 5
+    hit = SF.local_alignment(a, a, "3di")
+    assert hit["a start"] == 1 and hit["a end"] == len(a)
+    assert hit["coverage of the candidate"] == 1.0
+
+
+def test_the_state_that_is_everywhere_is_not_compared():
+    """A 3Di state holding most of the background carries no information and is masked."""
+    heavy = ["D" * 70 + "AVLK" * 5 for _ in range(20)]
+    table = SF.scoring("3di", strings=heavy)
+    assert "D" in table[4]
+    plain = SF.scoring("3di", strings=["ACDEFGHIKLMNPQRSTVWY" * 10])
+    assert "D" not in plain[4]
+
+
+def test_an_unrelated_position_is_worth_the_target_score():
+    table = SF.scoring("3di", strings=["ACDEFGHIKLMNPQRSTVWY" * 10])
+    f = SF.background_of(["ACDEFGHIKLMNPQRSTVWY" * 10], SF.TDI_ALPHABET)
+    expected = float(f @ (table[0] / SF.SCORE_SCALE) @ f)
+    assert abs(expected - SF.RANDOM_POSITION) < 0.1
+
+
+def test_the_window_reading_cannot_grow_past_its_width():
+    a = ("H" * 12 + "C" * 20 + "E" * 8) * 8
+    hit = SF.best_window(a, a, "secondary", width=SF.LOCAL_WINDOW)
+    assert hit["aligned length"] == SF.LOCAL_WINDOW
+    assert hit["score"] > 0
+
+
+def test_a_window_shorter_than_either_string_is_not_tested():
+    assert not np.isfinite(SF.best_window("HHH", "H" * 100, "secondary")["score"])
+
+
+def test_the_extreme_value_fit_goes_below_the_counted_floor():
+    """The counted P cannot beat 1/(n + 1); the fit is what gives the test its reach."""
+    rng = np.random.default_rng(0)
+    null = rng.normal(100, 10, 200)
+    assert SF.gumbel_p(200.0, null) < 1 / 201
+    assert np.isnan(SF.gumbel_p(200.0, null[:5]))
+
+
+def test_matched_decoys_are_like_the_gene_and_never_the_members():
+    data = toy()
+    cov = SF.match_covariates(data, data.ids)
+    members = [f"G{i:03}" for i in range(8)]
+    decoys = SF.matched_decoys(cov, "G000", list(data.ids), exclude=members, n=10, near=20)
+    assert len(decoys) == 10
+    assert not (set(decoys) & set(members))
+    lengths = [len(data.sequences[d]) for d in decoys]
+    assert abs(np.median(lengths) - len(data.sequences["G000"])) < len(data.sequences["G000"])
+
+
+def test_local_similarity_finds_the_planted_region_and_marks_it_local_only():
+    """A candidate given a seed's region, and nothing else, is found and is called local-only."""
+    data = toy()
+    rng = np.random.default_rng(3)
+    letters = list(SF.TDI_ALPHABET[:20])
+    background = {g: coil_string(rng, 300) for g in data.ids}
+    shared = "".join(c for c in rng.choice(letters, 60) if c != "D")
+    seed, cand = "G000", "G050"
+    background[seed] = coil_string(rng, 150) + shared + coil_string(rng, 150)
+    background[cand] = coil_string(rng, 180) + shared + coil_string(rng, 120)
+    data.three_di = background
+    out = SF.local_similarity(data, [cand], [seed], pool=list(data.ids), n_decoys=40,
+                              readings={"3Di local alignment": ("3di", "local")})
+    row = out.iloc[0]
+    assert row["score"] > row["decoy q95"]
+    assert row["q"] < 0.05 and bool(row["local only"])
+    assert row["coverage of the candidate"] <= SF.LOCAL_MAX_COVERAGE
+    assert row["candidate start"] >= 120 and row["candidate end"] <= 300   # on the planted block
+
+
+def test_a_candidate_with_no_model_is_not_tested_rather_than_scored_zero():
+    data = toy()
+    data.three_di = {g: s for g, s in data.three_di.items() if g != "G050"}
+    out = SF.local_similarity(data, ["G050"], ["G000"], pool=list(data.ids), n_decoys=5,
+                              readings={"3Di local alignment": ("3di", "local")})
+    assert out["score"].isna().all() and out["q"].isna().all()
+    assert not out["local only"].any()
+
+
+def test_the_local_summary_separates_tested_beaten_and_local_only():
+    data = toy()
+    out = SF.local_similarity(data, ["G050", "G051"], ["G000"], pool=list(data.ids), n_decoys=20,
+                              readings={"3Di local alignment": ("3di", "local")})
+    S = SF.local_summary(out)
+    assert list(S["reading"]) == ["3Di local alignment"]
+    assert int(S["pairs"].iloc[0]) == 2
+    assert int(S["local-only pairs"].iloc[0]) <= int(
+        S["pairs above the matched decoys (q < 0.05)"].iloc[0])

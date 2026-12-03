@@ -892,3 +892,499 @@ def markdown(e: Explanation) -> str:
               "the gene, which is an answer and not a gap in the table.", ""]
     lines.append(SS.table_markdown(e.order) if len(e.order) else "Nothing to order.")
     return "\n".join(lines) + "\n"
+
+
+# ===================================================================== local structural similarity
+"""Two proteins can be unalike over their whole length and still share one short region that they
+use for the same job. A whole-chain comparison -- TM-score, 3Di composition, sequence identity --
+cannot see that, and a motif scan only finds a region that is already a known pattern. What follows
+is the local reading: the best LOCAL alignment of two proteins in the 3Di structural alphabet and in
+the H/E/C secondary-structure string, each tested against proteins matched to the candidate.
+"""
+#: Foldseek's 3Di substitution matrix, read out of the foldseek binary shipped on this machine
+#: (van Kempen et al. 2024, Nat Biotechnol 42:243, `mat3di.out`). Rows and columns in TDI_ALPHABET.
+TDI_ALPHABET = "ACDEFGHIKLMNPQRSTVWYX"
+MAT_3DI = np.array([
+    (  6,  -3,   1,   2,   3,  -2,  -2,  -7,  -3,  -3, -10,  -5,  -1,   1,  -4,  -7,  -5,  -6,   0,  -2,   0),
+    ( -3,   6,  -2,  -8,  -5,  -4,  -4, -12, -13,   1, -14,   0,   0,   1,  -1,   0,  -8,   1,  -7,  -9,   0),
+    (  1,  -2,   4,  -3,   0,   1,   1,  -3,  -5,  -4,  -5,  -2,   1,  -1,  -1,  -4,  -2,  -3,  -2,  -2,   0),
+    (  2,  -8,  -3,   9,  -2,  -7,  -4, -12, -10,  -7, -17,  -8,  -6,  -3,  -8, -10, -10, -13,  -6,  -3,   0),
+    (  3,  -5,   0,  -2,   7,  -3,  -3,  -5,   1,  -3,  -9,  -5,  -2,   2,  -5,  -8,  -3,  -7,   4,  -4,   0),
+    ( -2,  -4,   1,  -7,  -3,   6,   3,   0,  -7,  -7,  -1,  -2,  -2,  -4,   3,  -3,   4,  -6,  -4,  -2,   0),
+    ( -2,  -4,   1,  -4,  -3,   3,   6,  -4,  -7,  -6,  -6,   0,  -1,  -3,   1,  -3,  -1,  -5,  -5,   3,   0),
+    ( -7, -12,  -3, -12,  -5,   0,  -4,   8,  -5, -11,   7,  -7,  -6,  -6,  -3,  -9,   6, -12,  -5,  -8,   0),
+    ( -3, -13,  -5, -10,   1,  -7,  -7,  -5,   9, -11,  -8, -12,  -6,  -5,  -9, -14,  -5, -15,   5,  -8,   0),
+    ( -3,   1,  -4,  -7,  -3,  -7,  -6, -11, -11,   6, -16,  -3,  -2,   2,  -4,  -4,  -9,   0,  -8,  -9,   0),
+    (-10, -14,  -5, -17,  -9,  -1,  -6,   7,  -8, -16,  10,  -9,  -9, -10,  -5, -10,   3, -16,  -6,  -9,   0),
+    ( -5,   0,  -2,  -8,  -5,  -2,   0,  -7, -12,  -3,  -9,   7,   0,  -2,   2,   3,  -4,   0,  -8,  -5,   0),
+    ( -1,   0,   1,  -6,  -2,  -2,  -1,  -6,  -6,  -2,  -9,   0,   4,   0,   0,  -2,  -4,   0,  -4,  -5,   0),
+    (  1,   1,  -1,  -3,   2,  -4,  -3,  -6,  -5,   2, -10,  -2,   0,   5,  -2,  -4,  -5,  -1,  -2,  -5,   0),
+    ( -4,  -1,  -1,  -8,  -5,   3,   1,  -3,  -9,  -4,  -5,   2,   0,  -2,   6,   2,   0,  -1,  -6,  -3,   0),
+    ( -7,   0,  -4, -10,  -8,  -3,  -3,  -9, -14,  -4, -10,   3,  -2,  -4,   2,   6,  -6,   0, -11,  -9,   0),
+    ( -5,  -8,  -2, -10,  -3,   4,  -1,   6,  -5,  -9,   3,  -4,  -4,  -5,   0,  -6,   8,  -9,  -5,  -5,   0),
+    ( -6,   1,  -3, -13,  -7,  -6,  -5, -12, -15,   0, -16,   0,   0,  -1,  -1,   0,  -9,   3, -10, -11,   0),
+    (  0,  -7,  -2,  -6,   4,  -4,  -5,  -5,   5,  -8,  -6,  -8,  -4,  -2,  -6, -11,  -5, -10,   8,  -6,   0),
+    ( -2,  -9,  -2,  -3,  -4,  -2,   3,  -8,  -8,  -9,  -9,  -5,  -5,  -5,  -3,  -9,  -5, -11,  -6,   9,   0),
+    (  0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0),
+], dtype=np.int32)
+#: the secondary-structure alphabet and its score: a helix answers a helix, a strand a strand, and
+#: coil is worth little either way, so a shared region has to be real structure and not shared loop.
+SS_ALPHABET = "HEC"
+MAT_SS = np.array([(4, -4, -2), (-4, 4, -2), (-2, -2, 1)], dtype=np.int32)
+#: affine gaps. Foldseek's own 3Di defaults; the H/E/C string is coarser, so its gaps are cheaper.
+GAP_3DI = (10, 1)
+GAP_SS = (4, 1)
+#: proteins drawn to match each candidate, and the pool the match is taken from
+LOCAL_DECOYS = 200
+LOCAL_DECOY_POOL = 600
+#: a shared region is LOCAL when it covers no more than this share of the shorter chain
+LOCAL_MAX_COVERAGE = 0.40
+#: a region shorter than this is too short to be a fold element
+LOCAL_MIN_LENGTH = 20
+
+
+def _encode(text: str, alphabet: str) -> np.ndarray:
+    """A string as indices into `alphabet`; anything unknown becomes the last letter."""
+    lookup = {c: i for i, c in enumerate(alphabet)}
+    unknown = len(alphabet) - 1
+    return np.array([lookup.get(c, unknown) for c in str(text).upper()], dtype=np.int32)
+
+
+def _smith_waterman(a: np.ndarray, b: np.ndarray, mat: np.ndarray, gap_open: int,
+                    gap_extend: int) -> tuple:
+    """Smith-Waterman with affine gaps over any alphabet.
+
+    :returns: (score, a start, a end, b start, b end), the ends inclusive and 0-based, or
+        (0, -1, -1, -1, -1) when nothing scores above zero.
+    """
+    n, m = len(a), len(b)
+    if n == 0 or m == 0:
+        return 0, -1, -1, -1, -1
+    H = np.zeros(m + 1, np.int32)        # best ending here, any way
+    E = np.full(m + 1, -1 << 24, np.int32)   # best ending in a gap in a
+    start_i = np.zeros(m + 1, np.int32)  # where the alignment ending in H[j] began
+    start_j = np.zeros(m + 1, np.int32)
+    e_si = np.zeros(m + 1, np.int32)
+    e_sj = np.zeros(m + 1, np.int32)
+    best, bi, bj, bsi, bsj = 0, -1, -1, -1, -1
+    for i in range(1, n + 1):
+        diag, d_si, d_sj = 0, 0, 0
+        F, f_si, f_sj = -1 << 24, 0, 0
+        row = mat[a[i - 1]]
+        for j in range(1, m + 1):
+            # gap in b (vertical): extend down the column
+            open_v = H[j] - gap_open
+            if E[j] - gap_extend >= open_v:
+                E[j] = E[j] - gap_extend
+            else:
+                E[j], e_si[j], e_sj[j] = open_v, start_i[j], start_j[j]
+            # gap in a (horizontal)
+            open_h = H[j - 1] - gap_open
+            if F - gap_extend >= open_h:
+                F = F - gap_extend
+            else:
+                F, f_si, f_sj = open_h, start_i[j - 1], start_j[j - 1]
+            # match
+            s = diag + row[b[j - 1]]
+            if diag == 0:
+                m_si, m_sj = i - 1, j - 1
+            else:
+                m_si, m_sj = d_si, d_sj
+            diag, d_si, d_sj = H[j], start_i[j], start_j[j]
+            value, si, sj = 0, i - 1, j - 1
+            if s > value:
+                value, si, sj = s, m_si, m_sj
+            if E[j] > value:
+                value, si, sj = E[j], e_si[j], e_sj[j]
+            if F > value:
+                value, si, sj = F, f_si, f_sj
+            H[j], start_i[j], start_j[j] = value, si, sj
+            if value > best:
+                best, bi, bj, bsi, bsj = value, i - 1, j - 1, si, sj
+    return best, bsi, bi, bsj, bj
+
+
+try:  # numba turns the inner loop from minutes into milliseconds; the plain Python runs either way
+    from numba import njit as _njit
+    _smith_waterman = _njit(cache=True)(_smith_waterman)
+except Exception:  # pragma: no cover - numba is a hard dependency of the package, not of this file
+    pass
+
+
+#: the alignment is scored on `scale` x the matrix, so the rescoring below can be whole numbers;
+#: the gaps are scaled with it.
+SCORE_SCALE = 4
+#: what one aligned position of two UNRELATED proteins is worth after rescoring, in matrix units.
+#: A local alignment only stays local when this is negative (Karlin and Altschul 1990, PNAS
+#: 87:2264); otherwise the best alignment grows until it covers both chains and "a shared region"
+#: becomes "the whole protein".
+RANDOM_POSITION = -1.0
+
+
+#: a 3Di state this common carries no information and is not compared (see `scoring`)
+COMMON_STATE = 0.20
+
+
+def background_of(strings, alphabet: str) -> np.ndarray:
+    """The letter frequencies of a set of strings."""
+    c = Counter()
+    for s in strings:
+        c.update(str(s).upper())
+    v = np.array([c.get(a, 0) for a in alphabet], float)
+    return v / v.sum() if v.sum() else np.full(len(alphabet), 1.0 / len(alphabet))
+
+
+def scoring(kind: str = "3di", background=None, strings=None, scale: int = SCORE_SCALE,
+            target: float = RANDOM_POSITION, mask_above: float | None = None) -> tuple:
+    """The matrix and gaps one run uses, made local by two corrections the data force.
+
+    **The state that is everywhere is not compared.** Over half of the 3Di letters of the shipped
+    AlphaFold models are a single state: this proteome is largely low-confidence coil. On Foldseek's
+    own matrix that state matches itself at +4, so two unrelated proteins can be chained together
+    through coil and the best local alignment runs the whole length of both chains. Any letter
+    holding more than `mask_above` of the background is therefore given the score of an unrelated
+    position against everything -- the same idea as masking low-complexity sequence before a
+    sequence search (Wootton and Federhen 1993), applied to the structural alphabet.
+
+    **One aligned position of two unrelated proteins is worth `target`.** A constant is taken off
+    the rest of the matrix until that holds for the background given. Without it the expectation on
+    this proteome is about -0.16 per position, and a local alignment with an expectation that close
+    to zero is not local (Karlin and Altschul 1990).
+
+    :param background: letter frequencies over the alphabet, or None to count them from `strings`.
+    :returns: (matrix, gap open, gap extend, alphabet, masked letters), the scores integers on
+        `scale` x the matrix.
+    """
+    alphabet, mat, gaps = ((TDI_ALPHABET, MAT_3DI, GAP_3DI) if kind.startswith("3di")
+                           else (SS_ALPHABET, MAT_SS, GAP_SS))
+    if background is None:
+        background = background_of(strings or [alphabet], alphabet)
+    # only the 20-letter structural alphabet is masked by frequency: with three letters
+    # (helix, strand, coil) every one of them is common and masking would leave nothing.
+    mask_above = (COMMON_STATE if kind.startswith("3di") else 1.1) if mask_above is None \
+        else mask_above
+    f = np.asarray(background, float)
+    f = f / f.sum() if f.sum() else np.full(len(alphabet), 1.0 / len(alphabet))
+    unreadable = len(alphabet) - 1 if kind.startswith("3di") else None
+    masked = {i for i in range(len(alphabet)) if f[i] > mask_above}
+    if unreadable is not None:
+        masked.add(unreadable)
+    keep = np.array([i for i in range(len(alphabet)) if i not in masked], int)
+    S = np.asarray(mat, float)
+    p = float(f[keep].sum())
+    if p > 0:
+        raw = float(f[keep] @ S[np.ix_(keep, keep)] @ f[keep])
+        delta = (raw - target * p * p) / (p * p)
+    else:
+        delta = 0.0
+    M = np.full((len(alphabet), len(alphabet)), target, float)
+    M[np.ix_(keep, keep)] = S[np.ix_(keep, keep)] - delta
+    return (np.rint(M * scale).astype(np.int32), gaps[0] * scale, gaps[1] * scale, alphabet,
+            [alphabet[i] for i in sorted(masked)])
+
+
+def local_alignment(a: str, b: str, kind: str = "3di", score: tuple | None = None) -> dict:
+    """The best LOCAL alignment of two strings in the 3Di or the H/E/C alphabet.
+
+    :param kind: ``"3di"`` (Foldseek's structural alphabet, matrix and gaps) or ``"secondary"``
+        (H/E/C).
+    :param score: the output of `scoring`; built for this pair when left out.
+    :returns: score, the aligned length, where the region sits in each string, and how much of each
+        string it covers.
+    """
+    mat, go, ge, alphabet, _masked = score or scoring(kind, strings=(a, b))
+    A, B = _encode(a, alphabet), _encode(b, alphabet)
+    raw, a0, a1, b0, b1 = _smith_waterman(A, B, mat, go, ge)
+    span_a = (a1 - a0 + 1) if raw > 0 else 0
+    span_b = (b1 - b0 + 1) if raw > 0 else 0
+    return {"score": raw / SCORE_SCALE, "a start": int(a0) + 1, "a end": int(a1) + 1,
+            "b start": int(b0) + 1, "b end": int(b1) + 1,
+            "aligned length": int(max(span_a, span_b)),
+            "coverage of the candidate": span_a / (len(A) or 1),
+            "coverage of the seed": span_b / (len(B) or 1)}
+
+
+#: the fixed window the ungapped reading scans, in residues
+LOCAL_WINDOW = 30
+
+
+def _best_window(a: np.ndarray, b: np.ndarray, mat: np.ndarray, width: int) -> tuple:
+    """The best UNGAPPED window of `width` letters between two strings: score and where it sits.
+
+    A gapped local alignment can run the length of both chains; this one cannot. It asks the
+    question in its plainest form -- is there one stretch this long where the two structures read
+    the same -- and its score is comparable between pairs because every window is the same length.
+    """
+    n, m = len(a), len(b)
+    if n < width or m < width:
+        return -1 << 24, -1, -1
+    best, bi, bj = -1 << 24, -1, -1
+    for offset in range(-(n - width), m - width + 1):
+        i0 = max(0, -offset)
+        j0 = i0 + offset
+        length = min(n - i0, m - j0)
+        if length < width:
+            continue
+        total = 0
+        for k in range(width):
+            total += mat[a[i0 + k], b[j0 + k]]
+        if total > best:
+            best, bi, bj = total, i0, j0
+        for k in range(width, length):
+            total += mat[a[i0 + k], b[j0 + k]] - mat[a[i0 + k - width], b[j0 + k - width]]
+            if total > best:
+                best, bi, bj = total, i0 + k - width + 1, j0 + k - width + 1
+    return best, bi, bj
+
+
+try:
+    from numba import njit as _njit_w
+    _best_window = _njit_w(cache=True)(_best_window)
+except Exception:  # pragma: no cover
+    pass
+
+
+def best_window(a: str, b: str, kind: str = "3di", width: int = LOCAL_WINDOW,
+                score: tuple | None = None) -> dict:
+    """The best ungapped `width`-letter window shared by two 3Di or H/E/C strings.
+
+    Scored with the same composition correction as the gapped reading (`scoring`), so a window of
+    coil shared by two disordered proteins is worth about `RANDOM_POSITION` per position and not a
+    high score.
+    """
+    mat, _go, _ge, alphabet, _masked = score or scoring(kind, strings=(a, b))
+    A, B = _encode(a, alphabet), _encode(b, alphabet)
+    raw, i, j = _best_window(A, B, mat, width)
+    if i < 0:
+        return {"score": np.nan, "a start": np.nan, "a end": np.nan, "b start": np.nan,
+                "b end": np.nan, "aligned length": np.nan,
+                "coverage of the candidate": np.nan, "coverage of the seed": np.nan}
+    return {"score": raw / SCORE_SCALE, "a start": int(i) + 1, "a end": int(i) + width,
+            "b start": int(j) + 1, "b end": int(j) + width, "aligned length": width,
+            "coverage of the candidate": width / (len(A) or 1),
+            "coverage of the seed": width / (len(B) or 1)}
+
+
+def gumbel_p(observed: float, null) -> float:
+    """P(a matched protein scores this high), from an extreme-value fit to the matched decoys.
+
+    The score of the best local alignment between two unrelated sequences is extreme-value
+    distributed (Karlin and Altschul 1990, PNAS 87:2264), so the decoys are summarised by a Gumbel
+    fit rather than only counted. Counting alone cannot report a P below 1/(decoys + 1), which is
+    above every multiple-testing threshold once a question holds a hundred pairs; the fit is what
+    makes the test able to find anything, and the counted P is reported beside it.
+    """
+    null = np.asarray(null, float)
+    null = null[np.isfinite(null)]
+    if len(null) < 20 or not np.isfinite(observed):
+        return np.nan
+    sd = null.std(ddof=1)
+    if sd <= 0:
+        return float(observed <= null.max())
+    from scipy import stats
+    loc, scale = stats.gumbel_r.fit(null)
+    return float(stats.gumbel_r.sf(observed, loc=loc, scale=scale))
+
+
+def match_covariates(data: FeatureData, genes) -> pd.DataFrame:
+    """The covariates a decoy has to match: length, disorder, residue make-up and H/E/C content.
+
+    Length and the AlphaFold confidence (turned around, the disorder proxy) are the two that decide
+    how long an alignment can get by chance; the composition and the helix/strand shares decide what
+    letters it can be made of. Matching on all four is what makes "this pair shares a short region"
+    a test rather than an observation.
+    """
+    genes = [str(g) for g in genes]
+    rows = {}
+    for g in genes:
+        seq = data.sequences.get(g, "")
+        tdi = (data.three_di or {}).get(g, "")
+        if not seq or not tdi:
+            continue
+        comp = composition(seq)
+        ss = (data.secondary or {}).get(g, "")
+        c = Counter(ss)
+        row = {"log length": float(np.log10(max(len(seq), 1)))}
+        row.update({f"share {a}": comp.get(f"{a} (%)", 0.0) for a in AMINO})
+        plddt = np.nan
+        if data.nodes is not None and g in data.nodes.index:
+            plddt = pd.to_numeric(pd.Series([data.nodes.loc[g].get("mean_plddt")]),
+                                  errors="coerce").iloc[0]
+        row["disorder"] = 100.0 - float(plddt) if np.isfinite(plddt) else np.nan
+        for letter in "HE":
+            row[f"{letter} (%)"] = (c.get(letter, 0) / len(ss) * 100) if ss else np.nan
+        rows[g] = row
+    return pd.DataFrame(rows).T
+
+
+def matched_decoys(covariates: pd.DataFrame, gene: str, pool, exclude=(), n: int = LOCAL_DECOYS,
+                   near: int = LOCAL_DECOY_POOL, seed: int = 0) -> list:
+    """`n` proteins drawn at random from the `near` genes most like `gene` in `match_covariates`.
+
+    Nearest-neighbour matching alone would make the decoys the most extreme genes available; drawing
+    at random from a wider matched neighbourhood keeps them matched without making them a hand-picked
+    set. Covariates are z-scored over the pool, and a covariate missing for a gene is ignored for
+    that gene (distance over the covariates both have, scaled back up).
+    """
+    pool = [str(g) for g in pool if str(g) in covariates.index and str(g) not in set(map(str, exclude))
+            and str(g) != str(gene)]
+    if str(gene) not in covariates.index or not pool:
+        return []
+    X = covariates.loc[pool].to_numpy(float)
+    mu, sd = np.nanmean(X, axis=0), np.nanstd(X, axis=0)
+    sd = np.where(sd > 0, sd, 1.0)
+    Z = (X - mu) / sd
+    z = (covariates.loc[str(gene)].to_numpy(float) - mu) / sd
+    d = (Z - z) ** 2
+    ok = np.isfinite(d)
+    counted = ok.sum(axis=1)
+    dist = np.where(counted > 0, np.nansum(np.where(ok, d, 0.0), axis=1) / np.maximum(counted, 1), np.inf)
+    order = np.argsort(dist)[:near]
+    rng = np.random.default_rng(seed)
+    pick = rng.permutation(order)[:n] if len(order) > n else order
+    return [pool[i] for i in pick]
+
+
+def share_a_domain(data: FeatureData, a: str, b: str) -> bool:
+    """Whether two genes carry an InterPro or Pfam entry in common."""
+    if data.domains is None or not len(data.domains):
+        return False
+    D = data.domains
+    da = set(D.loc[D["gene_id"] == str(a), "domain"])
+    db = set(D.loc[D["gene_id"] == str(b), "domain"])
+    return bool(da & db)
+
+
+#: the three readings, and how each one scores a pair
+READINGS = {"3Di local alignment": ("3di", "local"),
+            "3Di 30-residue window": ("3di", "window"),
+            "secondary structure local alignment": ("secondary", "local")}
+
+
+def local_similarity(data: FeatureData, candidates, seeds, pool=None, readings=None,
+                     n_decoys: int = LOCAL_DECOYS, seed: int = 0, log=None,
+                     cache: dict | None = None) -> pd.DataFrame:
+    """Does each candidate share a SHORT REGION with any seed, beyond matched proteins?
+
+    One row per candidate, seed and reading. The observed score is compared with the SAME seed read
+    against `n_decoys` proteins matched to that candidate for length, disorder, residue make-up and
+    helix/strand content (`matched_decoys`). The decoys give a counted P and an extreme-value P
+    (`gumbel_p`); BH runs over the rows of one reading, on the extreme-value P, because the counted
+    one cannot go below 1/(decoys + 1).
+
+    Three readings, because "shares a short region" can be asked at two structural levels and in two
+    shapes: the gapped local alignment of the 3Di strings (tertiary structure, Foldseek's alphabet,
+    matrix and gaps), the best UNGAPPED 30-residue 3Di window (a region that cannot grow to the
+    whole chain), and the gapped local alignment of the H/E/C strings (secondary structure).
+
+    The row also carries what makes a hit interesting or not: whether the two are already whole-chain
+    structural neighbours (Foldseek TM >= TM_FLOOR), their 3-mer sequence identity, whether they
+    share an annotated domain, and how much of each chain the region covers. A region that is short,
+    in a pair with no global likeness, no shared sequence and no shared domain, is the case no other
+    reading in this package can find -- `local only` marks it.
+    """
+    log = log or (lambda *_a: None)
+    cache = {} if cache is None else cache
+    readings = READINGS if readings is None else readings
+    candidates = [str(g) for g in candidates]
+    seeds = [str(g) for g in seeds]
+    pool = [str(g) for g in (pool if pool is not None else data.ids)]
+    strings = {"3di": data.three_di or {}, "secondary": data.secondary or {}}
+    cov = match_covariates(data, set(pool) | set(candidates) | set(seeds))
+    neighbours = set()
+    if data.structure_pairs is not None and len(data.structure_pairs):
+        P = data.structure_pairs
+        P = P[P["tm"] >= TM_FLOOR]
+        neighbours = set(zip(P["gene_a"].astype(str), P["gene_b"].astype(str)))
+        neighbours |= {(b, a) for a, b in neighbours}
+
+    # one scoring per alphabet, built from the background the pool actually has, so every pair and
+    # every decoy of this run is scored the same way and the numbers are comparable
+    tables = {a: scoring(a, background=background_of(
+        [t for g, t in (strings.get(a) or {}).items() if str(g) in set(pool)],
+        TDI_ALPHABET if a.startswith("3di") else SS_ALPHABET))
+        for a in {alphabet for alphabet, _shape in readings.values()} if strings.get(a)}
+    log("masked letters: " + "; ".join(f"{a}: {''.join(t[4]) or 'none'}" for a, t in tables.items()))
+
+    def score(x: str, y: str, alphabet: str, shape: str) -> dict:
+        table = tables.get(alphabet)
+        return (local_alignment(x, y, alphabet, score=table) if shape == "local"
+                else best_window(x, y, alphabet, score=table))
+
+    rows = []
+    for gene in candidates:
+        decoys = matched_decoys(cov, gene, pool, exclude=list(candidates) + list(seeds),
+                                n=n_decoys, seed=seed)
+        for reading, (alphabet, shape) in readings.items():
+            S = strings.get(alphabet) or {}
+            query = S.get(gene, "")
+            for s in seeds:
+                target = S.get(s, "")
+                row = {"candidate": gene, "seed": s, "reading": reading,
+                       "decoys": 0, "score": np.nan, "decoy mean": np.nan, "decoy q95": np.nan,
+                       "P (counted)": np.nan, "P": np.nan, "aligned length": np.nan,
+                       "coverage of the candidate": np.nan, "coverage of the seed": np.nan,
+                       "candidate start": np.nan, "candidate end": np.nan,
+                       "seed start": np.nan, "seed end": np.nan,
+                       "whole-chain structural neighbour": (gene, s) in neighbours,
+                       "3-mer sequence identity": kmer_identity(data.sequences.get(gene, ""),
+                                                                data.sequences.get(s, "")),
+                       "shares an annotated domain": share_a_domain(data, gene, s)}
+                hit = score(query, target, alphabet, shape) if (query and target) else None
+                if hit is None or not np.isfinite(hit["score"]):
+                    rows.append(row)
+                    continue
+                null = []
+                for d in decoys:
+                    ds = S.get(d, "")
+                    if not ds:
+                        continue
+                    key = (reading, d, s)
+                    if key not in cache:
+                        cache[key] = score(ds, target, alphabet, shape)["score"]
+                    if np.isfinite(cache[key]):
+                        null.append(cache[key])
+                null = np.asarray(null, float)
+                row.update({"score": hit["score"], "aligned length": hit["aligned length"],
+                            "coverage of the candidate": hit["coverage of the candidate"],
+                            "coverage of the seed": hit["coverage of the seed"],
+                            "candidate start": hit["a start"], "candidate end": hit["a end"],
+                            "seed start": hit["b start"], "seed end": hit["b end"],
+                            "decoys": int(len(null))})
+                if len(null):
+                    row["decoy mean"] = float(null.mean())
+                    row["decoy q95"] = float(np.quantile(null, 0.95))
+                    row["P (counted)"] = float(((null >= hit["score"]).sum() + 1) / (len(null) + 1))
+                    row["P"] = gumbel_p(hit["score"], null)
+                rows.append(row)
+        log(f"  {gene}: {len(decoys)} matched decoys")
+    out = pd.DataFrame(rows)
+    out["q"] = np.nan
+    for _reading, part in out.groupby("reading"):
+        ok = part["P"].notna()
+        if ok.any():
+            out.loc[part.index[ok], "q"] = SS.bh(part.loc[ok, "P"].to_numpy(float))
+    out["local only"] = (out["q"] < 0.05) & (~out["whole-chain structural neighbour"]) \
+        & (out["3-mer sequence identity"] < LOW_IDENTITY) \
+        & (~out["shares an annotated domain"]) \
+        & (out["coverage of the candidate"] <= LOCAL_MAX_COVERAGE) \
+        & (out["coverage of the seed"] <= LOCAL_MAX_COVERAGE) \
+        & (out["aligned length"] >= LOCAL_MIN_LENGTH)
+    return out.sort_values(["reading", "q", "P"]).reset_index(drop=True)
+
+
+def local_summary(frame: pd.DataFrame) -> pd.DataFrame:
+    """One row per reading: how many candidate-seed pairs were testable, how many beat their matched
+    decoys, and how many of those are local-only -- short, with no whole-chain, sequence or domain
+    likeness to explain them."""
+    rows = []
+    for kind, part in frame.groupby("reading"):
+        tested = part["P"].notna()
+        rows.append({"reading": kind, "pairs": int(len(part)), "pairs tested": int(tested.sum()),
+                     "candidates tested": int(part.loc[tested, "candidate"].nunique()),
+                     "pairs above the matched decoys (q < 0.05)": int((part["q"] < 0.05).sum()),
+                     "candidates with such a pair": int(part.loc[part["q"] < 0.05, "candidate"].nunique()),
+                     "local-only pairs": int(part["local only"].sum()),
+                     "candidates with a local-only region": int(
+                         part.loc[part["local only"], "candidate"].nunique())})
+    return pd.DataFrame(rows)
