@@ -57,6 +57,7 @@ import hashlib
 import json
 import math
 import os
+import re
 
 import numpy as np
 import pandas as pd
@@ -127,12 +128,70 @@ TOPOLOGY_METHOD = ("DeepTMHMM 1.0, academic package of 2024-06-25, run on this s
                    "sequences rather than transferred from another run: the proteome-wide table on "
                    "this machine disagrees with these sequences on 5 of 24 pilot chains, and a "
                    "coordinate taken from the wrong isoform silently trims the wrong residues")
-#: No targeting-peptide predictor is installed on this machine, and UniProt carries no transit or
-#: signal peptide feature for these unreviewed Toxoplasma entries. So a mitochondrial presequence
-#: or an apicomplexan bipartite apicoplast transit peptide is NOT removed, and every entity says so
-#: through the `targeting_peptide` flag. Nothing here guesses a cleavage site.
-TARGETING_PEPTIDE_STATUS = ("not predicted: no TargetP, MitoFates or comparable predictor on this "
-                            "machine and no UniProt transit-peptide feature for these entries")
+#: What is said about the targeting presequence when no predictor output is supplied. UniProt
+#: carries no transit or signal peptide feature for these unreviewed Toxoplasma entries, which was
+#: checked, so without a predictor nothing is removed and nothing is guessed.
+TARGETING_PEPTIDE_STATUS = ("not predicted: no targeting-peptide prediction supplied, and UniProt "
+                            "carries no transit-peptide feature for these entries")
+#: The targeting-peptide predictor, named in the methods when its output is supplied.
+TARGETING_METHOD = "TargetP 2.0 (Almagro Armenteros et al. 2019), non-plant mode"
+#: TargetP's non-plant mode calls OTHER, SP and MT only. An apicomplexan apicoplast protein carries
+#: a BIPARTITE signal: a secretory signal peptide followed by a transit peptide, and no predictor on
+#: this machine calls the transit half in apicomplexans -- TargetP's plant mode was trained on plant
+#: chloroplast transit peptides, not on this. So an SP call on an apicoplast protein removes the
+#: signal peptide and LEAVES the transit peptide, and the entity is flagged to say exactly that.
+APICOPLAST_BIPARTITE_NOTE = ("apicoplast targeting is bipartite in apicomplexans; the signal "
+                             "peptide is removed but the transit peptide half is not called by any "
+                             "predictor available here, so part of the presequence may remain")
+#: the prediction classes that mean "this N-terminal stretch is a presequence and is cleaved"
+CLEAVED_CLASSES = ("SP", "MT", "CT", "LU")
+
+
+def parse_targetp(path: str) -> dict:
+    """TargetP 2.0's summary file as {id: call}, in the format the package itself ships.
+
+    The file is two comment lines and then one tab-separated row per sequence::
+
+        # ID  Prediction  OTHER  SP  MT  CS Position
+        sp|Q00972|BCKD_RAT  MT  0.049463  0.035874  0.914663  CS pos: 30-31. RVR-ST. Pr: 0.4796
+
+    `CS pos: 30-31` means the chain is cleaved between 30 and 31, so the mature protein starts at
+    31 and `cleavage` is 30: the last residue of the presequence. A row with no cleavage field, or
+    a prediction of OTHER, carries `cleavage = None` and nothing is removed for it. Plant mode adds
+    CT and LU score columns, so the score columns are read from the header rather than by position.
+    """
+    out, cols = {}, None
+    for ln in open(path):
+        ln = ln.rstrip("\n")
+        if ln.startswith("# ID"):
+            cols = [c.strip() for c in ln.lstrip("# ").split("\t")]
+            continue
+        if not ln.strip() or ln.startswith("#"):
+            continue
+        f = ln.split("\t")
+        if len(f) < 3:
+            continue
+        name, pred = f[0], f[1].strip()
+        scores = {}
+        if cols:
+            for i, c in enumerate(cols[2:], start=2):
+                if c.startswith("CS"):
+                    break
+                if i < len(f):
+                    try:
+                        scores[c] = float(f[i])
+                    except ValueError:
+                        pass
+        cs, prob = None, float("nan")
+        tail = f[-1] if len(f) > 2 else ""
+        m = re.search(r"CS pos:\s*(\d+)-(\d+)", tail)
+        if m and pred in CLEAVED_CLASSES:
+            cs = int(m.group(1))
+        p = re.search(r"Pr:\s*([\d.]+)", tail)
+        if p:
+            prob = float(p.group(1))
+        out[name] = {"prediction": pred, "scores": scores, "cleavage": cs, "cs_probability": prob}
+    return out
 #: A soluble stretch shorter than this is not folded. It is too short to carry a real interface, and
 #: a short hydrophobic stub is exactly the sticky artefact that trimming exists to remove.
 MIN_SEGMENT = 40
@@ -202,14 +261,21 @@ def soluble_parts(length: int, signal=None, tm=(), min_segment: int = MIN_SEGMEN
 
 
 def entity_table(seqs: pd.DataFrame, topology: dict, min_segment: int = MIN_SEGMENT,
-                 max_parts: int = MAX_PARTS, max_tm_fraction: float = MAX_TM_FRACTION) -> pd.DataFrame:
+                 max_parts: int = MAX_PARTS, max_tm_fraction: float = MAX_TM_FRACTION,
+                 targeting: dict | None = None, apicoplast_genes=()) -> pd.DataFrame:
     """One row per thing that is actually folded, indexed by its entity name.
 
-    A gene with no signal peptide and no TM segment contributes one entity covering the whole
-    chain. A gene with a mid-chain TM contributes its N-terminal and C-terminal soluble parts as
-    separate entities, so one gene can appear twice in the screen and a predicted interaction can
-    be supported by one part and not the other. Only the `max_parts` largest parts are folded; a
-    gene with more is flagged, not quietly truncated.
+    A gene with no presequence, no signal peptide and no TM segment contributes one entity covering
+    the whole chain. A gene with a mid-chain TM contributes its N-terminal and C-terminal soluble
+    parts as separate entities, so one gene can appear twice in the screen and a predicted
+    interaction can be supported by one part and not the other. Only the `max_parts` largest parts
+    are folded; a gene with more is flagged, not quietly truncated.
+
+    `targeting` is `parse_targetp` output keyed by gene. Its cleavage site removes the N-terminal
+    presequence -- the mitochondrial transit peptide for these proteins -- and is recorded per
+    entity with its class and its cleavage probability. Where TargetP and DeepTMHMM both call an
+    N-terminal cleavage and disagree, the LONGER removal is taken, because the purpose is to leave
+    no presequence behind, and both numbers are recorded so the choice is checkable.
 
     A gene with no topology call is folded whole and flagged, because dropping it would silently
     shrink the screen, and so is a gene whose TM segments cover most of it.
@@ -219,6 +285,7 @@ def entity_table(seqs: pd.DataFrame, topology: dict, min_segment: int = MIN_SEGM
         seq, L = str(r["sequence"]), int(r["length"])
         per_res = r.get("plddt_per_residue")
         t = topology.get(gene)
+        tp = (targeting or {}).get(gene)
         flags = []
         if t is None:
             flags.append("no topology call: folded whole")
@@ -228,12 +295,27 @@ def entity_table(seqs: pd.DataFrame, topology: dict, min_segment: int = MIN_SEGM
             tm_cover = sum(e - s + 1 for s, e in tms)
             if L and tm_cover / L > max_tm_fraction:
                 flags.append(f"transmembrane over {tm_cover / L:.0%} of the chain")
-            parts = soluble_parts(L, sig, tms, min_segment)
+        # the N-terminal presequence: TargetP's cleavage site, or DeepTMHMM's signal peptide, and
+        # the longer of the two when both are called, so no presequence is left behind
+        pre_end, pre_src = (sig[1] if sig else 0), ("DeepTMHMM signal peptide" if sig else "")
+        if tp and tp.get("cleavage"):
+            if tp["cleavage"] > pre_end:
+                if pre_end:
+                    flags.append(f"TargetP cleaves at {tp['cleavage']} and DeepTMHMM's signal "
+                                 f"peptide ends at {pre_end}; the longer removal is used")
+                pre_end, pre_src = int(tp["cleavage"]), f"{TARGETING_METHOD} {tp['prediction']}"
+            elif pre_end > tp["cleavage"]:
+                flags.append(f"DeepTMHMM's signal peptide ends at {pre_end}, past TargetP's "
+                             f"cleavage at {tp['cleavage']}; the longer removal is used")
+        if tp and tp["prediction"] == "SP" and gene in set(apicoplast_genes):
+            flags.append(APICOPLAST_BIPARTITE_NOTE)
+        if t is not None:
+            parts = soluble_parts(L, (1, pre_end) if pre_end else None, tms, min_segment)
             if not parts:
                 flags.append("no soluble part of at least "
                              f"{min_segment} residues survives trimming: nothing folded")
-            if sig and sig[1] / max(L, 1) > 0.5:
-                flags.append("the predicted signal peptide removes most of the chain")
+            if pre_end and pre_end / max(L, 1) > 0.5:
+                flags.append(f"the predicted presequence removes {pre_end / L:.0%} of the chain")
         order = sorted(parts, key=lambda p: -(p[1] - p[0] + 1))[:max_parts]
         if len(parts) > max_parts:
             flags.append(f"{len(parts)} soluble parts; only the {max_parts} largest are folded")
@@ -251,7 +333,13 @@ def entity_table(seqs: pd.DataFrame, topology: dict, min_segment: int = MIN_SEGM
                          "full_length": L, "signal_peptide": f"{sig[0]}-{sig[1]}" if sig else "",
                          "tm_segments": ";".join(f"{a}-{b}" for a, b in tms),
                          "n_tm": len(tms), "topology": (t or {}).get("type") or "unknown",
-                         "targeting_peptide": TARGETING_PEPTIDE_STATUS,
+                         "targeting_class": (tp or {}).get("prediction", ""),
+                         "targeting_cleavage": (tp or {}).get("cleavage") or "",
+                         "targeting_probability": (tp or {}).get("cs_probability", float("nan")),
+                         "presequence_removed": f"1-{pre_end}" if pre_end else "",
+                         "presequence_source": pre_src,
+                         "targeting_peptide": (f"{TARGETING_METHOD}: {tp['prediction']}"
+                                               if tp else TARGETING_PEPTIDE_STATUS),
                          "topology_method": TOPOLOGY_METHOD.split(",")[0],
                          "flags": "; ".join(flags)})
     T = pd.DataFrame(rows)
@@ -262,6 +350,8 @@ def trimming_table(entities: pd.DataFrame) -> pd.DataFrame:
     """The audit table: per gene, what the predictor said and what was folded, so every trimmed
     input is checkable and reversible."""
     cols = ["gene_id", "full_length", "topology", "signal_peptide", "tm_segments", "n_tm",
+            "targeting_class", "targeting_cleavage", "targeting_probability",
+            "presequence_removed", "presequence_source",
             "part", "start", "end", "length", "plddt", "parts_found", "parts_folded",
             "targeting_peptide", "topology_method", "flags"]
     T = entities.reset_index()[["entity"] + cols]

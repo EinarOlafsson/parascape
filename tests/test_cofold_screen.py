@@ -516,3 +516,125 @@ def test_a_split_gene_contributes_both_parts_to_the_predicted_arm():
                        "margin": 0.0, "verdict": "likely wrong"}]), E, anchors=ANCHORS)
     assert len(P) == 2 and set(P["part_a"]) == {"N-terminal part", "C-terminal part"}
     assert set(P["gene_a"]) == {"added"} and not P["job"].duplicated().any()
+
+
+# -------------------------------------- the targeting presequence (TargetP 2.0, non-plant mode)
+def test_parse_targetp_reads_the_summary_the_package_itself_ships(tmp_path):
+    """The three example rows are copied verbatim from TargetP 2.0's own
+    test/example_short_summary.targetp2, so the parser is checked against the tool's real output."""
+    p = tmp_path / "s.targetp2"
+    p.write_text(
+        "# TargetP-2.0\tOrganism: Non-Plant\tTimestamp: 20190904155552\n"
+        "# ID\tPrediction\tOTHER\tSP\tMT\tCS Position\n"
+        "sp|Q8N2Y8|RUSC2_HUMAN\tOTHER\t0.999377\t0.000622\t0.000001\t\n"
+        "sp|Q86T13|CLC14_HUMAN\tSP\t0.001307\t0.998679\t0.000013\tCS pos: 21-22. GGG-EH. Pr: 0.8888\n"
+        "sp|Q00972|BCKD_RAT\tMT\t0.049463\t0.035874\t0.914663\tCS pos: 30-31. RVR-ST. Pr: 0.4796\n")
+    t = CS.parse_targetp(str(p))
+    assert t["sp|Q00972|BCKD_RAT"]["prediction"] == "MT"
+    # "CS pos: 30-31" means cleaved between 30 and 31, so the presequence ends at 30
+    assert t["sp|Q00972|BCKD_RAT"]["cleavage"] == 30
+    assert t["sp|Q00972|BCKD_RAT"]["cs_probability"] == pytest.approx(0.4796)
+    assert t["sp|Q00972|BCKD_RAT"]["scores"]["MT"] == pytest.approx(0.914663)
+    assert t["sp|Q86T13|CLC14_HUMAN"]["cleavage"] == 21
+    # OTHER means no presequence, so nothing is removed for it
+    assert t["sp|Q8N2Y8|RUSC2_HUMAN"]["cleavage"] is None
+    assert t["sp|Q8N2Y8|RUSC2_HUMAN"]["prediction"] == "OTHER"
+
+
+def test_parse_targetp_reads_plant_mode_columns_from_the_header_not_by_position(tmp_path):
+    p = tmp_path / "pl.targetp2"
+    p.write_text("# TargetP-2.0\tOrganism: Plant\tTimestamp: x\n"
+                 "# ID\tPrediction\tOTHER\tSP\tMT\tCT\tLU\tCS Position\n"
+                 "g1\tCT\t0.01\t0.02\t0.03\t0.90\t0.04\tCS pos: 55-56. AAA-BB. Pr: 0.7\n")
+    t = CS.parse_targetp(str(p))
+    assert t["g1"]["scores"]["CT"] == pytest.approx(0.90) and t["g1"]["cleavage"] == 55
+
+
+def test_targeting_peptide_is_removed_and_recorded_per_entity():
+    S = _seqs({"mito": (300, 70)})
+    topo = {"mito": {"type": "GLOB", "signal": None, "tm": []}}
+    tp = {"mito": {"prediction": "MT", "scores": {"MT": 0.91}, "cleavage": 30, "cs_probability": 0.48}}
+    E = CS.entity_table(S, topo, targeting=tp)
+    assert list(E.index) == ["cf_mito_31_300"]
+    assert E.at["cf_mito_31_300", "length"] == 270
+    assert E.at["cf_mito_31_300", "presequence_removed"] == "1-30"
+    assert E.at["cf_mito_31_300", "targeting_class"] == "MT"
+    assert E.at["cf_mito_31_300", "targeting_cleavage"] == 30
+    assert E.at["cf_mito_31_300", "targeting_probability"] == pytest.approx(0.48)
+    assert CS.TARGETING_METHOD in E.at["cf_mito_31_300", "targeting_peptide"]
+    # with no prediction supplied nothing is removed and the gap is stated, not guessed
+    E0 = CS.entity_table(S, topo)
+    assert list(E0.index) == ["cf_mito"] and E0.at["cf_mito", "presequence_removed"] == ""
+    assert E0.at["cf_mito", "targeting_peptide"] == CS.TARGETING_PEPTIDE_STATUS
+
+
+def test_an_other_call_removes_nothing():
+    S = _seqs({"sol": (300, 70)})
+    tp = {"sol": {"prediction": "OTHER", "scores": {}, "cleavage": None, "cs_probability": float("nan")}}
+    E = CS.entity_table(S, {"sol": {"type": "GLOB", "signal": None, "tm": []}}, targeting=tp)
+    assert list(E.index) == ["cf_sol"] and E.at["cf_sol", "presequence_removed"] == ""
+    assert E.at["cf_sol", "targeting_class"] == "OTHER"
+
+
+def test_the_longer_of_two_disagreeing_presequence_calls_is_used_and_both_are_recorded():
+    S = _seqs({"g": (300, 70)})
+    topo = {"g": {"type": "SP", "signal": (1, 22), "tm": []}}
+    # TargetP cleaves later than DeepTMHMM's signal peptide: take TargetP, say so
+    E = CS.entity_table(S, topo, targeting={"g": {"prediction": "SP", "scores": {},
+                                                  "cleavage": 35, "cs_probability": 0.9}})
+    assert list(E.index) == ["cf_g_36_300"]
+    assert E.at["cf_g_36_300", "presequence_removed"] == "1-35"
+    assert E.at["cf_g_36_300", "signal_peptide"] == "1-22"      # the other call is still recorded
+    assert "the longer removal is used" in E.at["cf_g_36_300", "flags"]
+    # and the other way round: DeepTMHMM later than TargetP
+    E2 = CS.entity_table(S, topo, targeting={"g": {"prediction": "SP", "scores": {},
+                                                   "cleavage": 15, "cs_probability": 0.9}})
+    assert list(E2.index) == ["cf_g_23_300"]
+    assert E2.at["cf_g_23_300", "presequence_removed"] == "1-22"
+    assert "past TargetP's cleavage at 15" in E2.at["cf_g_23_300", "flags"]
+
+
+def test_presequence_and_a_middle_membrane_segment_combine():
+    S = _seqs({"g": (400, 70)})
+    topo = {"g": {"type": "TM", "signal": None, "tm": [(200, 220)]}}
+    E = CS.entity_table(S, topo, targeting={"g": {"prediction": "MT", "scores": {},
+                                                  "cleavage": 40, "cs_probability": 0.6}})
+    # presequence off the front, then split at the membrane: two mature parts
+    assert list(E.index) == ["cf_g_41_199", "cf_g_221_400"]
+    assert set(E["presequence_removed"]) == {"1-40"}
+    assert E.at["cf_g_41_199", "part"] == "internal part"   # no longer starts at residue 1
+
+
+def test_an_apicoplast_signal_peptide_says_the_transit_half_is_not_called():
+    """TargetP non-plant calls SP but no predictor here calls the apicomplexan transit peptide, so
+    an apicoplast protein keeps part of its presequence and the row must say so."""
+    S = _seqs({"fasii": (300, 70)})
+    tp = {"fasii": {"prediction": "SP", "scores": {}, "cleavage": 25, "cs_probability": 0.9}}
+    E = CS.entity_table(S, {"fasii": {"type": "SP", "signal": None, "tm": []}},
+                        targeting=tp, apicoplast_genes=["fasii"])
+    assert CS.APICOPLAST_BIPARTITE_NOTE in E.iloc[0]["flags"]
+    # a mitochondrial call on the same gene is not given that caveat
+    tp2 = {"fasii": {"prediction": "MT", "scores": {}, "cleavage": 25, "cs_probability": 0.9}}
+    E2 = CS.entity_table(S, {"fasii": {"type": "GLOB", "signal": None, "tm": []}},
+                         targeting=tp2, apicoplast_genes=["fasii"])
+    assert CS.APICOPLAST_BIPARTITE_NOTE not in (E2.iloc[0]["flags"] or "")
+
+
+def test_a_presequence_that_eats_the_chain_is_flagged():
+    S = _seqs({"g": (100, 70)})
+    E = CS.entity_table(S, {"g": {"type": "GLOB", "signal": None, "tm": []}},
+                        targeting={"g": {"prediction": "MT", "scores": {}, "cleavage": 60,
+                                         "cs_probability": 0.5}})
+    assert "the predicted presequence removes 60% of the chain" in E.iloc[0]["flags"]
+
+
+def test_trimming_table_carries_the_targeting_record():
+    S = _seqs({"g": (300, 70)})
+    E = CS.entity_table(S, {"g": {"type": "GLOB", "signal": None, "tm": []}},
+                        targeting={"g": {"prediction": "MT", "scores": {}, "cleavage": 30,
+                                         "cs_probability": 0.48}})
+    T = CS.trimming_table(E)
+    for col in ("targeting_class", "targeting_cleavage", "targeting_probability",
+                "presequence_removed", "presequence_source"):
+        assert col in T.columns, col
+    assert T.iloc[0]["presequence_source"].startswith("TargetP 2.0")

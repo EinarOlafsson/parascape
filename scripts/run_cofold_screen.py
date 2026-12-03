@@ -44,6 +44,9 @@ MEMBERS = "/media/carruthers/mnt2/parascape/paper_figs_v16/fig6_table_S1_pathway
 SEQUENCES = "/media/carruthers/mnt2/parascape/structure_seqs/secondary_structure.parquet"
 #: DeepTMHMM output over this screen's own fold sequences (see cofold_screen.TOPOLOGY_METHOD)
 TOPOLOGY = "/media/carruthers/mnt2/parascape/af3_cofold_2026_12_03/topology/out/TMRs.gff3"
+#: TargetP 2.0 non-plant summary over the same sequences, for the N-terminal presequence. When it
+#: is absent the screen still builds, with every entity saying no presequence prediction was used.
+TARGETING = "/media/carruthers/mnt2/parascape/af3_cofold_2026_12_03/targeting/chains_summary.targetp2"
 
 #: Declared RAM for the MSA scope, and the thread count the data pipeline is given. The same
 #: number is the address-space ceiling (see `ensure_msa`), so the step cannot grow past what it
@@ -81,7 +84,8 @@ def sched_run(label: str, threads: int, ram: int, vram: int, prio: str, owner: s
 
 
 # ------------------------------------------------------------------------------------------ build
-def load_inputs(placements: str, members: str, sequences: str, topology: str = TOPOLOGY):
+def load_inputs(placements: str, members: str, sequences: str, topology: str = TOPOLOGY,
+                targeting: str = TARGETING):
     """The placement calls, the pathway members, and the ENTITIES that are actually folded.
 
     The entities are the trimmed parts, not the precursors: an uncleaved targeting presequence or a
@@ -95,7 +99,11 @@ def load_inputs(placements: str, members: str, sequences: str, topology: str = T
     if not os.path.exists(topology):
         raise SystemExit(f"no topology calls at {topology}: run DeepTMHMM over "
                          "topology/chains.fasta first. Folding precursors is refused.")
-    E = CS.entity_table(S, CS.parse_deeptmhmm(topology))
+    tp = CS.parse_targetp(targeting) if os.path.exists(targeting) else None
+    # apicoplast pathways get the bipartite-targeting caveat: their transit peptide half is not
+    # called by any predictor here, so a signal-peptide removal leaves part of the presequence
+    apicoplast = set(M.loc[M["pathway"].isin(["apicoplast FASII", "apicoplast MEP"]), "gene_id"])
+    E = CS.entity_table(S, CS.parse_deeptmhmm(topology), targeting=tp, apicoplast_genes=apicoplast)
     return P, M, E
 
 
@@ -129,7 +137,7 @@ def pilot_selection(queue: pd.DataFrame, placements: pd.DataFrame, n_new: int = 
 
 def cmd_build(a) -> None:
     os.makedirs(a.out, exist_ok=True)
-    P, M, S = load_inputs(a.placements, a.members, a.sequences)
+    P, M, S = load_inputs(a.placements, a.members, a.sequences, a.topology, a.targeting)
     # the trimming table goes out before the queue, so every folded input is auditable first
     CS.write_table(CS.trimming_table(S), os.path.join(a.out, "trimming.csv"))
     flagged = CS.trimming_table(S).query("flags != ''")
@@ -258,7 +266,7 @@ def fold_pair(row: dict, ents: pd.DataFrame, directory: str, seeds: int,
 def cmd_run(a) -> None:
     os.makedirs(os.path.join(a.out, "logs"), exist_ok=True)
     Q = pd.read_csv(os.path.join(a.out, f"queue_{a.queue}.csv"))
-    _, _, S = load_inputs(a.placements, a.members, a.sequences)
+    _, _, S = load_inputs(a.placements, a.members, a.sequences, a.topology, a.targeting)
     todo = CS.pending(Q)
     log(f"=== run {a.queue}: {len(Q)} pairs, {len(Q) - len(todo)} already on disk, {len(todo)} to do "
         f"(max {a.max_jobs or 'all'} this pass)", a.out)
@@ -356,6 +364,10 @@ def main(argv=None) -> int:
     p.add_argument("--placements", default=PLACEMENTS)
     p.add_argument("--members", default=MEMBERS)
     p.add_argument("--sequences", default=SEQUENCES)
+    p.add_argument("--topology", default=TOPOLOGY)
+    p.add_argument("--targeting", default=TARGETING,
+                   help="TargetP 2.0 non-plant summary; without it no presequence is removed and "
+                        "every entity records that, rather than a guessed cleavage site")
     # defaults measured on this machine by the earlier AlphaFold work: 2,928 MSA searches,
     # median 381 s per chain, and 15,960 folds, median 4.66 min per 1,000 residues (p90 6.13).
     # Those MSAs ran without the UniProt pairing search, so the MSA figure is a floor.
