@@ -43,14 +43,12 @@ PLACEMENTS = "/media/carruthers/mnt2/parascape/paper_figs_v18/fig_metabolism_v1_
 MEMBERS = "/media/carruthers/mnt2/parascape/paper_figs_v16/fig6_table_S1_pathway_members.csv"
 SEQUENCES = "/media/carruthers/mnt2/parascape/structure_seqs/secondary_structure.parquet"
 
-#: declared RAM for the MSA scope, and the thread count the data pipeline is given
+#: Declared RAM for the MSA scope, and the thread count the data pipeline is given. The same
+#: number is the address-space ceiling (see `ensure_msa`), so the step cannot grow past what it
+#: reserved in the scheduler: that growth is the runaway the reservation exists to prevent, and
+#: past it the kernel decides what dies, picking the largest process on the box, which has been
+#: someone else's work. 24 GiB is far more than a healthy MSA needs, which is a few GB.
 MSA_RAM_GB, MSA_THREADS = 24, 8
-#: jackhmmer address-space ceiling, in GiB. A healthy MSA uses a few GB, so this is generous; it
-#: is held equal to the declared RAM on purpose, because a job allowed to grow past what it
-#: reserved in the scheduler is exactly the runaway the reservation exists to prevent. The ceiling
-#: kills the MSA; a breach of the ledger would instead have the kernel kill whatever is largest,
-#: which has been someone else's work.
-MSA_CAP_GB = MSA_RAM_GB
 
 
 def log(msg: str, directory: str = OUT_DIR) -> None:
@@ -164,8 +162,14 @@ def measured_rates(directory: str, msa_default: float, fold_default: float):
 
 
 # -------------------------------------------------------------------------------------------- run
-def ensure_msa(gene: str, seqs: pd.DataFrame, directory: str) -> bool:
-    """Compute one chain's MSA record if it is not already on disk. Paid once per chain."""
+def ensure_msa(gene: str, seqs: pd.DataFrame, directory: str, ram_gb: int = MSA_RAM_GB) -> bool:
+    """Compute one chain's MSA record if it is not already on disk. Paid once per chain.
+
+    `ram_gb` is both the scheduler reservation and the address-space ceiling, so the step cannot
+    grow past what it reserved. Lowering it lets the step start sooner on a full machine at the
+    cost of failing outright on a chain that genuinely needs more; the failure is recorded and
+    retried without the UniProt pairing search, which is the memory-hungry part.
+    """
     if CS.chain_record(gene) is not None:
         return True
     name = CS.chain_name(gene)
@@ -173,13 +177,13 @@ def ensure_msa(gene: str, seqs: pd.DataFrame, directory: str) -> bool:
     os.makedirs(os.path.dirname(inp), exist_ok=True)
     with open(inp, "w") as fh:
         json.dump(CS.chain_input(gene, seqs.at[gene, "sequence"]), fh)
-    cap_kb = MSA_CAP_GB * 1024 * 1024
+    cap_kb = ram_gb * 1024 * 1024
     base = (f"{PY} {RUN_AF3} --json_path={inp} --db_dir={AF3}/public_databases"
             f" --model_dir={AF3}/models --output_dir={AF3}/af_output --force_output_dir=true"
             f" --norun_inference --jackhmmer_n_cpu={MSA_THREADS} --nhmmer_n_cpu={MSA_THREADS}")
     for attempt, extra in enumerate(("", f" --uniprot_cluster_annot_database_path={DUMMY_UNIPROT}")):
         t0 = time.time()
-        rc = sched_run(f"parascape:cofold:msa:{name}", MSA_THREADS, MSA_RAM_GB, 0, "P3", "parascape",
+        rc = sched_run(f"parascape:cofold:msa:{name}", MSA_THREADS, ram_gb, 0, "P3", "parascape",
                        ["bash", "-c", f"ulimit -v {cap_kb}; exec {base}{extra}"],
                        os.path.join(directory, "logs", f"{name}.msa.log"))
         dt = time.time() - t0
@@ -195,14 +199,15 @@ def ensure_msa(gene: str, seqs: pd.DataFrame, directory: str) -> bool:
     return False
 
 
-def fold_pair(row: dict, seqs: pd.DataFrame, directory: str, seeds: int) -> str:
+def fold_pair(row: dict, seqs: pd.DataFrame, directory: str, seeds: int,
+              msa_ram_gb: int = MSA_RAM_GB) -> str:
     """Fold one pair from the two chains' finished MSA records. Already on disk means done."""
     job = row["job"]
     if CS.model_path(job):
         return "done"
     recs = {}
     for g in (row["gene_a"], row["gene_b"]):
-        if not ensure_msa(g, seqs, directory):
+        if not ensure_msa(g, seqs, directory, msa_ram_gb):
             return "msa_failed"
         recs[g] = CS.chain_record(g)
     pj = os.path.join(directory, "inputs", f"{job}.json")
@@ -239,7 +244,7 @@ def cmd_run(a) -> None:
         chains = [g for g in CS.chains_needed(todo) if CS.chain_record(g) is None]
         log(f"MSA only: {len(chains)} chains without a record", a.out)
         for i, g in enumerate(chains, 1):
-            ensure_msa(g, S, a.out)
+            ensure_msa(g, S, a.out, a.msa_ram)
             if a.max_jobs and i >= a.max_jobs:
                 break
         CS.done_marker(a.out, f"msa_pass_{time.strftime('%Y%m%d_%H%M%S')}", {"chains": len(chains)})
@@ -248,7 +253,7 @@ def cmd_run(a) -> None:
     for row in todo.to_dict("records"):
         if CS.model_path(row["job"]):
             continue
-        fold_pair(row, S, a.out, a.seeds)
+        fold_pair(row, S, a.out, a.seeds, a.msa_ram)
         n += 1
         left = CS.pending(Q)
         CS.write_table(pd.DataFrame([{"pairs": len(Q), "done": len(Q) - len(left), "pending": len(left)}]),
@@ -298,10 +303,13 @@ def main(argv=None) -> int:
     p.add_argument("--placements", default=PLACEMENTS)
     p.add_argument("--members", default=MEMBERS)
     p.add_argument("--sequences", default=SEQUENCES)
-    p.add_argument("--msa-minutes", type=float, default=30.0,
-                   help="assumed minutes per chain MSA until this screen has measured its own")
-    p.add_argument("--fold-minutes", type=float, default=13.0,
-                   help="assumed minutes per 1,000 tokens of folding until measured")
+    # defaults measured on this machine by the earlier AlphaFold work: 2,928 MSA searches,
+    # median 381 s per chain, and 15,960 folds, median 4.66 min per 1,000 residues (p90 6.13).
+    # Those MSAs ran without the UniProt pairing search, so the MSA figure is a floor.
+    p.add_argument("--msa-minutes", type=float, default=6.4,
+                   help="minutes per chain MSA, until this screen has measured its own")
+    p.add_argument("--fold-minutes", type=float, default=4.7,
+                   help="minutes per 1,000 tokens of folding, until this screen has measured its own")
     sub = p.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build")
     b.add_argument("--decoys", type=int, default=1)
@@ -314,6 +322,8 @@ def main(argv=None) -> int:
     r.add_argument("--max-jobs", type=int, default=0)
     r.add_argument("--seeds", type=int, default=1)
     r.add_argument("--msa-only", action="store_true")
+    r.add_argument("--msa-ram", type=int, default=MSA_RAM_GB,
+                   help="GiB for the MSA step: the scheduler reservation and the ulimit ceiling at once")
     r.set_defaults(func=cmd_run)
     s = sub.add_parser("score")
     s.add_argument("--queue", default="pilot", choices=["pilot", "full"])
