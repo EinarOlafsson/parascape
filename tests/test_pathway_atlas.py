@@ -192,3 +192,59 @@ def test_expectation_order_puts_expected_hits_on_the_diagonal():
     exp = pd.DataFrame({"contrast": ["tcs", "atq"], "pathway": ["apicoplast FASII", "ETC / OXPHOS"]})
     order = PA.expectation_order(["ETC / OXPHOS", "apicoplast FASII", "glycolysis"], cols, exp)
     assert order == ["atq", "tcs", "x", "y"]
+
+
+# ============================================================================================ cascade placement
+def test_segments_cover_the_known_members_of_every_pathway_that_has_parts():
+    S = PA.seed_members()
+    for p, parts in PA.CASCADE_SEGMENTS.items():
+        sub = S[S["pathway"] == p]
+        seg = PA.segment_of(p, sub["product"])
+        named = [n for n, _pat in parts]
+        assert set(seg) - {""} <= set(named)
+        # at most one known member of a pathway may name no part at all
+        assert (seg == "").sum() <= 1
+        # every part is anchored by a known member, or it could never be called
+        assert set(named) == set(seg) - {""}
+    # a pathway with no parts simply gives none
+    assert set(PA.segment_of("purine salvage", ["adenosine kinase"])) == {""}
+
+
+def _unit_map():
+    """Four genes on a 2-D map: two beside each other at one end, two at the other."""
+    E = np.array([[1.0, 0.0], [0.98, 0.2], [0.0, 1.0], [0.2, 0.98], [1.0, 1.0]])
+    return E, np.arange(5)
+
+
+def test_member_similarity_is_cosine_and_says_nothing_about_genes_off_the_map():
+    E, rows = _unit_map()
+    S = PA.member_similarity([0, 9], [0, 2], E, rows)
+    assert S.shape == (2, 2)
+    assert np.isclose(S[0, 0], 1.0) and np.isclose(S[0, 1], 0.0, atol=1e-9)
+    assert np.isnan(S[1]).all()                                  # gene 9 is not on the map
+
+
+def test_place_in_cascade_calls_the_nearest_part_and_reports_the_margin():
+    E, rows = _unit_map()
+    seg = np.array(["head", "head", "tail", "tail"], object)
+    S = PA.member_similarity([4, 0], [0, 1, 2, 3], E, rows)
+    T = PA.place_in_cascade(S, seg, genes=["mid", "clear"], order=["head", "tail"])
+    assert list(T["gene_id"]) == ["mid", "clear"]
+    assert T.loc[1, "part"] == "head" and T.loc[1, "runner_up"] == "tail"
+    assert T.loc[1, "margin"] > T.loc[0, "margin"]               # the gene between the two parts is ambiguous
+    assert "similarity: head" in T.columns and "similarity: tail" in T.columns
+    # a part with no known member is NOT TESTED, not a weak similarity
+    P = PA.segment_profile(S, seg, order=["head", "tail", "unanchored"])
+    assert P["unanchored"].isna().all()
+
+
+def test_segment_recovery_and_confidence_read_off_the_known_members():
+    E = np.array([[1.0, 0.0], [0.99, 0.1], [0.98, 0.2], [0.0, 1.0], [0.1, 0.99], [0.2, 0.98]])
+    rows = np.arange(6)
+    seg = np.array(["head"] * 3 + ["tail"] * 3, object)
+    S = PA.member_similarity(rows, rows, E, rows)
+    R = PA.segment_recovery(S, seg, order=["head", "tail"])
+    assert len(R) == 6 and R["correct"].all()                    # two tight groups are recovered
+    conf = PA.placement_confidence(R, [0.0, 1.0])
+    assert conf[0] == 1.0                                        # every member at margin >= 0
+    assert np.isnan(conf[1])                                     # too few members that far apart to say

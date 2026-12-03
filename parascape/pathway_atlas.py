@@ -424,6 +424,158 @@ def knn_edges(member_idx, embedding, rows, k: int = 5) -> pd.DataFrame:
     return pd.DataFrame(sorted(out), columns=["a", "b", "similarity"])
 
 
+# ============================================================================================ cascade placement
+#: Where a known member sits ALONG each cascade: the parts in reaction order, each matched on the member's
+#: ToxoDB product description. Curated from the products of the known members (the same source as
+#: `pathway_seed_members.tsv`) and from the KEGG tgo maps; the first part whose pattern matches wins, so the
+#: patterns are written to be mutually exclusive on those products. A product that names no part leaves the
+#: gene without one: it anchors nothing. Only the pathways whose members divide into parts a reader would
+#: recognise are here; "where in the cascade" has no meaning for the rest.
+CASCADE_SEGMENTS = {
+    "ETC / OXPHOS": (
+        ("entry dehydrogenases", r"nadh dehydrogenase|ndh2|succinate dehydrogenase|"
+                                 r"glycerol-3-phosphate dehydrogenase|dihydroorotate dehydrogenase|"
+                                 r"electron transfer flavoprotein"),
+        ("coenzyme Q", r"coenzyme q|coq\d"),
+        ("complex III", r"cytochrome b|rieske|cytochrome c1|ubiquinol-cytochrome"),
+        ("cytochrome c", r"cytochrome c,|cytochrome c-type heme lyase|cytochrome c$"),
+        ("complex IV", r"cytochrome c oxidase|cox\d|apicox"),
+        ("ATP synthase", r"atp ?synthase|atpase synthase"),
+    ),
+    "glycolysis": (
+        ("hexose", r"hexokinase|glucose-6-phosphate isomerase|phosphofructokinase"),
+        ("triose", r"aldolase|triose-?phosphate isomerase|glyceraldehyde-3-phosphate dehydrogenase|"
+                   r"phosphoglycerate kinase"),
+        ("3-PG to PEP", r"phosphoglycerate mutase|enolase"),
+        ("pyruvate and lactate", r"pyruvate kinase|lactate dehydrogenase"),
+    ),
+    "TCA cycle": (
+        ("citrate to 2-OG", r"citrate synthase|aconitate|aconit|isocitrate dehydrogenase"),
+        ("2-OG to succinate", r"oxoglutarate|succinyl-coa|succinate-coenzyme a|succinate coenzyme a"),
+        ("succinate to oxaloacetate", r"succinate dehydrogenase|fumarate|malate"),
+    ),
+    "apicoplast FASII": (
+        ("pyruvate dehydrogenase", r"pyruvate dehydrogenase|lipoyl|dihydrolipoamide"),
+        ("priming", r"acetyl-coa carboxylase|acyl carrier protein acp|^acyl carrier"),
+        ("elongation", r"ketoacyl|oxoacyl|hydroxyacyl|dehydratase|enoyl"),
+    ),
+}
+
+
+#: known members needed behind a margin before the leave-one-out test is allowed to state a confidence
+MIN_RECOVERY = 5
+
+
+def segment_of(pathway: str, products, segments: dict | None = None) -> np.ndarray:
+    """The part of the cascade each product names, "" when none (and for a pathway with no parts)."""
+    parts = (segments or CASCADE_SEGMENTS).get(pathway, ())
+    out = []
+    for p in products:
+        s = str(p) if isinstance(p, str) else ""
+        out.append(next((name for name, pat in parts if re.search(pat, s, re.I)), ""))
+    return np.array(out, object)
+
+
+def member_similarity(a_idx, b_idx, embedding, rows) -> np.ndarray:
+    """Cosine similarity in the integrated map between two sets of genes, len(a) x len(b).
+
+    `rows` are the gene indices the embedding holds (as in `knn_edges`); a gene outside it gives a row or
+    column of NaN, because it was never placed on the map and no similarity to it exists."""
+    where = {int(r): i for i, r in enumerate(np.asarray(rows))}
+    E = np.asarray(embedding, float)
+    E = E / np.maximum(np.linalg.norm(E, axis=1, keepdims=True), 1e-12)
+
+    def take(idx):
+        have = np.array([int(g) in where for g in idx])
+        M = np.full((len(idx), E.shape[1]), np.nan)
+        M[have] = E[[where[int(g)] for g, h in zip(idx, have) if h]]
+        return M
+    A, B = take(np.asarray(a_idx, int)), take(np.asarray(b_idx, int))
+    return A @ B.T
+
+
+def segment_profile(S: np.ndarray, segments, order=None) -> pd.DataFrame:
+    """For each gene of `S`'s rows, its similarity to the CLOSEST known member of each part of the cascade.
+
+    `S`: genes x known members (`member_similarity`); `segments`: the part of each known member (""
+    for a member that anchors none, which is left out). A part with no known member at all is NaN for every
+    gene -- nothing was measured there, as opposed to a measured-but-weak similarity."""
+    seg = np.asarray(segments, object)
+    names = list(order) if order is not None else [s for s in pd.unique(seg) if s]
+    out = np.full((S.shape[0], len(names)), np.nan)
+    for j, name in enumerate(names):
+        cols = np.flatnonzero(seg == name)
+        if not len(cols):
+            continue
+        block = np.asarray(S, float)[:, cols]
+        have = np.isfinite(block).any(axis=1)
+        if have.any():
+            out[have, j] = np.nanmax(block[have], axis=1)
+    return pd.DataFrame(out, columns=names)
+
+
+def place_in_cascade(S: np.ndarray, segments, genes=None, order=None) -> pd.DataFrame:
+    """Which part of a cascade each gene sits closest to, and by how much.
+
+    Rows: gene, the part whose closest known member is the most similar ("part"), that similarity
+    ("similarity"), the runner-up part and its similarity, and the "margin" between them. The margin is what
+    separates a real placement from a gene that sits between two parts; `segment_recovery` turns it into a
+    confidence. A gene the map does not hold gives NaN everywhere and no part."""
+    P = segment_profile(S, segments, order)
+    V = P.to_numpy(float)
+    best = np.full(len(V), -1)
+    rows = []
+    for i in range(len(V)):
+        ok = np.flatnonzero(np.isfinite(V[i]))
+        if not len(ok):
+            rows.append({"part": "", "similarity": np.nan, "runner_up": "", "runner_up_similarity": np.nan,
+                         "margin": np.nan})
+            continue
+        o = ok[np.argsort(-V[i, ok])]
+        best[i] = o[0]
+        second = o[1] if len(o) > 1 else None
+        rows.append({"part": P.columns[o[0]], "similarity": float(V[i, o[0]]),
+                     "runner_up": P.columns[second] if second is not None else "",
+                     "runner_up_similarity": float(V[i, second]) if second is not None else np.nan,
+                     "margin": float(V[i, o[0]] - V[i, second]) if second is not None else np.nan})
+    T = pd.DataFrame(rows)
+    T.insert(0, "gene_id", list(genes) if genes is not None else range(len(T)))
+    return pd.concat([T, P.add_prefix("similarity: ")], axis=1)
+
+
+def segment_recovery(S: np.ndarray, segments, order=None) -> pd.DataFrame:
+    """Leave-one-out test of the placement rule on the KNOWN members: each member is placed by the same rule
+    with itself removed, and its curated part is the answer.
+
+    Rows: gene index, true part, called part, correct, margin. The share correct at or above a margin is the
+    confidence of a placement with that margin (`placement_confidence`), and the share of the largest part is
+    what guessing gives."""
+    seg = np.asarray(segments, object)
+    keep = np.flatnonzero(seg != "")
+    rows = []
+    for i in keep:
+        Si = S[[i]].copy()
+        Si[0, i] = np.nan
+        P = place_in_cascade(Si, seg, genes=[int(i)], order=order).iloc[0]
+        rows.append({"gene": int(i), "true_part": seg[i], "called_part": P["part"],
+                     "correct": bool(P["part"] == seg[i]), "margin": float(P["margin"])})
+    return pd.DataFrame(rows)
+
+
+def placement_confidence(recovery: pd.DataFrame, margins) -> np.ndarray:
+    """The share of known members placed correctly with a margin at least as large as each given margin.
+
+    This is the confidence of a placement, read off the leave-one-out test rather than asserted. A margin
+    with fewer than `MIN_RECOVERY` known members behind it gives NaN: the test cannot say."""
+    m = recovery["margin"].to_numpy(float)
+    c = recovery["correct"].to_numpy(bool)
+    out = []
+    for x in np.asarray(margins, float):
+        sel = np.isfinite(m) & (m >= x) if np.isfinite(x) else np.zeros(len(m), bool)
+        out.append(c[sel].mean() if sel.sum() >= MIN_RECOVERY else np.nan)
+    return np.array(out, float)
+
+
 # ============================================================================================ annotation check
 #: words that already place a gene in a pathway (with the words specific to the known members' products)
 PATHWAY_TERMS = {
