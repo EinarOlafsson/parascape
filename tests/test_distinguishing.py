@@ -205,3 +205,69 @@ def test_label_null_finds_nothing_when_there_is_nothing():
     C, cond = _data(rng, na=10, nb=2, paired=0)
     N = DG.label_null(C, cond, (cond["grp"] == "A").to_numpy(), 3, C.index, repeats=2, permutations=50)
     assert len(N) == 2 and N["called"].max() == 0
+
+
+# ------------------------------- correction across families and the organism null (Einar, 2026-12-03)
+def test_corrected_drops_only_the_calls_above_the_selective_level():
+    T = pd.DataFrame({"q": [0.001, 0.04, 0.2], "call": ["B higher", "A higher", ""]}, index=list("abc"))
+    C = DG.corrected(T, alpha=0.0385)
+    assert list(C["call"]) == ["B higher", "", ""]
+    assert list(T["call"]) == ["B higher", "A higher", ""]          # the input is not touched
+
+
+def test_the_selective_level_is_the_two_stage_one():
+    assert DG.SELECTIVE_ALPHA == pytest.approx(0.05 * 40 / 52)
+
+
+def _two_sided(rng, studies=24, cols=4, genes=120):
+    """Studies that differ in nothing: the pool a label null is drawn from."""
+    base = rng.normal(5, 1, size=genes)
+    C, rows = {}, []
+    for i in range(studies):
+        for j in range(cols):
+            c = f"s{i}|{j}"
+            C[c] = base + rng.normal(0, 0.3, size=genes)
+            rows.append({"column": c, "study": f"s{i}", "stratum": ["x", "y", "z"][j % 3]})
+    return pd.DataFrame(C, index=[f"g{i}" for i in range(genes)]), pd.DataFrame(rows).set_index("column")
+
+
+def test_mapped_label_null_keeps_the_study_counts_and_the_strata_of_the_real_comparison():
+    rng = np.random.default_rng(20)
+    C, cond = _two_sided(rng)
+    template = cond.loc[[c for c in cond.index if cond.loc[c, "study"] in ("s0", "s1", "s2", "s3")]]
+    N = DG.mapped_label_null(C, cond, np.ones(len(cond), bool), template, stratum_col="stratum",
+                             strata=("x", "y", "z"), genes=C.index, repeats=2, permutations=30)
+    assert len(N) == 2
+    # four studies on side B, every stratum carrying the same four, and the rest on side A
+    assert (N["studies_b"] == 4).all() and (N["studies_a"] == 20).all()
+    for k in ("x", "y", "z"):
+        assert (N[f"studies_{k}"] == 4).all()
+
+
+def test_mapped_label_null_finds_nothing_when_the_two_sides_are_the_same_data():
+    rng = np.random.default_rng(21)
+    C, cond = _two_sided(rng)
+    template = cond.loc[[c for c in cond.index if cond.loc[c, "study"] in ("s0", "s1", "s2")]]
+    N = DG.mapped_label_null(C, cond, np.ones(len(cond), bool), template, stratum_col="stratum",
+                             strata=("x", "y", "z"), genes=C.index, repeats=3, permutations=50)
+    assert N["called"].sum() == 0 and N["every_stratum"].sum() == 0
+
+
+def test_mapped_label_null_refuses_a_pool_that_cannot_hold_both_sides():
+    rng = np.random.default_rng(22)
+    C, cond = _two_sided(rng, studies=4)
+    template = cond.loc[[c for c in cond.index if cond.loc[c, "study"] in ("s0", "s1", "s2")]]
+    with pytest.raises(ValueError):
+        DG.mapped_label_null(C, cond, np.ones(len(cond), bool), template, stratum_col="stratum",
+                             strata=("x",), genes=C.index, repeats=1, permutations=10)
+
+
+def test_a_stratum_never_takes_a_column_twice_in_the_null():
+    """Two strata sharing a column would make "called in every stratum" easier than it really is."""
+    rng = np.random.default_rng(23)
+    C, cond = _two_sided(rng)
+    template = cond.loc[[c for c in cond.index if cond.loc[c, "study"] in ("s0", "s1", "s2")]]
+    N = DG.mapped_label_null(C, cond, np.ones(len(cond), bool), template, stratum_col="stratum",
+                             strata=("x", "y", "z"), genes=C.index, repeats=1, permutations=20)
+    # three studies of four columns each, split between three strata: every stratum keeps three studies
+    assert int(N.loc[0, "studies_x"]) == int(N.loc[0, "studies_y"]) == int(N.loc[0, "studies_z"]) == 3

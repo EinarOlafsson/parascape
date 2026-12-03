@@ -545,3 +545,98 @@ def pairing_null(M: pd.DataFrame, U: pd.DataFrame, delta: float, repeats: int = 
         rows.append({"repeat": i, "kind": "random pairing", "median_abs_effect": float(np.nanmedian(np.abs(d))),
                      "share_within_delta": float(np.nanmean(np.abs(d) < delta))})
     return pd.DataFrame([obs]), pd.DataFrame(rows)
+
+
+# ============================================== cross-family correction and the organism null (2026-12-03)
+#: Selective level of the two-stage Benjamini-Bogomolov correction (`fdr_audit.two_stage_bh`, alpha x R / m).
+#: The audit of 2026-12-03 selected R = 40 of m = 52 families at alpha = 0.05, so a call must hold at this q
+#: inside its own comparison to survive correction across every family of tests in the paper. Recorded here
+#: so every figure applies the same level; re-read it from the audit (`alpha_within`) when the audit changes.
+SELECTIVE_FAMILIES, SELECTIVE_SELECTED, SELECTIVE_LEVEL = 52, 40, 0.05
+SELECTIVE_ALPHA = SELECTIVE_LEVEL * SELECTIVE_SELECTED / SELECTIVE_FAMILIES
+
+
+def corrected(T: pd.DataFrame, alpha: float = SELECTIVE_ALPHA) -> pd.DataFrame:
+    """The comparison table with the calls that do not survive the correction across families removed.
+
+    Benjamini-Bogomolov two-stage BH selects families first and then corrects inside the selected ones, so
+    a call made at q < 0.05 within its own comparison must hold at the stricter selective level to be
+    reported. The tables keep every gene; only `call` is blanked, so nothing is lost."""
+    out = T.copy()
+    out["call"] = np.where(out["q"].to_numpy(float) < float(alpha), out["call"].to_numpy(), "")
+    return out
+
+
+def mapped_label_null(C: pd.DataFrame, cond: pd.DataFrame, pool_mask, template: pd.DataFrame,
+                      stratum_col: str | None = None, strata=(), genes=None, repeats: int = 20,
+                      permutations: int = 200, seed: int = 0, min_lfc: float = MIN_LFC,
+                      alpha: float = SELECTIVE_ALPHA) -> pd.DataFrame:
+    """The shuffled-label control for a comparison whose two sides cannot be pooled (two organisms).
+
+    `label_null` splits one real condition in two. That cannot be done across organisms, so here the SECOND
+    side is rebuilt out of the first: the real side-B studies are mapped one to one onto a random sample of
+    the pool's studies, and the stratum each real study belongs to is carried across with it. What is
+    randomised is only which studies wear the "B" label; what is held fixed is the representation, the gene
+    universe, the thresholds, the number of studies on each side, the number of strata, the number of
+    studies in each stratum and the overlap between strata. A mapped study's columns are split between the
+    strata it inherits, so two strata never share a column, as in the real comparison.
+
+    Returns one row per repeat: the calls of the pooled comparison, of each stratum, and the number of
+    genes called the same way in EVERY stratum -- the quantity the organism figure reports."""
+    rng = np.random.default_rng(seed)
+    pool = np.asarray(pool_mask, bool)
+    study = cond["study"].astype(str)
+    pool_studies = np.array(sorted(study[pool].unique()))
+    real = sorted(template["study"].astype(str).unique())
+    if len(pool_studies) < len(real) + MIN_STUDIES:
+        raise ValueError(f"pool holds {len(pool_studies)} studies; need at least {len(real) + MIN_STUDIES}")
+    memb = {}
+    for s in real:
+        sub = template[template["study"].astype(str) == s]
+        memb[s] = [k for k in strata if stratum_col and (sub[stratum_col].astype(str) == k).any()]
+    cols_of = {str(s): list(cond.index[pool & (study == s).to_numpy()]) for s in pool_studies}
+    rows = []
+    # a study that spans k strata must map onto one with at least k columns, or the round-robin split
+    # below would leave a stratum short and the control would be easier there than the real comparison
+    need = {s: max(len(memb[s]), 1) for s in real}
+    order = sorted(real, key=lambda s: -need[s])
+    for i in range(repeats):
+        avail, mapping = set(map(str, pool_studies)), {}
+        for s in order:
+            fits = sorted(x for x in avail if len(cols_of[x]) >= need[s])
+            if not fits:
+                fits = sorted(avail, key=lambda x: -len(cols_of[x]))[:1]
+            pick = str(rng.choice(fits))
+            mapping[s], _ = pick, avail.discard(pick)
+        in_b = study.isin(set(mapping.values())).to_numpy() & pool
+        ma, mb = pool & ~in_b, in_b
+        T, _ = compare(C, cond, ma, mb, genes, permutations=permutations,
+                       seed=int(rng.integers(1 << 30)), min_lfc=min_lfc)
+        T = corrected(T, alpha)
+        rec = {"repeat": i, "studies_a": int(study[ma].nunique()), "studies_b": int(study[mb].nunique()),
+               "called": int((T["call"] != "").sum()),
+               "called_a": int((T["call"] == "A higher").sum()),
+               "called_b": int((T["call"] == "B higher").sum())}
+        parts = {k: [] for k in strata}
+        for s in real:
+            ks = memb.get(s) or []
+            if not ks:
+                continue
+            cl = list(cols_of[mapping[s]])
+            rng.shuffle(cl)
+            for j, c in enumerate(cl):
+                parts[ks[j % len(ks)]].append(c)
+        tabs = {}
+        for k in strata:
+            m = cond.index.isin(parts[k])
+            if study[m].nunique() < MIN_STUDIES:
+                continue
+            Ts, _ = compare(C, cond, ma, m, genes, permutations=permutations,
+                            seed=int(rng.integers(1 << 30)), min_lfc=min_lfc)
+            tabs[k] = corrected(Ts, alpha)
+            rec[f"called_{k}"] = int((tabs[k]["call"] != "").sum())
+            rec[f"studies_{k}"] = int(study[m].nunique())
+        if len(tabs) == len(strata) and strata:
+            rec["every_stratum"] = int((stratum_agreement(tabs)["support"] == "every stratum").sum())
+        rows.append(rec)
+    return pd.DataFrame(rows)

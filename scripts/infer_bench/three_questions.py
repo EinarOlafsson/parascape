@@ -92,9 +92,13 @@ def run_pair(C, cond, fa, fb, genes, path, permutations, label=""):
         T, U = DG.compare(C, cond, ma, mb, genes, permutations=permutations)
         write(T, path)
         U.to_csv(path.replace(".csv", "_units.csv"))
+    counts["called_before_correction"] = int((T["call"] != "").sum())
+    T = DG.corrected(T)                       # across every family of tests in the paper, not only this one
     counts["called_a"] = int((T["call"] == "A higher").sum())
     counts["called_b"] = int((T["call"] == "B higher").sum())
-    log(f"{label}: {sa} vs {sb} studies, called {counts['called_a']} A / {counts['called_b']} B")
+    counts["selective_alpha"] = DG.SELECTIVE_ALPHA
+    log(f"{label}: {sa} vs {sb} studies, called {counts['called_a']} A / {counts['called_b']} B "
+        f"(of {counts['called_before_correction']} before the correction across families)")
     return T, counts
 
 
@@ -185,7 +189,7 @@ def stage_strain(inputs, out, permutations, repeats):
             T, U = DG.compare(C, c, ma, mb, genes, permutations=permutations)
             write(T, path)
             U.to_csv(path.replace(".csv", "_units.csv"))
-        tables[name] = DG.read_table(path)
+        tables[name] = DG.corrected(DG.read_table(path))
         rec["called_a"] = int((tables[name]["call"] == "A higher").sum())
         rec["called_b"] = int((tables[name]["call"] == "B higher").sum())
         counts[name] = rec
@@ -240,7 +244,7 @@ def pf_stage_column(condp: pd.DataFrame) -> pd.Series:
     return CF.plasmodium_condition_stage(condp, design, meta)
 
 
-def stage_organism(inputs, out, permutations):
+def stage_organism(inputs, out, permutations, repeats):
     C, cond, gf, Cp, condp, gfp = F5.load_inputs(inputs)
     nodes, ids, labels, unstudied = labels_and_ids()
     idt = identity_table()
@@ -280,7 +284,7 @@ def stage_organism(inputs, out, permutations):
             T, U = DG.compare(X, condx, ma, pf, genes, permutations=permutations, min_lfc=MIN[rep])
             write(T, path)
             U.to_csv(path.replace(".csv", "_units.csv"))
-        T = DG.read_table(path)
+        T = DG.corrected(DG.read_table(path))
         T = DG.equivalence(T, delta=MIN[rep])
         T.to_csv(path)
         out_tables[rep] = T
@@ -302,7 +306,7 @@ def stage_organism(inputs, out, permutations):
                 if not os.path.exists(sp):
                     Ts, _ = DG.compare(X, condx, ma, mb, genes, permutations=permutations, min_lfc=MIN[rep])
                     write(Ts, sp)
-                tabs[s] = DG.read_table(sp)
+                tabs[s] = DG.corrected(DG.read_table(sp))
                 rec["called"] = int((tabs[s]["call"] != "").sum())
             rows.append(rec)
         pd.DataFrame(rows).to_csv(os.path.join(d, f"strata_{rep}_counts.csv"), index=False)
@@ -323,6 +327,18 @@ def stage_organism(inputs, out, permutations):
                                     "observed_median_abs": float(o["median_abs_effect"].iloc[0]),
                                     "random_median_abs": float(n["median_abs_effect"].median())}
         log(f"organism pairing null ({rep}): {counts[f'pairing_{rep}']}")
+
+    # the shuffled-label control this comparison was missing: the second organism rebuilt out of the first,
+    # with the stage stratification carried across, so the control is no easier than the real comparison
+    for rep, X in (("level", Cx), ("rank", DG.rank_profile(Cx, genes))):
+        npath = os.path.join(d, f"chance_{rep}.csv")
+        if os.path.exists(npath):
+            continue
+        N = DG.mapped_label_null(X, condx, ma, condx[pf], stratum_col="pf_stage", strata=PF_ASEXUAL,
+                                 genes=genes, repeats=repeats, permutations=200, min_lfc=MIN[rep])
+        N.to_csv(npath, index=False)
+        log(f"organism chance ({rep}): pooled median {N['called'].median():.0f}, max {N['called'].max()}; "
+            f"every stratum median {N.get('every_stratum', pd.Series([np.nan])).median():.0f}")
 
     # controls: housekeeping sets at the organism level, and the ribosome in particular
     house = RW.control_sets(nodes, genes)
@@ -381,7 +397,7 @@ def main(argv=None) -> int:
     if "strain" in st:
         stage_strain(a.inputs, a.out, a.permutations, a.repeats)
     if "organism" in st:
-        stage_organism(a.inputs, a.out, a.permutations)
+        stage_organism(a.inputs, a.out, a.permutations, a.repeats)
     return 0
 
 

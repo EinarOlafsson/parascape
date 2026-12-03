@@ -116,6 +116,13 @@ def coloured_key(ax, entries, loc="upper left"):
     return HS.text_legend(ax, entries, loc=loc, labelspacing=0.25)
 
 
+def bound(real_calls, chance_frame, column="called"):
+    """The false discovery bound a shuffled-label control gives, through `fdr_audit.zero_null_bound`."""
+    from parascape import fdr_audit as FA
+    n = chance_frame[column].to_numpy(int)
+    return FA.zero_null_bound(int(real_calls), draws=int(len(n)), null_calls=int(n.sum()))
+
+
 def save(fig, stem, numbers, tables):
     fig.savefig(stem + ".png", dpi=300)
     fig.savefig(stem + ".pdf")
@@ -161,7 +168,7 @@ def circle_panel(fig, left, bottom, E, cols, cell=0.26, colname="class"):
 
 def draw_stage(data, out):
     d = os.path.join(data, "stage")
-    T = DG.read_table(os.path.join(d, "typeII.csv"))
+    T = DG.corrected(DG.read_table(os.path.join(d, "typeII.csv")))
     L = pd.read_csv(os.path.join(d, "literature.csv"))
     N = pd.read_csv(os.path.join(d, "called_genes.csv"), index_col=0)
     E = pd.read_csv(os.path.join(d, "enrichment.csv"))
@@ -227,6 +234,7 @@ def draw_stage(data, out):
                                             "genes": [obs[0], float(chance["called_a"].mean()), pub[1],
                                                       obs[1], float(chance["called_b"].mean()), pub[0]]})
     tables["panelB_novelty"] = piv.reset_index()
+    numbers["false_discovery_bound"] = bound(obs[0] + obs[1], chance)
     numbers["called"] = {"tachyzoite higher": obs[0], "bradyzoite higher": obs[1],
                          "shuffled mean": float(chance["called"].mean()),
                          "shuffled max": int(chance["called"].max()), "shuffled runs": int(len(chance)),
@@ -258,7 +266,7 @@ def draw_stage(data, out):
     tables["panelD_enrichment"] = Ed
 
     letters(fig, axes)
-    report = save(fig, os.path.join(out, "fig_stage_v2"), numbers, tables)
+    report = save(fig, os.path.join(out, "fig_stage_v3"), numbers, tables)
     return report, numbers
 
 
@@ -375,6 +383,15 @@ def draw_strain(data, out):
     axes.append((axC2, "D"))
     tables["panelCD_power"] = pd.DataFrame({"bar": labels, "genes": bars})
     numbers["calls_vs_chance"] = {l: b for l, b in zip(labels, bars)}
+    if "typeII_size" in chance:
+        numbers["false_discovery_bound"] = bound(int(counts["tachyzoite__I_vs_II"]["called_a"])
+                                                 + int(counts["tachyzoite__I_vs_II"]["called_b"]),
+                                                 chance["typeII_size"])
+    if "typeIII_size" in chance:
+        numbers["false_discovery_bound_type_III"] = bound(
+            max(int(counts["tachyzoite_or_unknown__I_vs_III"].get("called_a", 0))
+                + int(counts["tachyzoite_or_unknown__I_vs_III"].get("called_b", 0)), 1),
+            chance["typeIII_size"])
     numbers["studies_per_lineage"] = dict(zip(lin, nstud))
 
     # ---- E: how much of the type I / type II answer is new
@@ -419,7 +436,7 @@ def draw_strain(data, out):
     tables["panelG_enrichment"] = Eg
 
     letters(fig, axes)
-    report = save(fig, os.path.join(out, "fig_strain_v2"), numbers, tables)
+    report = save(fig, os.path.join(out, "fig_strain_v3"), numbers, tables)
     return report, numbers
 
 
@@ -429,8 +446,8 @@ def draw_organism(data, out):
     counts = json.load(open(os.path.join(d, "counts.json")))
     comp = pd.read_csv(os.path.join(d, "composition.csv"))
     proc = pd.read_csv(os.path.join(d, "processes.csv"))
-    Tl = DG.read_table(os.path.join(d, "pooled_level.csv"))
-    Tr = DG.read_table(os.path.join(d, "pooled_rank.csv"))
+    Tl = DG.corrected(DG.read_table(os.path.join(d, "pooled_level.csv")))
+    Tr = DG.corrected(DG.read_table(os.path.join(d, "pooled_rank.csv")))
     Hl = pd.read_csv(os.path.join(d, "housekeeping_level.csv"))
     Hr = pd.read_csv(os.path.join(d, "housekeeping_rank.csv"))
     Ar = pd.read_csv(os.path.join(d, "agreement_rank.csv"), index_col=0)
@@ -496,19 +513,33 @@ def draw_organism(data, out):
     numbers["pairing"] = {"orthologues_pct": obs, "random_pct_mean": float(np.mean(nul)),
                           "random_pct_max": float(np.max(nul)), "pairings": int(len(nul))}
 
-    # ---- E: what the difference means once the P. falciparum stage is held fixed
+    # ---- E: what the difference means once the P. falciparum stage is held fixed, against chance
     sup = Ar["support"].value_counts()
-    axE = sfs.cond_axes(fig, 0.80, 0.70, 3, 1.25)
+    chance = pd.read_csv(os.path.join(d, "chance_rank.csv"))
     keys = ["every stratum", "some strata", "none"]
-    colsE = [sfs.BLUE, sfs.AMBER, GREY]
-    for i, (k, c) in enumerate(zip(keys, colsE)):
-        axE.bar(i, int(sup.get(k, 0)), sfs.BAR_FRAC, color=c, alpha=sfs.ALPHA, lw=sfs.LINE_PT, edgecolor=c)
-    tilt(axE, ["every", "some", "none"])
+    vals = [int(sup.get(k, 0)) for k in keys]
+    axE = sfs.cond_axes(fig, 0.80, 0.70, 4, 1.25)
+    # the null gets its own grey slot beside the bar it is the control for, never a bar underneath it
+    order = [(vals[0], sfs.BLUE), (float(chance["every_stratum"].mean()), GREY),
+             (vals[1], sfs.AMBER), (vals[2], GREY)]
+    for i, (v, c) in enumerate(order):
+        axE.bar(i, v, sfs.BAR_FRAC, color=c, alpha=sfs.ALPHA, lw=sfs.LINE_PT, edgecolor=c)
+    axE.set_ylim(0, max(v for v, _c in order) * 1.18)
+    sfs.jitter_points(axE, 1, chance["every_stratum"].to_numpy(float), "black")
+    tilt(axE, ["every", "chance", "some", "none"])
     axE.set_ylabel("Orthologues", labelpad=2)
     ticks(axE)
     axes.append((axE, "E"))
-    tables["panelE_support"] = sup.rename("orthologues").reset_index()
+    tables["panelE_support"] = pd.concat([sup.rename("orthologues").reset_index(),
+                                          pd.DataFrame({"support": ["shuffled labels (mean of 20)"],
+                                                        "orthologues": [float(chance["every_stratum"].mean())]})])
     numbers["stage_support"] = {k: int(sup.get(k, 0)) for k in keys}
+    numbers["false_discovery_bound"] = {
+        "every asexual stage": bound(vals[0], chance, "every_stratum"),
+        "pooled, ranks": bound(int((Tr["call"] != "").sum()), chance, "called"),
+        "pooled, levels": bound(int((Tl["call"] != "").sum()),
+                                pd.read_csv(os.path.join(d, "chance_level.csv")), "called")}
+    tables["panelE_chance"] = chance
 
     # ---- F: process by process, what the literature expects and what comes out
     P = proc[(proc["representation"] == "rank") & proc["genes"].ge(3)].copy().sort_values("median_effect")
@@ -545,7 +576,7 @@ def draw_organism(data, out):
     axes.append((axG, "G"))
 
     letters(fig, axes)
-    report = save(fig, os.path.join(out, "fig_organism_v2"), numbers, tables)
+    report = save(fig, os.path.join(out, "fig_organism_v3"), numbers, tables)
     return report, numbers
 
 
