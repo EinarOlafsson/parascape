@@ -469,3 +469,71 @@ def pathway_verdict(pathway: str, products=(), gene_name=None, go=(), comments=(
         if str(code).upper() in IF.GO_EXPERIMENTAL and not str(o).lower().startswith("cellular"):
             return "likely wrong", "experimental", "GO"
     return v
+
+
+# ============================================================================================ figure panels
+def precision_recall(transfer: dict, y, pathways=None, seed: int = 0) -> pd.DataFrame:
+    """Precision against recall for the pathway calls on genes with a known label, out of fold.
+
+    Genes are ranked by their per-pathway confidence (`pathway_confidence`, cross-fitted so the calibration
+    never sees the gene it scores). A gene whose known label is the pathway is a hit; a gene of another
+    pathway or of the "other function" class is a miss. `pathways`: which to curve, plus "pooled" (every
+    pathway's genes ranked together by confidence). The reference is the same ranking over gene sets of the
+    same size drawn at random, which is a flat line at the share of members among the ranked genes.
+
+    :returns: rows of set ("pooled" or the pathway), recall, precision, calls, and the random reference.
+    """
+    y = np.asarray(y, object)
+    conf = pathway_confidence(transfer["proba"], transfer["classes"], y, transfer["oof_mask"], halves_seed=seed)
+    oof = np.asarray(transfer["oof_mask"], bool)
+    names = list(PATHWAYS)
+    out = []
+
+    def curve(score, hit, label):
+        order = np.argsort(-score)
+        h = hit[order]
+        tp = np.cumsum(h)
+        k = np.arange(1, len(h) + 1)
+        base = hit.mean()
+        out.append(pd.DataFrame({"set": label, "recall": tp / max(hit.sum(), 1), "precision": tp / k,
+                                 "calls": k, "random": base}))
+    for p in (pathways if pathways is not None else names):
+        j = names.index(p)
+        m = oof & np.isfinite(conf[:, j])
+        if m.sum() and (y[m] == p).any():
+            curve(conf[m, j], (y[m] == p).astype(float), p)
+    best = np.where(np.isnan(conf), -1.0, conf)
+    j = best.argmax(axis=1)
+    m = oof & (best.max(axis=1) >= 0)
+    hit = np.array([str(y[i]) == names[j[i]] for i in np.flatnonzero(m)], float)
+    curve(best.max(axis=1)[m], hit, "pooled")
+    return pd.concat(out, ignore_index=True)
+
+
+def gene_responses(L: pd.DataFrame, columns, members: dict) -> pd.DataFrame:
+    """Per-gene mean log2 fold change over `columns`, labelled by gene class.
+
+    `members`: {class name: gene ids}; every gene of `L` outside all the classes is "other genes" (the
+    reference). Rows: gene_id, set, log2_fold_change."""
+    v = L[list(columns)].mean(axis=1)
+    taken = set()
+    rows = []
+    for name, genes in members.items():
+        g = [x for x in pd.Index(genes).astype(str) if x in v.index]
+        taken |= set(g)
+        rows.append(pd.DataFrame({"gene_id": g, "set": name, "log2_fold_change": v.reindex(g).to_numpy()}))
+    rest = v.index.difference(pd.Index(sorted(taken)))
+    rows.append(pd.DataFrame({"gene_id": rest, "set": "other genes",
+                              "log2_fold_change": v.reindex(rest).to_numpy()}))
+    return pd.concat(rows, ignore_index=True).dropna(subset=["log2_fold_change"])
+
+
+def expectation_order(rows, columns: pd.DataFrame, expected: pd.DataFrame):
+    """Column order that puts each expected hit on the diagonal (PROGENy, Schubert et al. 2018, Fig. 2a).
+
+    Columns whose expected pathway is in `rows` come first, sorted by that pathway's position in `rows`;
+    the rest keep their order. `columns` is indexed by contrast; `expected` has contrast and pathway."""
+    rank = {p: i for i, p in enumerate(rows)}
+    exp = expected.drop_duplicates("contrast").set_index("contrast")["pathway"]
+    order = sorted(range(len(columns)), key=lambda i: (rank.get(exp.get(columns.index[i], None), len(rank)), i))
+    return [columns.index[i] for i in order]

@@ -161,3 +161,34 @@ def test_knn_edges_and_bh():
     assert {(a, b) for a, b in zip(ed["a"], ed["b"])} == {(0, 1), (2, 3)}
     q = PA.bh([0.01, 0.04, np.nan, 0.5])
     assert np.isnan(q[2]) and q[0] <= q[1] <= q[3] <= 1
+
+
+def test_precision_recall_ranks_by_confidence_and_gives_a_random_reference():
+    y = np.array(["glycolysis"] * 10 + [PA.OTHER] * 30, object)
+    rng = np.random.default_rng(0)
+    s = np.r_[rng.uniform(0.7, 1, 10), rng.uniform(0, 0.6, 30)]
+    classes = ["glycolysis", PA.OTHER]
+    T = {"classes": classes, "proba": np.c_[s, 1 - s], "oof_mask": np.ones(40, bool)}
+    C = PA.precision_recall(T, y, pathways=["glycolysis"])
+    assert set(C["set"]) == {"glycolysis", "pooled"}
+    g = C[C["set"] == "glycolysis"]
+    assert g["precision"].iloc[0] == 1.0 and g["recall"].iloc[-1] == 1.0
+    assert np.allclose(g["random"], 0.25)                       # 10 of 40 ranked genes are members
+    assert (g["precision"] > g["random"]).mean() > 0.9
+
+
+def test_gene_responses_labels_classes_and_keeps_the_rest_as_reference():
+    L = pd.DataFrame({"c1": [1.0, 3.0, 0.0, np.nan], "c2": [1.0, 1.0, 0.0, np.nan]},
+                     index=["a", "b", "c", "d"])
+    R = PA.gene_responses(L, ["c1", "c2"], {"known": ["a"], "added": ["b", "zz"]})
+    assert set(R["set"]) == {"known", "added", "other genes"}
+    assert R.set_index("gene_id").loc["b", "log2_fold_change"] == 2.0
+    assert R.set_index("gene_id").loc["c", "set"] == "other genes"
+    assert "d" not in set(R["gene_id"]) and "zz" not in set(R["gene_id"])
+
+
+def test_expectation_order_puts_expected_hits_on_the_diagonal():
+    cols = pd.DataFrame(index=["x", "atq", "tcs", "y"])
+    exp = pd.DataFrame({"contrast": ["tcs", "atq"], "pathway": ["apicoplast FASII", "ETC / OXPHOS"]})
+    order = PA.expectation_order(["ETC / OXPHOS", "apicoplast FASII", "glycolysis"], cols, exp)
+    assert order == ["atq", "tcs", "x", "y"]

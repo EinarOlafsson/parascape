@@ -24,6 +24,7 @@ import argparse
 import json
 import os
 import pickle
+import re
 import sys
 import time
 
@@ -433,6 +434,92 @@ def stage_networks(out, log):
     stamp(out, "networks")
 
 
+# ============================================================================================ panels
+#: expected drug-pathway pairs drawn per gene (panel D): (short label, study, condition pattern, pathway)
+DRUG_PAIRS = (("ATQ", "PRJEB95133", "^atovaquone$", "ETC / OXPHOS"),
+              ("OLI", "PRJEB95133", "^oligomycin$", "ETC / OXPHOS"),
+              ("BDQ", "PRJNA951079", "^BDQ$", "ETC / OXPHOS"),
+              ("TCS", "PRJEB95133", "^triclosan$", "apicoplast FASII"),
+              ("PYR", "PRJEB95133", "^pyrimethamine$", "folate / shikimate"),
+              ("DFO", "PRJEB83013", "^DFO$", "haem synthesis"))
+#: stage contrasts drawn per gene for glycolysis (panel F)
+STAGE_PAIRS = (("brady 48h", "GSE132248", "bradyzoite"), ("pH8.2", "PRJNA819218", "^Pru_\\d_pH8.2$"),
+               ("stress WT", "GSE132238", "^WT_stress"), ("pH8.2 48h", "GSE208647", "pH8.2"),
+               ("pH8.2 \u0394bfd1", "PRJNA819218", "bfd1_\\d_pH8.2$"))
+#: glycolytic isoforms named in the legend of panel F
+SHUFFLED_DRAWS = 20
+ISOFORMS = {"TGME49_232350": "LDH1", "TGME49_291040": "LDH2", "TGME49_268850": "ENO2", "TGME49_268860": "ENO1"}
+
+
+def stage_panels(out, log):
+    """Tidy tables for the figure panels: precision-recall curves, per-gene responses to the expected drugs
+    and to stage conversion, the added-vs-known scores per contrast, and the atlas column order."""
+    res, ids = load_cluster()
+    y, _s, _o = labels(ids)
+    T_main = read_transfer(os.path.join(out, "transfer_main.parquet"))
+    PR = PA.precision_recall(T_main, y, pathways=["ETC / OXPHOS", "glycolysis"])
+    PR.to_csv(os.path.join(out, "precision_recall.csv"), index=False)
+    log(PR.groupby("set").size().to_dict())
+    L, T, _e = atlas_inputs(out)
+    M = pd.read_csv(os.path.join(out, "members_lso.csv"))
+    fm = fold_map(out)
+
+    def members_of(pathway, fold):
+        F = M[(M["fold"] == fold) & (M["pathway"] == pathway)]
+        return {"known": F.loc[F["status"] == "known", "gene_id"].tolist(),
+                "added": F.loc[F["status"] == "added", "gene_id"].tolist()}
+    rows = []
+    for short, study, pat, p in DRUG_PAIRS:
+        cs = [c for c in T.index if T.loc[c, "study"] == study
+              and re.search(pat, str(T.loc[c, "condition"]))]
+        if not cs:
+            continue
+        R = PA.gene_responses(L, cs, members_of(p, fm[study]))
+        rows.append(R.assign(panel="drug", contrast_label=short, pathway=p, study=study, contrasts=len(cs)))
+        log(f"drug {short} ({p}): {R.groupby('set').size().to_dict()}")
+    for short, study, pat in STAGE_PAIRS:
+        cs = [c for c in T.index if T.loc[c, "study"] == study
+              and re.search(pat, str(T.loc[c, "condition"]))]
+        if not cs:
+            continue
+        R = PA.gene_responses(L, cs, members_of("glycolysis", fm[study]))
+        rows.append(R.assign(panel="stage", contrast_label=short, pathway="glycolysis", study=study,
+                             contrasts=len(cs)))
+        log(f"stage {short}: {R.groupby('set').size().to_dict()}")
+    G = pd.concat(rows, ignore_index=True)
+    G["isoform"] = G["gene_id"].map(ISOFORMS)
+    G.to_csv(os.path.join(out, "gene_responses.csv.gz"), index=False)
+    # panel E reference: shuffled gene sets scored in the data's own units, against the known-member score
+    expr = pd.read_csv(os.path.join(out, "expression.csv"), index_col=0)["mean_log2_tpm"].reindex(L.index)
+    A = pd.read_csv(os.path.join(out, "atlas.csv"))
+    Zk = A[A["set"] == "known"].pivot(index="contrast", columns="pathway", values="z")
+    R = pd.read_csv(os.path.join(out, "response_lso.csv"))
+    gpos = {g: i for i, g in enumerate(L.index)}
+    Lv = L.to_numpy(float)
+    ref = []
+    for p in pd.unique(R["pathway"]):
+        n_added = int(R[R["pathway"] == p].shape[0] and
+                      M[(M["pathway"] == p) & (M["status"] == "added")].groupby("fold").size().median())
+        known = [gpos[g] for g in M.loc[(M["fold"] == 0) & (M["pathway"] == p) & (M["status"] == "known"),
+                                        "gene_id"] if g in gpos]
+        if n_added < 2 or len(known) < 2:
+            continue
+        draws = PA.matched_null(expr.to_numpy(float), known[:n_added], draws=SHUFFLED_DRAWS, seed=7,
+                                exclude=known)
+        for d in draws:
+            S = PA.set_scores(Lv, d, PA.matched_null(expr.to_numpy(float), d, draws=100, seed=8, exclude=known))
+            ref.append(pd.DataFrame({"pathway": p, "contrast": L.columns, "known_z": Zk[p].reindex(L.columns).to_numpy(),
+                                     "shuffled_z": S["z"].to_numpy()}))
+    pd.concat(ref, ignore_index=True).to_csv(os.path.join(out, "scatter_reference.csv.gz"), index=False)
+    log(f"scatter reference: {SHUFFLED_DRAWS} shuffled sets per pathway")
+
+    # the atlas column order that puts each expected hit on the diagonal
+    X = pd.read_csv(os.path.join(out, "expected_perturbations.csv"))
+    order = PA.expectation_order(list(PA.PATHWAYS), T, X)
+    pd.DataFrame({"contrast": order}).to_csv(os.path.join(out, "atlas_column_order.csv"), index=False)
+    stamp(out, "panels")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", required=True)
@@ -440,7 +527,7 @@ def main(argv=None) -> int:
     ap.add_argument("--fold", type=int, default=None)
     args = ap.parse_args(argv)
     stages = [s for s in args.stages.split(",") if s]
-    bad = set(stages) - {"inputs", "expand", "lso", "atlas", "validate", "novelty", "networks"}
+    bad = set(stages) - {"inputs", "expand", "lso", "atlas", "validate", "novelty", "networks", "panels"}
     if bad:
         raise SystemExit(f"unknown stages {sorted(bad)}")
     os.makedirs(args.out, exist_ok=True)
@@ -457,7 +544,7 @@ def main(argv=None) -> int:
             log(f"{st}: done already")
             continue
         {"inputs": stage_inputs, "expand": stage_expand, "atlas": stage_atlas,
-         "validate": stage_validate, "novelty": stage_novelty, "networks": stage_networks}[st](args.out, log)
+         "validate": stage_validate, "novelty": stage_novelty, "networks": stage_networks, "panels": stage_panels}[st](args.out, log)
     return 0
 
 
