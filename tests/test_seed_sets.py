@@ -299,3 +299,13 @@ def test_the_ranking_reports_how_well_it_matched():
     inp = toy()
     r = SS.rank_candidates(["G000", "G001", "G002"], "corner", inp, draws=20, control_draws=0)
     assert any("Stand-in genes were matched" in n for n in r.notes)
+
+
+def test_the_table_carries_what_a_matched_random_seed_set_would_give():
+    inp = toy()
+    r = SS.rank_candidates(["G000", "G001", "G002"], "corner", inp, n=5, draws=60, control_draws=0)
+    T = r.candidates
+    assert {"score of a matched random seed set", "spread of that reference"} <= set(T.columns)
+    assert (T["score of a matched random seed set"] >= 0).all()
+    # the genes that belong beat their own reference; that is what the small P says
+    assert (T["score"].iloc[0] > T["score of a matched random seed set"].iloc[0])

@@ -248,3 +248,18 @@ def test_missing_secondary_structure_is_recorded_as_a_gap():
     members, status = members_and_status()
     e = SF.explain(members, "toy", data, status=status, draws=10)
     assert any("secondary structure" in g.lower() for g in e.gaps)
+
+
+def test_stage_two_runs_on_an_existing_cluster(tmp_path):
+    """Einar asked for this on clusters, not only on a seed set: the members of one cluster come
+    back with every gene marked established, because a cluster has nothing added."""
+    import pickle
+    ids = np.array([f"G{i:03}" for i in range(10)], object)
+
+    from types import SimpleNamespace
+    res = SimpleNamespace(partition=np.array([0, 0, 0, 1, 1, 1, 1, -1, -1, 2]))
+    pickle.dump({"ids": ids, "res": res}, open(tmp_path / "c.pkl", "wb"))
+    genes, status = SF.cluster_members(str(tmp_path / "c.pkl"), 1)
+    assert genes == ["G003", "G004", "G005", "G006"]
+    assert set(status.values()) == {"established"}
+    assert SF.cluster_members(str(tmp_path / "c.pkl"), 2)[0] == ["G009"]

@@ -388,17 +388,15 @@ def motif_score(inputs: Inputs, seed_idx, motifs: dict | None = None) -> tuple:
     motifs = motifs or {}
     if not motifs or not inputs.sequences:
         return np.full(n, np.nan), pd.DataFrame(columns=["motif", "pattern", "seeds", "seed_share", "genes"])
-    seeds = set(inputs.ids[np.asarray(seed_idx, int)])
+    seed_rows = np.asarray(seed_idx, int)
+    hits = motif_hits(inputs, motifs)
     has, rows = {}, []
     for label, pattern in motifs.items():
-        rx = re.compile(pattern)
-        h = np.array([bool(rx.search(inputs.sequences.get(g, ""))) if g in inputs.sequences else False
-                      for g in inputs.ids])
-        share = float(np.mean([bool(rx.search(inputs.sequences.get(g, ""))) for g in seeds])) if seeds else 0.0
+        h = hits[label]
+        share = float(h[seed_rows].mean()) if len(seed_rows) else 0.0
         has[label] = (h, share)
-        rows.append({"motif": label, "pattern": pattern, "seeds": int(sum(
-            1 for g in seeds if rx.search(inputs.sequences.get(g, "")))), "seed_share": share,
-            "genes": int(h.sum())})
+        rows.append({"motif": label, "pattern": pattern, "seeds": int(h[seed_rows].sum()),
+                     "seed_share": share, "genes": int(h.sum())})
     total = sum(s for _h, s in has.values())
     score = np.full(n, np.nan)
     measured = np.array([g in inputs.sequences for g in inputs.ids])
@@ -407,6 +405,43 @@ def motif_score(inputs: Inputs, seed_idx, motifs: dict | None = None) -> tuple:
     else:
         score[measured] = 0.0
     return score, pd.DataFrame(rows)
+
+
+def motif_hits(inputs: Inputs, motifs: dict) -> dict:
+    """{motif: True where the gene carries it}, computed once per set of patterns and kept.
+
+    Which genes carry a motif does not depend on the seeds -- only the weight the motif earns does.
+    Scanning every sequence again for every null draw was the slowest thing in a ranking.
+    """
+    key = tuple(sorted(motifs.items()))
+    cache = getattr(inputs, "_motif_cache", None)
+    if cache is None:
+        cache = inputs._motif_cache = {}
+    if key not in cache:
+        cache[key] = {label: np.array([bool(re.compile(pattern).search(inputs.sequences.get(g, "")))
+                                       for g in inputs.ids]) for label, pattern in motifs.items()}
+    return cache[key]
+
+
+def location_columns(inputs: Inputs) -> tuple:
+    """The location evidence as plain arrays, read once and kept: (categorical, flags).
+
+    The gene table does not change between null draws; only which genes are the seeds does.
+    """
+    cached = getattr(inputs, "_location_cache", None)
+    if cached is not None:
+        return cached
+    frame = inputs.nodes.reindex(inputs.ids)
+    cat = {}
+    for column in LOCATION_CATEGORICAL:
+        if column in frame.columns:
+            v = frame[column].astype("string")
+            v = v.where(~v.isin(["unassigned", "nan", "None", "", "unknown"]))
+            cat[column] = v.to_numpy(object)
+    flags = {column: frame[column].fillna(False).astype(bool).to_numpy()
+             for column in LOCATION_FLAGS if column in frame.columns}
+    inputs._location_cache = (cat, flags)
+    return inputs._location_cache
 
 
 def location_score(inputs: Inputs, seed_idx) -> tuple:
@@ -422,27 +457,20 @@ def location_score(inputs: Inputs, seed_idx) -> tuple:
     n = len(inputs.ids)
     if inputs.nodes is None:
         return np.full(n, np.nan), np.array([""] * n, object)
-    frame = inputs.nodes.reindex(inputs.ids)
+    cat, flags = location_columns(inputs)
     seeds = np.asarray(seed_idx, int)
     pieces, reasons = [], [[] for _ in range(n)]
-    for column in LOCATION_CATEGORICAL:
-        if column not in frame.columns:
-            continue
-        v = frame[column].astype("string")
-        v = v.where(~v.isin(["unassigned", "nan", "None", "", "unknown"]))
-        seen = v.iloc[seeds].dropna()
+    for column, values in cat.items():
+        known = np.array([isinstance(v, str) for v in values])
+        seen = pd.Series([values[i] for i in seeds if known[i]])
         if not len(seen):
             continue
         share = seen.value_counts(normalize=True)
-        s = v.map(share).to_numpy(float)
-        s = np.where(v.isna().to_numpy(), np.nan, np.nan_to_num(s))
+        s = np.array([float(share.get(v, 0.0)) if isinstance(v, str) else np.nan for v in values])
         pieces.append(s)
         for i in np.flatnonzero(np.nan_to_num(s) > 0):
-            reasons[i].append(f"{column.replace('_', ' ')} {v.iloc[i]}")
-    for column in LOCATION_FLAGS:
-        if column not in frame.columns:
-            continue
-        f = frame[column].fillna(False).astype(bool).to_numpy()
+            reasons[i].append(f"{column.replace('_', ' ')} {values[i]}")
+    for column, f in flags.items():
         share = float(f[seeds].mean()) if len(seeds) else 0.0
         pieces.append(np.where(f, share, 1.0 - share))
         if share > 0.5:
@@ -662,13 +690,23 @@ def rank_candidates(seeds, name: str, inputs: Inputs, require_labels=(), evidenc
     null = matched_draws(covariates, rows, pool, draws=draws, seed=seed)
     log(f"{name}: {len(null)} matched draws; {match_note(cells)}")
     at_least = np.zeros(len(inputs.ids))
+    total = np.zeros(len(inputs.ids))
+    square = np.zeros(len(inputs.ids))
     for d in null:
-        other = _score(inputs, d, evidence, host_targets, motifs, pool, weights)["combined"]
+        other = np.nan_to_num(_score(inputs, d, evidence, host_targets, motifs, pool,
+                                     weights)["combined"], nan=np.nan)
         at_least += (np.nan_to_num(other, nan=-1.0) >= np.nan_to_num(scored["combined"], nan=1e9))
+        total += np.nan_to_num(other)
+        square += np.nan_to_num(other) ** 2
     p = (at_least + 1) / (len(null) + 1)
     p[~np.isfinite(scored["combined"])] = np.nan
+    # what a matched random seed set gives this gene: the reference a reader needs beside the score
+    null_mean = total / max(len(null), 1)
+    null_sd = np.sqrt(np.maximum(square / max(len(null), 1) - null_mean ** 2, 0))
 
-    table = pd.DataFrame({"gene_id": inputs.ids, "set": name, "score": scored["combined"], "P": p})
+    table = pd.DataFrame({"gene_id": inputs.ids, "set": name, "score": scored["combined"], "P": p,
+                          "score of a matched random seed set": null_mean,
+                          "spread of that reference": null_sd})
     for channel, values in scored["per_channel"].items():
         table[channel] = values
     for channel, values in scored["raw"].items():
@@ -828,7 +866,8 @@ def markdown(result: Result) -> str:
         lines.append(f"Not in this gene universe, so left out: {', '.join(r.seeds_missing)}.")
     lines += ["", f"Evidence used: {', '.join(r.channels_used)}.", "",
               "## How far to trust it", "", r.summary(), "", "## Candidates", ""]
-    show = [c for c in ["rank", "gene_id", "product", "score", "P", "q"] + list(CHANNELS)
+    show = [c for c in ["rank", "gene_id", "product", "score",
+                        "score of a matched random seed set", "P", "q"] + list(CHANNELS)
             if c in r.candidates.columns]
     if len(r.candidates):
         lines.append(table_markdown(r.candidates[show]))
