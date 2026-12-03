@@ -39,10 +39,16 @@ import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.colors import Normalize  # noqa: E402
 
 OUT = "/media/carruthers/mnt2/parascape/paper_figs_v19"
-#: one colour per proposed gene shown beside a network. Node outline and the circle under its heatmap
-#: column carry the same colour, which is how a reader joins the two (round 11).
-NODE_COLS = ["#0A77B8", "#0A9878", "#C878A8", "#F0A830", "#7A4FA3", "#D1495B", "#2E8B8B", "#1F4E79",
-             "#B5651D"]
+#: Einar, round 11: the networks use TEAL for the established set, and the panel title is teal too, so
+#: that nothing in a network can be confused with the blue of a confidence heatmap beside it.
+NET_KNOWN = TEAL                      # established member
+NET_PROPOSED = "#8CCFBF"              # the same hue, lighter: proposed member (one hue, dark/light)
+#: one colour per proposed gene shown beside a network. The node OUTLINE and the circle under that
+#: gene's heatmap column carry the same colour, which is how a reader joins the two. None of them is
+#: teal or navy, so they stay distinct from the established nodes and from the heatmap.
+#: Eight is the limit: every column must get its OWN colour, so a palette that wrapped would map two
+#: columns to one node. A panel shows at most this many genes.
+NODE_COLS = ["#C878A8", "#F0A830", "#7A4FA3", "#D1495B", "#B5651D", "#6B8E23", "#A33E9B", "#8C6D31"]
 
 
 def gene_name(D, g):
@@ -92,16 +98,17 @@ def network_heat(fig, x, y, D, g, genes, net=1.45, cell=0.16, title=None, max_kn
     for _, e in E[E["kind"] != "profile"].iterrows():
         axN.plot(*zip(pos[e["a"]], pos[e["b"]]), color="black", lw=sfs.LINE_PT,
                  alpha=min(al(e["a"], 0.2, 1.0), al(e["b"], 0.2, 1.0)), zorder=2)
-    axN.scatter([pos[n][0] for n in known], [pos[n][1] for n in known], s=11, color=KNOWN_DARK,
+    axN.scatter([pos[n][0] for n in known], [pos[n][1] for n in known], s=11, color=NET_KNOWN,
                 lw=0, zorder=3, alpha=0.95)
-    shown = {gn: NODE_COLS[i % len(NODE_COLS)] for i, gn in enumerate(genes)}
+    genes = list(genes)[:len(NODE_COLS)]
+    shown = {gn: NODE_COLS[i] for i, gn in enumerate(genes)}
     rest = [n for n in prop if n not in shown]
     if rest:
         axN.scatter([pos[n][0] for n in rest], [pos[n][1] for n in rest], s=20,
-                    color=PROPOSED_LIGHT, lw=0, zorder=4, alpha=0.95)
+                    color=NET_PROPOSED, lw=0, zorder=4, alpha=0.95)
     for gn, c in shown.items():
         if gn in pos:
-            axN.scatter(*pos[gn], s=30, color=PROPOSED_LIGHT, lw=1.0, edgecolors=c, zorder=5)
+            axN.scatter(*pos[gn], s=30, color=NET_PROPOSED, lw=1.0, edgecolors=c, zorder=5)
     xs, ys = P[:, 0], P[:, 1]
     px = (xs.max() - xs.min()) * 0.07 + 1e-3
     py = (ys.max() - ys.min()) * 0.07 + 1e-3
@@ -112,7 +119,7 @@ def network_heat(fig, x, y, D, g, genes, net=1.45, cell=0.16, title=None, max_kn
     for sp in axN.spines.values():
         sp.set_visible(False)
     if title:
-        axN.set_title(title, fontsize=sfs.FONT_PT, pad=1, loc="left")
+        axN.set_title(title, fontsize=sfs.FONT_PT, pad=1, loc="left", color=NET_KNOWN)
     # ---- the matrix: data types down the side, one column per shown gene
     tc = D["tc"][D["tc"]["label"] == lab].set_index("gene_id").reindex(genes)
     cols = [f"conf {t}" for t in TYPES]
@@ -167,17 +174,22 @@ INDEP_COL = {"yes": "black", "partly": GREY, "no": "#BDBDBD"}
 
 
 def c_bars(fig, x, y, h, D, labs, short):
-    """Panel C -- the false discovery rate per label class as a PLAIN BAR GRAPH (Einar, round 11:
-    "just show the FDR as a normal bargraph").
+    """Panel C -- the false discovery rate per label class as an ORDINARY BAR GRAPH (Einar, round 11:
+    "normal bargraph for the FDR and no overlapping text! all the bars can be the same colour so can
+    the text").
 
-    One bar per class, in the same order as panels A and B so the three share an x axis. A class that
-    can support an estimate is a FILLED bar with its 95 % interval as a black error bar. A class that
-    cannot is an OPEN bar drawn to its upper bound, which is all the data can say about it -- still a
-    bar, no new glyph. The class NAME is black where the label and the check come from independent
-    sources, grey where only partly and pale where not: a label copied by orthology, or read from the
-    same ToxoDB fields the check uses, cannot check itself, and hyperLOPIT is the only class we can
-    really check. The corrected rate is the black reference line, the held-out rate the lesser grey one,
-    both labelled on the plot. No number sits on a bar."""
+    One bar per class, all the same colour, all filled, all text black. The BAR IS THE OBSERVED RATE
+    and the BLACK ERROR BAR IS THE 95 % INTERVAL, for every class alike -- which is what makes a plain
+    bar graph honest here. Most classes have seen zero errors, so most bars sit at zero with a long
+    upper whisker: nothing measured, and not much ruled out. hyperLOPIT stands at 13.6 % with a tight
+    interval because it is the one class with the numbers to say anything. No class needs its own fill,
+    colour or glyph.
+
+    The axis is set for the BARS. One interval (STRING copied by orthology, 0 errors in 2 checkable
+    calls, so anything up to 66 % is possible) runs past the top and is clipped there; the legend says
+    an interval may extend beyond the axis. The circularity -- that hyperLOPIT is the only class whose
+    label and whose check come from independent sources -- is a sentence in the legend, not a marking
+    on the plot."""
     FC = D["fdr_class"]
     ax = sfs.cond_axes(fig, x, y, len(labs), h)
     rows = []
@@ -185,36 +197,25 @@ def c_bars(fig, x, y, h, D, labs, short):
         if lab not in FC.index:
             continue
         r = FC.loc[lab]
-        est = str(r["annotation_status"]) == "estimated"
-        if est:
-            ax.bar(i, 100 * float(r["annotation_fdr"]), sfs.BAR_FRAC, color=PARA, lw=0, zorder=2)
-            ax.plot([i, i], [100 * float(r["annotation_lo"]), 100 * float(r["annotation_hi"])],
-                    color="black", lw=sfs.LINE_PT, solid_capstyle="butt", zorder=5)
-        else:
-            ax.bar(i, 100 * float(r["annotation_hi"]), sfs.BAR_FRAC, facecolor="none",
-                   edgecolor="#9A9A9A", lw=sfs.LINE_PT, zorder=2)
+        ax.bar(i, 100 * float(r["annotation_fdr"]), sfs.BAR_FRAC, color=PARA, lw=0, zorder=2)
+        ax.plot([i, i], [100 * float(r["annotation_lo"]), 100 * float(r["annotation_hi"])],
+                color="black", lw=sfs.LINE_PT, solid_capstyle="butt", zorder=5)
         rows.append({"label": lab, "fdr": 100 * float(r["annotation_fdr"]),
                      "lo": 100 * float(r["annotation_lo"]), "hi": 100 * float(r["annotation_hi"]),
                      "checkable": int(r["annotation_checkable"]),
+                     "errors": int(r["annotation_contradicted"]),
                      "status": str(r["annotation_status"]),
                      "independent": str(r["annotation_independent"])})
     ax.axhline(100 * FDR_HEADLINE[0], color="black", lw=1.0, zorder=4)
     ax.axhline(FDR_HELDOUT * 100, color=GREY, lw=sfs.LINE_PT, ls=(0, (2, 1.5)), zorder=3)
-    ax.text(len(labs) - 0.45, 100 * FDR_HEADLINE[0] + 1.4, "13.5 % corrected", ha="right",
-            va="bottom", fontsize=sfs.FONT_PT, color="black")
-    ax.text(len(labs) - 0.45, FDR_HELDOUT * 100 - 1.4, "5.4 % held out", ha="right", va="top",
-            fontsize=sfs.FONT_PT, color=GREY)
+    ax.text(len(labs) - 0.42, 100 * FDR_HEADLINE[0] + 0.5, "13.5 %", ha="right", va="bottom",
+            fontsize=sfs.FONT_PT, color="black")
+    ax.text(len(labs) - 0.42, FDR_HELDOUT * 100 + 0.5, "5.4 %", ha="right", va="bottom",
+            fontsize=sfs.FONT_PT, color="black")
     tilt(ax, [short[l] for l in labs])
-    for tl, lab in zip(ax.get_xticklabels(), labs):
-        if lab in FC.index:
-            ind = str(FC.loc[lab, "annotation_independent"])
-            tl.set_color(INDEP_COL.get(ind, GREY))
     ax.tick_params(axis="x", pad=4.0)
-    # the axis runs to 70 because one class (STRING copied by orthology, 0 of 2 checkable calls) can
-    # only be bounded at 66 %; clipping it would hide that the class says nothing at all
-    ax.set_ylim(0, 70)
-    ax.set_yticks([0, 20, 40, 60])
-    ax.set_yticklabels(["0", "20", "40", "60"])
+    ax.set_ylim(0, 22)
+    HS.ticks(ax, 0, 20, 5)
     ax.set_ylabel("False discovery rate (%)", labelpad=2)
     return ax, rows
 
@@ -416,7 +417,7 @@ def figure_s_host(D):
     kn = [g for g in known_pos if g in gcl.index and int(gcl.loc[g]) == cl]
     W = 7.5
     nrow, cell, net = 2, 0.16, 2.15
-    genes = new[:10]
+    genes = new[:len(NODE_COLS)]
     H = 0.22 + max(net + 0.30, 8 * cell + cell + 0.92) + 0.34 + 1.15 + 0.60 + 0.26
     fig = sfs.figure(W, H)
     t = H - 0.22
@@ -473,15 +474,15 @@ def _host_network_heat(fig, x, y, D, sub, kn, new, genes, net, cell):
     for a, b in G.edges():
         axN.plot(*zip(pos[a], pos[b]), color=GREY, lw=sfs.LINE_PT, alpha=0.45, zorder=1)
     kk = [m for m in members if m in set(kn)]
-    axN.scatter([pos[m][0] for m in kk], [pos[m][1] for m in kk], s=11, color=KNOWN_DARK, lw=0,
+    axN.scatter([pos[m][0] for m in kk], [pos[m][1] for m in kk], s=11, color=NET_KNOWN, lw=0,
                 zorder=3)
-    shown = {gn: NODE_COLS[i % len(NODE_COLS)] for i, gn in enumerate(genes)}
+    shown = {gn: NODE_COLS[i] for i, gn in enumerate(genes)}
     rest = [m for m in members if m not in set(kn) and m not in shown]
-    axN.scatter([pos[m][0] for m in rest], [pos[m][1] for m in rest], s=18, color=PROPOSED_LIGHT,
+    axN.scatter([pos[m][0] for m in rest], [pos[m][1] for m in rest], s=18, color=NET_PROPOSED,
                 lw=0, zorder=4)
     for gn, c in shown.items():
         if gn in pos:
-            axN.scatter(*pos[gn], s=30, color=PROPOSED_LIGHT, lw=1.0, edgecolors=c, zorder=5)
+            axN.scatter(*pos[gn], s=30, color=NET_PROPOSED, lw=1.0, edgecolors=c, zorder=5)
     px = (P[:, 0].max() - P[:, 0].min()) * 0.07 + 1e-3
     py = (P[:, 1].max() - P[:, 1].min()) * 0.07 + 1e-3
     axN.set_xlim(P[:, 0].min() - px, P[:, 0].max() + px)
@@ -491,7 +492,7 @@ def _host_network_heat(fig, x, y, D, sub, kn, new, genes, net, cell):
     for sp in axN.spines.values():
         sp.set_visible(False)
     axN.set_title(f"host-facing cluster {int(sub['cluster'].iloc[0])}", fontsize=sfs.FONT_PT, pad=1,
-                  loc="left")
+                  loc="left", color=NET_KNOWN)
     tc = D["tc"][D["tc"]["label"] == "host-facing (papers)"].set_index("gene_id").reindex(genes)
     cols = [f"conf {t_}" for t_ in TYPES]
     A = np.c_[tc[cols].to_numpy(float), tc["conf_all"].to_numpy(float)].T
@@ -528,8 +529,8 @@ def main(argv=None) -> int:
     report = {}
     fig, nums = figure3(D)
     probs = sfs.check_figure(fig)
-    print("fig3_final_v2:", "clean" if not probs else probs, flush=True)
-    p = os.path.join(args.out, "fig3_final_v2.png")
+    print("fig3_final_v3:", "clean" if not probs else probs, flush=True)
+    p = os.path.join(args.out, "fig3_final_v3.png")
     fig.savefig(p, dpi=300, bbox_inches="tight", pad_inches=0.02)
     fig.savefig(p.replace(".png", ".pdf"), bbox_inches="tight", pad_inches=0.02)
     report["fig3_numbers"] = nums
