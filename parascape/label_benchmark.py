@@ -296,6 +296,16 @@ def configs(D: dict) -> dict:
     return out
 
 
+def config_blocks(D: dict, cfg: str) -> list:
+    """Block names of a configuration: the benchmark configurations, then the per-gene combinations of
+    `evidence_combinations` (figure 1 B)."""
+    cfgs = configs(D)
+    if cfg in cfgs:
+        return cfgs[cfg]
+    from . import evidence_combinations as EC
+    return EC.per_gene_configs(D)[cfg]
+
+
 def make_features(D: dict, names) -> dict:
     """The learner features of one configuration: per-view components and the integrated embedding."""
     from . import cluster_all as CA
@@ -345,7 +355,7 @@ def run_task(out, t) -> str:
     cfg, lab, arm, seed = t
     key = ("F", cfg)
     if key not in _CACHE:
-        _CACHE[key] = make_features(D, configs(D)[cfg])
+        _CACHE[key] = make_features(D, config_blocks(D, cfg))
     F = dict(_CACHE[key])
     y, kind = D["labels"][lab]
     y = np.asarray(y, object).copy()
@@ -366,11 +376,12 @@ def run_task(out, t) -> str:
     return path
 
 
-def run_tasks(out, jobs=1, log=print):
-    """Run every task not stored yet (joblib workers when jobs > 1)."""
+def run_tasks(out, jobs=1, log=print, tasks=None):
+    """Run every task not stored yet (joblib workers when jobs > 1); `tasks` defaults to `task_list`."""
     os.makedirs(os.path.join(out, "tasks"), exist_ok=True)
     D = pickle.load(open(os.path.join(out, "inputs.pkl"), "rb"))
-    todo = sorted((t for t in task_list(D) if not os.path.exists(task_file(out, t))), key=lambda t: t[0])
+    tasks = task_list(D) if tasks is None else tasks
+    todo = sorted((t for t in tasks if not os.path.exists(task_file(out, t))), key=lambda t: t[0])
     log(f"tasks: {len(todo)} on {jobs} workers")
     if jobs <= 1:
         for i, t in enumerate(todo):
