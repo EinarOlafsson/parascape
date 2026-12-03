@@ -36,6 +36,16 @@ P. falciparum, and is labelled as such: it is not an independent ortholog assign
 **Null.** Agreement between orthologs means nothing without the agreement between random pairs of the same
 two distributions, so every comparison is reported against `distinguishing.pairing_null`, the same matched
 random-pairing baseline the organism figure uses.
+
+**What this cannot answer, and must not be read as answering.** The two malaria parasites agree with each
+other no more than Toxoplasma agrees with P. berghei. That is a QUESTION, not a finding, and a caller
+reporting it has to carry the alternatives: the setting (the Toxoplasma and berghei screens measure growth
+after a clean knockout, the falciparum screen measures insertion recovery, so two of the three are closer
+to each other in what they measure than to the third), the assay, which here is inseparable from the
+setting, and the pairing -- Toxoplasma to P. berghei is transitive through P. falciparum and runs only
+through one-to-one orthogroups, a smaller and more conserved set of genes, which would raise its agreement
+on its own. Biology is the last of four explanations, not the first. Separating them needs the same assay
+in two species, or one species measured in two settings; neither exists here.
 """
 from __future__ import annotations
 

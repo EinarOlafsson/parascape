@@ -81,6 +81,16 @@ def main() -> None:
             "A = pd.DataFrame(comparisons).set_index(['a', 'b'])",
             "A.to_csv(os.path.join(OUT, 'agreement.csv'))",
             "A[[c for c in A.columns if c not in ('status', 'delta', 'permutations')]]")
+    nb.md("### An open question, not a result",
+          "The two malaria parasites agree with each other no more than Toxoplasma agrees with "
+          "P. berghei, across a far older divergence. This is posed as a question. Four explanations fit "
+          "the same numbers and nothing here separates them: the setting (two of the three screens score "
+          "growth after a clean knockout and the third scores insertion recovery, so two are closer to "
+          "each other in what they measure than to the third); the assay, which here is inseparable from "
+          "the setting; the pairing, since Toxoplasma to P. berghei is transitive through P. falciparum "
+          "and runs only through one-to-one orthogroups, a smaller and more conserved set of genes, which "
+          "would raise its agreement on its own; and only then biology. Separating them needs the same "
+          "assay in two species, or one species in two settings, and neither exists here.")
     nb.md("## 3 · The two screens' own calls against each other",
           "Each screen's own cut, counted only on genes both screens placed. 'Slow' and 'Insufficient "
           "data' are not a side: a gene the screen could not call is left out rather than counted as "
