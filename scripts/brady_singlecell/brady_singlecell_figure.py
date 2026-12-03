@@ -134,16 +134,30 @@ def panel_map(fig, left, bottom, size, M, column, order, colours, title):
     ax.set_xlabel(title, labelpad=1.5)
     for s in ax.spines.values():
         s.set_linewidth(0.5)
-    # the key is the coloured label text itself, not a box beside the panel (round 7)
+    # the key is the coloured label text itself, not a box beside the panel (round 7). A label
+    # sits at the median position of its cells; where two clusters lie on top of each other on
+    # the map their labels collide, so the bigger cluster keeps its place and the smaller one is
+    # nudged until it is clear. check_figure reports the collisions this does not resolve.
     xs, ys = ax.get_xlim(), ax.get_ylim()
-    for name in order:
+    step = (ys[1] - ys[0]) / 28.0
+    biggest_first = sorted((n for n in order if (M[column] == n).any()),
+                           key=lambda n: -int((M[column] == n).sum()))
+    renderer = ax.figure.canvas.get_renderer()
+    placed = []
+    for name in biggest_first:
         m = (M[column] == name).to_numpy()
-        if not m.any():
-            continue
-        ax.text(np.median(M.loc[m, "x"]), np.median(M.loc[m, "y"]), name, fontsize=8.0,
-                color=colours[name], ha="center", va="center", fontweight=sfs.LETTER_WEIGHT,
-                path_effects=[matplotlib.patheffects.withStroke(linewidth=1.2,
-                                                                foreground="white")])
+        x0, y0 = float(np.median(M.loc[m, "x"])), float(np.median(M.loc[m, "y"]))
+        label = ax.text(x0, y0, name, fontsize=8.0, color=colours[name], ha="center",
+                        va="center", fontweight=sfs.LETTER_WEIGHT,
+                        path_effects=[matplotlib.patheffects.withStroke(linewidth=1.2,
+                                                                        foreground="white")])
+        for shift in [0] + [s * d for s in range(1, 7) for d in (1, -1)]:
+            label.set_position((x0, y0 + shift * step))
+            ax.figure.canvas.draw()
+            box = label.get_window_extent(renderer)
+            if not any(box.overlaps(other) for other in placed):
+                break
+        placed.append(label.get_window_extent(renderer))
     ax.set_xlim(xs)
     ax.set_ylim(ys)
     frame = M[["cell", "x", "y", column]].rename(columns={column: "cluster"})
@@ -387,8 +401,9 @@ def build(data, out: str, version: str):
 # ---------------------------------------------------------------------------------- the words
 def legend(data, frames) -> str:
     A = data["agreement"]
-    A = A[(A["cells"] == "held-out cells") & (A["reference"] == "published groups A-E")]
-    A = A.set_index("clustering")
+    H = A[A["cells"] == "held-out cells"]
+    A = H[H["reference"] == "published groups A-E"].set_index("clustering")
+    MK = H[H["reference"] == "published marker groups"].set_index("clustering")
     S = data["sizes"]
     old, new = S[S.clustering == "paper"], S[S.clustering == "parascape"]
     C = data["crosswalk"]
@@ -436,6 +451,25 @@ def legend(data, frames) -> str:
         "black whisker. **Recall alone would be the wrong number to read**: it is won by making one "
         "enormous cluster, which is why precision and F1 are beside it and why panel E is here.",
         "",
+        f"**What D actually says, and it is not a clean win.** Against the authors' own A-E labels "
+        f"the ParaScape clusters keep far more same-group pairs together than the published regions "
+        f"({A.loc['parascape', 'pair_recall']:.2f} against "
+        f"{A.loc['paper', 'pair_recall']:.2f}) at essentially the same pair precision "
+        f"({A.loc['parascape', 'pair_precision']:.2f} against "
+        f"{A.loc['paper', 'pair_precision']:.2f}), so pair F1 rises from "
+        f"{A.loc['paper', 'pair_f1']:.2f} to {A.loc['parascape', 'pair_f1']:.2f}; group F1 by "
+        f"majority label is a tie ({A.loc['paper', 'class_f1']:.2f} against "
+        f"{A.loc['parascape', 'class_f1']:.2f}). **Against the second, independent reference** -- "
+        f"cells labelled by the published marker gene sets rather than by the authors -- the "
+        f"ParaScape clusters are WORSE on both of the scores that punish over-merging: pair "
+        f"precision {MK.loc['parascape', 'pair_precision']:.2f} against "
+        f"{MK.loc['paper', 'pair_precision']:.2f} and group F1 "
+        f"{MK.loc['parascape', 'class_f1']:.2f} against {MK.loc['paper', 'class_f1']:.2f}. That is "
+        f"what merging four pairs of regions costs, and it is visible only because precision is "
+        f"plotted beside recall. Both clusterings are far above shuffled clusters "
+        f"(pair F1 {A.loc['paper', 'pair_f1_shuffled']:.2f}, group F1 "
+        f"{A.loc['paper', 'class_f1_shuffled']:.2f}).",
+        "",
         f"**(E)** Every cluster of both clusterings, in cells. The largest published region holds "
         f"{100 * old.share.max():.1f} per cent of the cells and the largest ParaScape cluster "
         f"{100 * new.share.max():.1f} per cent; the smallest are {int(old.cells.min()):,} and "
@@ -471,8 +505,8 @@ def legend(data, frames) -> str:
         "regions should be kept.** The score ParaScape chose its clustering by is the one plotted in "
         "D: reproducing the published groups A-E. A method tuned to recover five groups cannot be "
         "rewarded by this score for structure finer than five groups, and the score peaks at five "
-        "clusters. The six ParaScape clusters therefore win D by construction, and the four merges "
-        "in C are not evidence that the finer regions are wrong. One of them matters: M6, the region "
+        "clusters. So the half of D that ParaScape wins is the half it was selected on, and the "
+        "four merges in C are not evidence that the finer regions are wrong. One of them matters: M6, the region "
         "with the highest respiratory chain and the one enriched among reactivating parasites, is "
         "not kept apart from M2 by the consensus method even when it is asked for ten clusters. The "
         "published ten regions were supported by resampling, by the two replicate captures and by "
