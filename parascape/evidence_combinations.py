@@ -28,8 +28,12 @@ import pandas as pd
 from . import label_benchmark as LB
 
 #: per-gene data types (label_benchmark.TYPES names; RNA-seq is added through the ParaScape representation)
+#: Per-gene data types. "crosslinks" is here as a PER-GENE type (Einar, 2026-12-03): the number of
+#: crosslink partners a protein has is one value per gene, so it belongs in this benchmark as well
+#: as in the pairwise one below, where crosslinks say who binds whom. It is appended rather than
+#: inserted so that every configuration name built from the first eight types is unchanged.
 PER_GENE = ("RNA-seq", "MS abundance", "ribosome profiling", "chromatin", "CRISPR fitness screens", "conservation",
-            "sequence / structure", "PTM")
+            "sequence / structure", "PTM", "crosslinks")
 #: the RNA-seq representation ParaScape uses (label_benchmark.PARA_CFG)
 RNA_KEY = "c"
 ALL_PER_GENE = "all per-gene types"
@@ -103,8 +107,24 @@ def per_gene_tasks(D: dict, shuffle_seeds=LB.SHUFFLE_SEEDS) -> list:
     return t
 
 
+def average_precision(right, confidence) -> float:
+    """Area under the precision-recall curve of held-out calls ranked by calibrated confidence.
+
+    The same quantity as the precision-recall panels of figure 1, per (configuration, label), so a
+    combination can be read as AUPRC rather than only as F1 at one operating point (Einar,
+    2026-12-03). Undefined, and returned as NaN, when no held-out call is right.
+    """
+    right = np.asarray(right, bool)
+    confidence = np.asarray(confidence, float)
+    ok = np.isfinite(confidence)
+    if not right[ok].any():
+        return float("nan")
+    from sklearn.metrics import average_precision_score
+    return float(average_precision_score(right[ok], confidence[ok]))
+
+
 def score_per_gene(out: str, tasks=None) -> pd.DataFrame:
-    """F1 per (configuration, label, arm, seed) from the stored task predictions (`label_benchmark.run_task`)."""
+    """F1 and AUPRC per (configuration, label, arm, seed) from the stored task predictions."""
     D = pickle.load(open(os.path.join(out, "inputs.pkl"), "rb"))
     rows = []
     for t in tasks if tasks is not None else per_gene_tasks(D):
@@ -117,6 +137,7 @@ def score_per_gene(out: str, tasks=None) -> pd.DataFrame:
         name = PARASCAPE if cfg == LB.PARA_CFG else cfg
         rows.append({"configuration": name if arm == "real" else "shuffled labels", "label": lab, "arm": arm,
                      "seed": seed, "f1": s["f1"], "precision": s["precision"], "recall": s["recall"],
+                     "auprc": average_precision(s["right"], s["cal"]),
                      "types": " + ".join(combination_types(cfg)) if arm == "real" else ""})
     return pd.DataFrame(rows)
 

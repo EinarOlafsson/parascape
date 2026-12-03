@@ -27,12 +27,31 @@ def test_combinations_singles_pairs_leave_one_out_and_all():
     assert len({frozenset(c) for c in C}) == len(C)
 
 
-def test_configs_skip_types_without_blocks_and_never_use_pairwise_types():
+def test_configs_skip_types_without_blocks_and_never_use_pairwise_only_types():
+    # Einar, 2026-12-03: crosslinks ARE a per-gene type (the number of crosslink partners is one
+    # value per gene), so they are expected among the blocks. The types that only ever describe a
+    # PAIR -- IP-MS / proximity, co-mention, co-expression -- must still never leak in here.
     cfg = EC.per_gene_configs(_inputs())
     blocks = {b for v in cfg.values() for b in v}
-    assert "crosslinks" not in blocks and not any(k.startswith("PTM") for k in cfg)
+    assert "crosslinks" in blocks
+    assert not {b for b in blocks if b in ("ip_ms", "comention", "coexpression", "bait_prey")}
+    assert not any(k.startswith("PTM") for k in cfg)          # a type with no block is skipped
     assert cfg[EC.ALL_PER_GENE] == list(LB.RNA[EC.RNA_KEY]) + ["MS abundance:protein_abundance", "chromatin:chromatin",
-                                                                "conservation:conservation"]
+                                                                "conservation:conservation", "crosslinks"]
+
+
+def test_crosslinks_are_a_per_gene_type_as_well_as_a_pairwise_one():
+    assert "crosslinks" in EC.PER_GENE and "crosslinks" in EC.PAIRWISE
+    # appended, not inserted, so every configuration name built from the first eight is unchanged
+    assert EC.PER_GENE[-1] == "crosslinks"
+    assert EC.config_name(("RNA-seq", "chromatin")) == "combination | RNA-seq + chromatin"
+
+
+def test_average_precision_ranks_right_calls_above_wrong_ones():
+    assert EC.average_precision([True, True, False, False], [0.9, 0.8, 0.2, 0.1]) == 1.0
+    assert np.isnan(EC.average_precision([False, False], [0.9, 0.1]))
+    mixed = EC.average_precision([True, False, True, False], [0.9, 0.8, 0.2, 0.1])
+    assert 0.0 < mixed < 1.0
     tasks = EC.per_gene_tasks(_inputs(), shuffle_seeds=(0,))
     assert (LB.PARA_CFG, "a", "real", 0) in tasks and (EC.ALL_PER_GENE, "b", "shuffled labels", 0) in tasks
 
