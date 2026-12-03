@@ -108,3 +108,100 @@ def test_read_table_restores_empty_calls(tmp_path):
     T.to_csv(tmp_path / "t.csv")
     R = DG.read_table(str(tmp_path / "t.csv"))
     assert (R["call"] != "").sum() == (T["call"] != "").sum()
+
+
+# ---------------------------------------------------------------- three questions (Einar, 2026-12-03)
+def test_equivalence_separates_same_from_undetermined():
+    """A gene measured precisely at zero is "same"; the same zero measured badly is "undetermined"."""
+    T = pd.DataFrame({"effect": [0.0, 0.0, 3.0], "se": [0.05, 2.0, 0.1], "call": ["", "", "B higher"]},
+                     index=["tight", "loose", "big"])
+    E = DG.equivalence(T, delta=1.0)
+    assert E.loc["tight", "verdict"] == "same"
+    assert E.loc["loose", "verdict"] == "undetermined"
+    assert E.loc["big", "verdict"] == "different"
+
+
+def test_equivalence_needs_the_standard_error():
+    with pytest.raises(KeyError):
+        DG.equivalence(pd.DataFrame({"effect": [0.0], "call": [""]}))
+
+
+def test_between_studies_reports_the_standard_error():
+    rng = np.random.default_rng(10)
+    C, cond = _data(rng)
+    M, U = DG.units(C, cond, cond["grp"] == "A", cond["grp"] == "B", C.index)
+    B = DG.between_studies(M, U, permutations=20)
+    assert (B["se"] > 0).all()
+    # t is the effect over that standard error
+    assert np.allclose(B["t"], B["effect"] / B["se"])
+
+
+def test_rank_profile_is_scale_free():
+    """Multiplying one organism's levels by anything leaves its percentile ranks untouched."""
+    C = pd.DataFrame({"a": [1.0, 2.0, 3.0, 4.0], "b": [2.0, 4.0, 6.0, 8.0]}, index=list("wxyz"))
+    R = DG.rank_profile(C, C.index)
+    assert np.allclose(R["a"].to_numpy(), R["b"].to_numpy())
+
+
+def test_literature_check_reads_both_directions_and_allele_only_claims():
+    T = pd.DataFrame({"effect": [3.0, -3.0, 0.0], "q": [0.001, 0.001, 0.9],
+                      "call": ["B higher", "A higher", ""]},
+                     index=["TGME49_259020", "TGME49_233460", "TGME49_291040"])
+    L = DG.literature_check(T, DG.STAGE_LITERATURE, "bradyzoite", "tachyzoite").set_index("name")
+    assert L.loc["BAG1", "agreement"] == "agrees"
+    assert L.loc["SAG1", "agreement"] == "agrees"
+    assert L.loc["LDH2", "agreement"] == "not called"
+    assert L.loc["ENO1", "agreement"] == "not measured"
+    S = DG.literature_check(T.rename(index={"TGME49_259020": "TGME49_308090"}), DG.STRAIN_LITERATURE,
+                            "type II", "type I").set_index("name")
+    assert S.loc["ROP5", "agreement"] == "no published level difference"
+
+
+def test_novelty_calls_a_gene_never_studied_only_when_nothing_is_known():
+    T = pd.DataFrame({"call": ["B higher", "B higher", ""]}, index=["a", "b", "c"])
+    idt = pd.DataFrame({"gene_name": [np.nan, "SUB3", np.nan],
+                        "product": ["hypothetical protein", "subtilisin SUB3", "x"]}, index=["a", "b", "c"])
+    N = DG.novelty(T, idt, {}, unstudied={"a"})
+    assert list(N["status"]) == ["never studied", "annotated"]
+    assert "c" not in N.index
+
+
+def test_uncharacterised_needs_both_no_product_and_no_paper():
+    nodes = pd.DataFrame({"gene_id": ["a", "b", "c"],
+                          "product": ["hypothetical protein", "hypothetical protein", "kinase"],
+                          "lit_n_papers": [0, 4, 0]})
+    assert DG.uncharacterised(nodes) == {"a"}
+
+
+def test_stratum_agreement_separates_every_stratum_from_some():
+    mk = lambda calls: pd.DataFrame({"call": calls, "effect": [1.0] * len(calls)}, index=list("xyz"))
+    A = DG.stratum_agreement({"one": mk(["B higher", "B higher", ""]),
+                              "two": mk(["B higher", "", ""])})
+    assert A.loc["x", "support"] == "every stratum"
+    assert A.loc["y", "support"] == "some strata"
+    assert A.loc["z", "support"] == "none"
+
+
+def test_pairing_null_destroys_the_correspondence():
+    rng = np.random.default_rng(11)
+    g = rng.normal(0, 3, size=400)
+    M = pd.DataFrame({"A:1": g, "A:2": g + 0.1, "B:1": g + 0.1, "B:2": g},
+                     index=[f"g{i}" for i in range(400)])
+    U = pd.DataFrame({"group": ["A", "A", "B", "B"]}, index=M.columns)
+    obs, null = DG.pairing_null(M, U, delta=1.0, repeats=20)
+    assert obs["share_within_delta"].iloc[0] > null["share_within_delta"].max()
+    assert len(null) == 20
+
+
+def test_label_null_refuses_a_pool_that_is_too_small():
+    rng = np.random.default_rng(12)
+    C, cond = _data(rng, na=4, nb=2, paired=0)
+    with pytest.raises(ValueError):
+        DG.label_null(C, cond, cond["grp"] == "A", 3, C.index, repeats=1, permutations=10)
+
+
+def test_label_null_finds_nothing_when_there_is_nothing():
+    rng = np.random.default_rng(13)
+    C, cond = _data(rng, na=10, nb=2, paired=0)
+    N = DG.label_null(C, cond, (cond["grp"] == "A").to_numpy(), 3, C.index, repeats=2, permutations=50)
+    assert len(N) == 2 and N["called"].max() == 0

@@ -187,6 +187,70 @@ def life_stage(text: str):
     return None
 
 
+#: P. falciparum intraerythrocytic stages. Hours post invasion are read on the Bozdech 2003 PLoS Biol
+#: convention used by the field: ring 0-20 h, trophozoite 20-32 h, schizont 32-48 h.
+PF_HPI_BOUNDS = ((20.0, "ring"), (32.0, "trophozoite"), (48.0, "schizont"))
+
+
+def plasmodium_stage(text: str):
+    """The P. falciparum stage named in run or condition metadata text, or None.
+
+    Sexual stages are kept apart from the asexual intraerythrocytic cycle, because they are not a counterpart of
+    anything in a Toxoplasma tachyzoite culture. An hours-post-invasion label is converted with PF_HPI_BOUNDS.
+    Underscores and punctuation are read as word breaks, so "Pf_troph_un" names a trophozoite."""
+    t = re.sub(r"[^a-z0-9.]+", " ", str(text).lower())
+    if re.search(r"gametocyt|(?<![a-z])sexual stage|male gamet|female gamet", t):
+        return "gametocyte"
+    if re.search(r"sporozoit|liver stage|exo erythrocytic|ookinete|oocyst", t):
+        return "mosquito / liver"
+    if re.search(r"merozoit|\bmz\b", t):
+        return "merozoite"
+    if re.search(r"schizont|\bschiz\b|\bsz\b", t):
+        return "schizont"
+    if re.search(r"trophozoit|\btroph\b", t):
+        return "trophozoite"
+    if re.search(r"\bring\b|\brings\b", t):
+        return "ring"
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(?:hpi|h\b|hours? post invasion)", t)
+    if m:
+        h = float(m.group(1)) % 48.0
+        for edge, name in PF_HPI_BOUNDS:
+            if h < edge:
+                return name
+    return None
+
+
+PF_STAGE_ATTRIBUTES = ("developmental stage", "develpmental stage", "stage", "dev_stage", "source_name",
+                       "cell type", "sample_type", "tissue")
+
+
+def plasmodium_run_stage(design, metadata: dict, attributes=PF_STAGE_ATTRIBUTES) -> pd.DataFrame:
+    """Per run of a P. falciparum snapshot design: study and the stage its BioSample text names (or None)."""
+    rows = []
+    for _, r in design.iterrows():
+        a = (metadata.get(str(r.get("sample_accession")), {}) or {}).get("attributes", {}) or {}
+        txt = " | ".join([str(r.get("sample_title") or ""), str(r.get("condition_group") or "")]
+                         + [str(a[k]) for k in attributes if a.get(k)])
+        rows.append({"run": r.get("run_accession"), "study": str(r.get("study")),
+                     "stage": plasmodium_stage(txt)})
+    return pd.DataFrame(rows)
+
+
+def plasmodium_condition_stage(cond: pd.DataFrame, design=None, metadata: dict | None = None) -> pd.Series:
+    """Stage per condition column of a P. falciparum condition table, as far as the metadata states it.
+
+    First the column's own name (study and condition) is read. A column the name does not settle takes the
+    stage of its study, but only when every run of that study that names a stage names the SAME one; a study
+    that mixes stages leaves its unnamed columns unknown. Nothing is guessed: unknown stays NaN."""
+    stage = pd.Series([plasmodium_stage(str(i)) for i in cond.index], index=cond.index, dtype=object)
+    if design is not None and metadata is not None:
+        R = plasmodium_run_stage(design, metadata).dropna(subset=["stage"])
+        one = {s: g["stage"].iloc[0] for s, g in R.groupby("study") if g["stage"].nunique() == 1}
+        fill = cond["study"].astype(str).map(one)
+        stage = stage.where(stage.notna(), fill)
+    return stage.rename("pf_stage")
+
+
 HOST_CELL = [
     ("fibroblast", r"\bhff|foreskin|fibroblast|\bbj\b|\bhfk|nih ?3t3|\bmef\b|\bmefs\b|hs27|\bhdf"),
     ("macrophage / monocyte", r"macrophage|bmdm|raw ?264|thp-?1|monocyte|\bu937|\bj774|microglia(?!l)"),

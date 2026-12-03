@@ -114,7 +114,8 @@ def between_studies(M: pd.DataFrame, U: pd.DataFrame, permutations: int = PERMUT
     med_a = np.nanmedian(X[:, ~is_b], axis=1)
     side = np.sign(eff)[:, None] * (X[:, is_b] - med_a[:, None])
     consistency = np.nanmean(side > 0, axis=1)
-    return pd.DataFrame({"effect": eff, "t": t, "p": p, "q": bh(p), "consistency": consistency,
+    return pd.DataFrame({"effect": eff, "se": standard_error(X, is_b), "t": t, "p": p, "q": bh(p),
+                         "consistency": consistency,
                          "units_a": int((~is_b).sum()), "units_b": int(is_b.sum())}, index=M.index)
 
 
@@ -176,15 +177,18 @@ def call(between: pd.DataFrame, within: pd.DataFrame | None = None, q: float = Q
     return T
 
 
-def compare(C, cond, mask_a, mask_b, genes, permutations: int = PERMUTATIONS, seed: int = 0) -> tuple:
-    """Units, between-study and within-study tests and the calls for one comparison: (table, unit table)."""
+def compare(C, cond, mask_a, mask_b, genes, permutations: int = PERMUTATIONS, seed: int = 0,
+            min_lfc: float = MIN_LFC) -> tuple:
+    """Units, between-study and within-study tests and the calls for one comparison: (table, unit table).
+
+    `min_lfc` is in the units of `C`: log2 for levels, percentile points for a `rank_profile`."""
     M, U = units(C, cond, mask_a, mask_b, genes)
     na, nb = U["group"].value_counts().reindex(["A", "B"]).fillna(0).astype(int)
     if min(na, nb) < 2:
         raise ValueError(f"too few studies: {na} vs {nb}")
     B = between_studies(M, U, permutations, seed)
     W = within_studies(C, cond, mask_a, mask_b, genes)
-    return call(B, W), U
+    return call(B, W, min_lfc=min_lfc), U
 
 
 # ============================================================================================ reading
@@ -260,3 +264,284 @@ def network(called_ids, embedding: np.ndarray, rows_ids, graph: dict | None = No
                 out.append({"a": x, "b": y, "kind": "interaction", "layer": L})
     E = pd.DataFrame(out, columns=["a", "b", "kind", "layer"])
     return E.drop_duplicates(["a", "b", "kind"])
+
+
+# =========================================================== three questions (Einar, 2026-12-03)
+"""Life-cycle stage, strain type and organism are three separate questions. Each is answered on its own, and
+each answer is read against the published literature: what is already known, what agrees, and what is new."""
+
+#: Published tachyzoite / bradyzoite direction per gene. value = (name, conditions it is higher in, source).
+#: Gene ids resolved from `parascape/data/toxodb_identity.tsv` (ToxoDB ME49 release of the snapshot).
+STAGE_LITERATURE = {
+    "TGME49_259020": ("BAG1", ("bradyzoite",), "Bohne 1995; Waldman 2020 Cell (BFD1 target)"),
+    "TGME49_291040": ("LDH2", ("bradyzoite",), "Yang & Parmley 1997; Waldman 2020 (BFD1 target); Licon 2023 (BFD2 eCLIP)"),
+    "TGME49_268860": ("ENO1", ("bradyzoite",), "Dzierszinski 2004; Waldman 2020 (BFD1 target)"),
+    "TGME49_264660": ("SRS44 (CST1)", ("bradyzoite",), "Tomita 2013 PLoS Pathog; Licon 2023 Nat Microbiol"),
+    "TGME49_312330": ("CST10", ("bradyzoite",), "Tomita 2017; Waldman 2020"),
+    "TGME49_270240": ("MAG1", ("bradyzoite",), "Parmley 1994 (also secreted by tachyzoites)"),
+    "TGME49_208730": ("MCP4", ("bradyzoite",), "Tomita 2013 cyst-wall proteome"),
+    "TGME49_320190": ("SRS9", ("bradyzoite",), "Kim & Boothroyd 2005"),
+    "TGME49_320180": ("BSR4", ("bradyzoite",), "Kim & Boothroyd 2005"),
+    "TGME49_207160": ("SAG2C", ("bradyzoite",), "Lekutis 2001; Licon 2023"),
+    "TGME49_207150": ("SAG2D", ("bradyzoite",), "Lekutis 2001"),
+    "TGME49_207130": ("SAG2Y", ("bradyzoite",), "Lekutis 2001; Waldman 2020"),
+    "TGME49_253330": ("BPK1", ("bradyzoite",), "Buchholz 2011; Pittman 2014"),
+    "TGME49_314250": ("BRP1", ("bradyzoite",), "Waldman 2020; Licon 2023"),
+    "TGME49_280580": ("SRS35B", ("bradyzoite",), "Licon 2023"),
+    "TGME49_200385": ("BFD1", ("bradyzoite",), "Waldman 2020 Cell (master regulator)"),
+    "TGME49_311100": ("BFD2", ("bradyzoite",), "Licon 2023 Nat Microbiol; Srivastava 2023 Nat Commun"),
+    "TGME49_306620": ("AP2IX-9", ("bradyzoite",), "Radke 2013; Waldman 2020 (BFD1 target)"),
+    "TGME49_233460": ("SAG1", ("tachyzoite",), "Burg 1988; down in bradyzoites, Waldman 2020"),
+    "TGME49_271050": ("SAG2A", ("tachyzoite",), "Lekutis 2001"),
+    "TGME49_308020": ("SAG3", ("tachyzoite",), "Lekutis 2001"),
+    "TGME49_268850": ("ENO2", ("tachyzoite",), "Dzierszinski 2004"),
+    "TGME49_232350": ("LDH1", ("tachyzoite",), "Yang & Parmley 1997; BFD1/BFD2-independent, Licon 2023"),
+    "TGME49_291890": ("MIC1", ("tachyzoite",), "Licon 2023 (BFD1/BFD2-independent)"),
+    "TGME49_233450": ("SRS1", ("tachyzoite",), "Licon 2023 (BFD1/BFD2-independent)"),
+}
+#: Published counts of bradyzoite-induced / -repressed genes, for scale (not a per-gene claim).
+STAGE_LITERATURE_SCALE = {"Waldman 2020 Cell, bradyzoite vs tachyzoite (ME49)": (1311, 933),
+                          "Waldman 2020 Cell, BFD1 induction, >= 2-fold": (585, 655),
+                          "Licon 2023 Nat Microbiol, in vitro BFD2 programme": (348, None)}
+
+#: Published lineage-dependent loci. value = (name, lineages the gene is HIGHER in, what differs, source).
+#: An empty tuple means the literature reports a sequence difference, not an expression difference.
+STRAIN_LITERATURE = {
+    "TGME49_205250": ("ROP18", ("type I", "type II"), "expression; a 2.1 kb promoter insertion silences it in type III",
+                      "Saeij 2006 Science; Taylor 2006 Science"),
+    "TGME49_242110": ("ROP38", ("type III",), "expression; near-absent in type I (RH), abundant in type III (VEG)",
+                      "Peixoto 2010 Cell Host Microbe"),
+    "TGME49_308090": ("ROP5", (), "copy number and pseudokinase-domain alleles; largest single acute-virulence determinant",
+                      "Reese 2011 PNAS; Behnke 2011 PNAS"),
+    "TGME49_262730": ("ROP16", (), "type I/III allele activates host STAT3/6; type II allele does not",
+                      "Saeij 2006 Science; Jensen 2011 Cell Host Microbe"),
+    "TGME49_275470": ("GRA15", (), "type II allele activates host NF-kB; type I/III alleles do not",
+                      "Rosowski 2011 J Exp Med"),
+    "TGME49_275440": ("GRA6", (), "C-terminal polymorphism; type I allele activates host NFAT4 more",
+                      "Ma 2014 J Exp Med"),
+    "TGME49_258580": ("ROP17", (), "acts with ROP18/ROP5 on host IRGs", "Behnke 2012 J Biol Chem"),
+}
+STRAIN_LITERATURE_SCALE = {"Croken 2014 PLoS ONE, RH vs PLK vs CTG, strain effect": 1526,
+                           "Croken 2014 PLoS ONE, CTG tachyzoite vs bradyzoite, stage effect": 241}
+
+#: Processes the literature calls CONSERVED between Toxoplasma and Plasmodium, as label substrings to look for.
+CONSERVED_PROCESSES = {
+    "glideosome / motility": ("myosin", "glideosome", "actin", "GAP45", "GAP50"),
+    "moving junction / invasion": ("AMA1", "rhoptry neck", "RON"),
+    "apicoplast": ("apicoplast", "plastid"),
+    "inner membrane complex": ("IMC", "inner membrane", "alveolin", "pellicle"),
+    "cytoplasmic ribosome": ("ribosom",),
+    "proteasome": ("proteasome",),
+    "mitochondrion": ("mitochond",),
+}
+#: Processes the literature calls DIVERGED (lineage-specific effectors, surface families, metabolism).
+DIVERGED_PROCESSES = {
+    "dense granule / PV": ("dense granule", "GRA", "PV", "parasitophorous"),
+    "rhoptry effectors": ("rhoptry", "ROP"),
+    "surface antigens": ("SRS", "SAG"),
+    "micronemes": ("microneme", "MIC"),
+}
+ORGANISM_LITERATURE_SOURCES = (
+    "Sidik 2016 Cell / Zhang 2018 Science (essentiality, conserved core)",
+    "Balaji 2005 NAR; Campbell 2010 Science (ApiAP2 domain conserved, targets diverged)",
+    "Frenal 2017 Nat Rev Microbiol (glideosome conserved)",
+    "Ralph 2004 Nat Rev Microbiol (apicoplast conserved)",
+    "Marti 2004 / Hiller 2004 Science (PEXEL exportome, Plasmodium-specific)",
+    "Ke 2015 / MacRae 2013 (TCA dispensable in P. falciparum blood stages)",
+    "Bozdech 2003 PLoS Biol (the IDC cascade: stage composition dominates)",
+    "Gilad & Mizrahi-Man 2015 F1000Res; Breschi 2017 Nat Rev Genet (cross-species levels are relative only)",
+)
+
+
+def standard_error(M: np.ndarray, is_b: np.ndarray) -> np.ndarray:
+    """The Welch standard error of the B - A difference per row, with the same small floor `welch_t` applies."""
+    A, B = M[:, ~is_b], M[:, is_b]
+    va = np.nanvar(A, axis=1, ddof=1) if A.shape[1] > 1 else np.zeros(len(M))
+    vb = np.nanvar(B, axis=1, ddof=1) if B.shape[1] > 1 else np.zeros(len(M))
+    se = np.sqrt(va / A.shape[1] + vb / B.shape[1])
+    floor = np.nanpercentile(se[se > 0], 10) if np.any(se > 0) else 1.0
+    return np.maximum(se, floor)
+
+
+def equivalence(T: pd.DataFrame, delta: float = MIN_LFC, alpha: float = Q) -> pd.DataFrame:
+    """Two one-sided tests (Schuirmann 1987): is the difference small enough to call the gene the same?
+
+    `verdict` is "different" when the gene was called, "same" when both one-sided tests reject at `alpha` (the
+    whole 1 - 2*alpha interval lies inside +/- `delta`), and "undetermined" otherwise. The third state is the
+    point: a gene that is not significant is not thereby conserved."""
+    from scipy.stats import norm
+    if "se" not in T:
+        raise KeyError("the comparison table needs an `se` column (between_studies)")
+    e, se = T["effect"].to_numpy(float), T["se"].to_numpy(float)
+    p_lo = norm.sf((e + delta) / se)          # H0: effect <= -delta
+    p_hi = norm.cdf((e - delta) / se)         # H0: effect >= +delta
+    tost = np.maximum(p_lo, p_hi)
+    out = T.copy()
+    out["tost_p"] = tost
+    out["tost_q"] = bh(tost)
+    v = np.where(T["call"].to_numpy() != "", "different",
+                 np.where(out["tost_q"].to_numpy() < alpha, "same", "undetermined"))
+    out["verdict"] = v
+    return out
+
+
+def rank_profile(C: pd.DataFrame, genes) -> pd.DataFrame:
+    """Each column replaced by the percentile rank of every gene within that column, over `genes` (0-100).
+
+    Ranks cannot be moved by an organism-wide scale difference, so an organism comparison built on them is not
+    the relative-level statement a difference of medians would be (Gilad & Mizrahi-Man 2015)."""
+    genes = pd.Index(genes).astype(str)
+    X = C.reindex(genes)
+    return X.rank(axis=0, pct=True) * 100.0
+
+
+def literature_check(T: pd.DataFrame, literature: dict, label_b: str, label_a: str) -> pd.DataFrame:
+    """Every literature gene against the comparison: what was expected, what came out, and whether they agree.
+
+    `label_b` / `label_a` name the two conditions of the comparison (effects are B - A). A literature entry whose
+    expected side is neither label (an allele-only claim) is kept with `expected` "not an expression claim"."""
+    rows = []
+    for gid, rec in literature.items():
+        name, sides = rec[0], tuple(rec[1])
+        source = rec[-1]
+        expected = " and ".join(sides) if sides else "allele only"
+        side = "B higher" if label_b in sides else ("A higher" if label_a in sides else None)
+        if gid not in T.index:
+            rows.append({"gene_id": gid, "name": name, "expected": expected, "source": source,
+                         "effect": np.nan, "q": np.nan, "call": "not measured", "agreement": "not measured"})
+            continue
+        r = T.loc[gid]
+        call = str(r["call"]) or "not called"
+        if side is None:
+            agree = "no published level difference" if not sides else "not asked here"
+        elif call == "not called":
+            agree = "not called"
+        else:
+            agree = "agrees" if call == side else "disagrees"
+        rows.append({"gene_id": gid, "name": name, "expected": expected, "source": source,
+                     "effect": float(r["effect"]), "q": float(r["q"]), "call": call, "agreement": agree})
+    return pd.DataFrame(rows)
+
+
+#: products that mean "nobody has said what this gene does"
+UNANNOTATED = ("hypothetical", "uncharacteri", "unknown function")
+
+
+def uncharacterised(nodes: pd.DataFrame) -> set:
+    """Gene ids with no functional product AND no paper naming them: the package definition of "never studied"."""
+    prod = nodes["product"].astype(str).str.lower()
+    hit = np.zeros(len(nodes), bool)
+    for u in UNANNOTATED:
+        hit |= prod.str.contains(u, regex=False).to_numpy()
+    papers = pd.to_numeric(nodes.get("lit_n_papers", 0), errors="coerce").fillna(0).to_numpy()
+    return set(nodes.loc[hit & (papers == 0), "gene_id"].astype(str))
+
+
+def novelty(T: pd.DataFrame, identity: pd.DataFrame, literature: dict, unstudied: set | None = None) -> pd.DataFrame:
+    """Each called gene as "in the literature" / "annotated" / "never studied" (memory: novelty-check-against-toxodb).
+
+    "in the literature" means the gene carries a published claim about THIS comparison, so the call repeats
+    something already known. "annotated" means ToxoDB names the gene or its product, so the call is new for this
+    comparison but the gene is not new. "never studied" is `uncharacterised`: no product, no paper."""
+    called = T[T["call"] != ""].copy()
+    prod = identity["product"].reindex(called.index).astype(str)
+    name = identity["gene_name"].reindex(called.index).astype(str).replace({"nan": "", "N/A": ""})
+    unstudied = set(unstudied or ())
+    status = ["in the literature" if g in literature else ("never studied" if g in unstudied else "annotated")
+              for g in called.index]
+    called["gene_name"] = name
+    called["product"] = prod
+    called["status"] = status
+    return called
+
+
+def stratified(C: pd.DataFrame, cond: pd.DataFrame, mask_a, strata: dict, genes,
+               permutations: int = PERMUTATIONS, seed: int = 0, min_studies: int = MIN_STUDIES) -> tuple:
+    """The same A against each stratum of B in turn: {stratum: table}, and a table of what each stratum could do.
+
+    This is the composition control. When B pools several states (P. falciparum rings, trophozoites, schizonts,
+    gametocytes), a difference found against the pool may be a difference against one of them."""
+    out, rows = {}, []
+    for name, mb in strata.items():
+        mb = np.asarray(mb, bool)
+        sa = cond[np.asarray(mask_a, bool)]["study"].nunique()
+        sb = cond[mb]["study"].nunique()
+        rec = {"stratum": name, "studies_a": int(sa), "studies_b": int(sb),
+               "columns_b": int(mb.sum()), "tested": bool(min(sa, sb) >= min_studies)}
+        if rec["tested"]:
+            T, _U = compare(C, cond, mask_a, mb, genes, permutations=permutations, seed=seed)
+            out[name] = T
+            rec["called"] = int((T["call"] != "").sum())
+        rows.append(rec)
+    return out, pd.DataFrame(rows)
+
+
+def stratum_agreement(tables: dict, pooled: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Per gene over the strata of `stratified`: how many called it, in how many directions, and the verdict.
+
+    "every stratum" = called the same way in all of them, so the pooled result is not a composition artefact;
+    "some strata" = called in at least one but not all; "none" = called in none. When `pooled` is given its own
+    call is carried alongside, so a pooled call with "some strata" support can be seen for what it is."""
+    if not tables:
+        return pd.DataFrame(columns=["n_strata", "n_called", "n_up", "n_down", "support"])
+    idx = sorted(set.intersection(*[set(T.index) for T in tables.values()]))
+    calls = pd.DataFrame({k: T["call"].reindex(idx) for k, T in tables.items()}, index=idx)
+    n = calls.shape[1]
+    up = (calls == "B higher").sum(axis=1)
+    dn = (calls == "A higher").sum(axis=1)
+    called = up + dn
+    support = np.where(called == 0, "none", np.where((up == n) | (dn == n), "every stratum", "some strata"))
+    out = pd.DataFrame({"n_strata": n, "n_called": called, "n_up": up, "n_down": dn, "support": support},
+                       index=idx)
+    for k, T in tables.items():
+        out[f"effect_{k}"] = T["effect"].reindex(idx)
+        out[f"call_{k}"] = T["call"].reindex(idx)
+    if pooled is not None:
+        out["pooled_call"] = pooled["call"].reindex(idx)
+        out["pooled_effect"] = pooled["effect"].reindex(idx)
+    return out
+
+
+def label_null(C: pd.DataFrame, cond: pd.DataFrame, pool_mask, n_b: int, genes, repeats: int = 20,
+               permutations: int = 200, seed: int = 0) -> pd.DataFrame:
+    """How many genes this pipeline calls when there is nothing to find, at this number of studies.
+
+    `pool_mask` picks one real condition (so the biology, the host cells and the batch structure are real);
+    `n_b` of its studies are relabelled "B" at random and the whole comparison is run again. The counts are the
+    chance level a real comparison of the same size has to beat. Returns one row per repeat."""
+    rng = np.random.default_rng(seed)
+    pool = np.asarray(pool_mask, bool)
+    studies = np.array(sorted(cond[pool]["study"].astype(str).unique()))
+    if len(studies) < n_b + MIN_STUDIES:
+        raise ValueError(f"pool holds {len(studies)} studies; need at least {n_b + MIN_STUDIES}")
+    rows = []
+    for i in range(repeats):
+        b = set(rng.choice(studies, size=n_b, replace=False))
+        in_b = cond["study"].astype(str).isin(b).to_numpy() & pool
+        T, _U = compare(C, cond, pool & ~in_b, in_b, genes, permutations=permutations, seed=int(rng.integers(1 << 30)))
+        rows.append({"repeat": i, "called": int((T["call"] != "").sum()),
+                     "called_b": int((T["call"] == "B higher").sum()),
+                     "called_a": int((T["call"] == "A higher").sum())})
+    return pd.DataFrame(rows)
+
+
+def pairing_null(M: pd.DataFrame, U: pd.DataFrame, delta: float, repeats: int = 100, seed: int = 0) -> tuple:
+    """What this comparison looks like when the two sides are paired at random instead of by orthology.
+
+    The B units keep their own values but are re-indexed to a random permutation of the genes, so every real
+    correspondence is destroyed while both organisms keep their own distributions. Returns (observed row, null
+    rows): the median |difference| and the share of genes within `delta`. A conserved share only means
+    something against this: with no correspondence at all, some genes still land close by chance."""
+    X = M.to_numpy(float)
+    is_b = (U.loc[M.columns, "group"] == "B").to_numpy()
+    a = np.nanmean(X[:, ~is_b], axis=1)
+    b = np.nanmean(X[:, is_b], axis=1)
+    obs = {"repeat": -1, "kind": "orthologues", "median_abs_effect": float(np.nanmedian(np.abs(b - a))),
+           "share_within_delta": float(np.nanmean(np.abs(b - a) < delta))}
+    rng = np.random.default_rng(seed)
+    rows = []
+    for i in range(repeats):
+        d = b[rng.permutation(len(b))] - a
+        rows.append({"repeat": i, "kind": "random pairing", "median_abs_effect": float(np.nanmedian(np.abs(d))),
+                     "share_within_delta": float(np.nanmean(np.abs(d) < delta))})
+    return pd.DataFrame([obs]), pd.DataFrame(rows)

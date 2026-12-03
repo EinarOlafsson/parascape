@@ -230,3 +230,52 @@ def test_figure_tables():
     assert T["coverage"].set_index("confounder").loc["Parasite strain type", "runs_annotated"] == 1
     assert T["E_stats"]["Median/MAD"] == pytest.approx((0.1, 0.1, 3))
     assert set(T["C"]["representation"]) == {n for _r, n in CF.SC_REPS}
+
+
+# ------------------------------------------------- P. falciparum stages (Einar, 2026-12-03, organism figure)
+def test_plasmodium_stage_reads_the_asexual_cycle():
+    assert CF.plasmodium_stage("Pf_troph_un_rep2") == "trophozoite"
+    assert CF.plasmodium_stage("NF54, Schizonts, rep3") == "schizont"
+    assert CF.plasmodium_stage("Rings _WT") == "ring"
+    assert CF.plasmodium_stage("RNA-seq of Plasmodium blood stages: SZ Rep3") == "schizont"
+
+
+def test_plasmodium_stage_keeps_sexual_stages_apart():
+    assert CF.plasmodium_stage("Mature gametocytes WT") == "gametocyte"
+    assert CF.plasmodium_stage("day 2 gametocytes") == "gametocyte"
+
+
+def test_asexual_is_not_read_as_sexual():
+    """"Asexual stages" contains "sexual stage"; it must not become a gametocyte."""
+    assert CF.plasmodium_stage("Asexual stages") is None
+    assert CF.plasmodium_stage("P.falciparum_3D7_RNAseq_5hpi | Asexual stages") == "ring"
+
+
+def test_hours_post_invasion_follow_the_published_boundaries():
+    assert CF.plasmodium_stage("3D7, 12h") == "ring"
+    assert CF.plasmodium_stage("3D7, 24h") == "trophozoite"
+    assert CF.plasmodium_stage("3D7, 46h") == "schizont"
+
+
+def test_a_condition_takes_its_study_stage_only_when_the_study_names_one():
+    import pandas as pd
+    cond = pd.DataFrame({"study": ["S1", "S1", "S2"]},
+                        index=["S1|untreated", "S1|treated", "S2|Pf_ring_un"])
+    design = pd.DataFrame({"run_accession": ["r1", "r2", "r3"], "study": ["S1", "S1", "S2"],
+                           "sample_accession": ["a1", "a2", "a3"],
+                           "sample_title": ["x", "y", "z"], "condition_group": ["untreated", "treated", "u"]})
+    meta = {"a1": {"attributes": {"stage": "trophozoite"}}, "a2": {"attributes": {"stage": "trophozoite"}},
+            "a3": {"attributes": {}}}
+    s = CF.plasmodium_condition_stage(cond, design, meta)
+    assert s["S1|untreated"] == "trophozoite" and s["S1|treated"] == "trophozoite"
+    assert s["S2|Pf_ring_un"] == "ring"
+
+
+def test_a_study_that_mixes_stages_leaves_an_unnamed_condition_unknown():
+    import pandas as pd
+    cond = pd.DataFrame({"study": ["S1"]}, index=["S1|untreated"])
+    design = pd.DataFrame({"run_accession": ["r1", "r2"], "study": ["S1", "S1"],
+                           "sample_accession": ["a1", "a2"], "sample_title": ["x", "y"],
+                           "condition_group": ["c1", "c2"]})
+    meta = {"a1": {"attributes": {"stage": "ring"}}, "a2": {"attributes": {"stage": "schizont"}}}
+    assert pd.isna(CF.plasmodium_condition_stage(cond, design, meta)["S1|untreated"])
