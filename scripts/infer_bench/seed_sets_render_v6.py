@@ -65,10 +65,17 @@ def banner(fig, x_in, y_in, entries, title=""):
     return box
 GREY, NAVY, TEAL, BLUE, LBLUE = sfs.CONTROL, sfs.NAVY, sfs.TEAL, sfs.BLUE, sfs.LIGHTBLUE
 AMBER, MAG, BACK = sfs.AMBER, sfs.MAGENTA, sfs.BACKGROUND
-#: the five classes a call can take against the ToxoDB annotation, with the names and colours the
-#: clustering figure of this paper uses, so a reader learns them once.
-VERDICT_COL = {"new": TEAL, "supported": LBLUE, "questioned": AMBER, "validated": GREY,
-               "likely wrong": MAG, "seed": NAVY}
+#: the five classes a call can take against the ToxoDB annotation, and the colour of a seed.
+#:
+#: Einar, 2026-12-03 (round 11): the trait matrices are blue, so an established node drawn in navy
+#: sits next to a dark high-confidence cell and the two read as the same thing. The SEEDS -- the
+#: established set -- are therefore TEAL, and so are the panel titles. Teal was the "new" class in
+#: the clustering figure, and his instruction is to move the CLASS rather than the seed, so "new"
+#: takes navy; the other four keep the colours the clustering figure gave them, so a reader still
+#: learns them once. A class mark is a SQUARE and a trait cell is a CIRCLE, which keeps navy
+#: readable in both places.
+VERDICT_COL = {"new": NAVY, "supported": LBLUE, "questioned": AMBER, "validated": GREY,
+               "likely wrong": MAG, "seed": TEAL}
 VERDICT_SHORT = {"new": "new", "supported": "supported", "questioned": "conflicting",
                  "validated": "validated", "likely wrong": "incorrect"}
 VERDICT_ORDER = ["new", "supported", "validated", "questioned", "likely wrong"]
@@ -156,7 +163,8 @@ def network_panel(ax, q, names, node_s=14, seed_s=20):
     for g in nodes:
         seed = role.get(g) == "seed"
         ax.scatter(*pos[g], s=seed_s if seed else node_s,
-                   color=VERDICT_COL.get("seed" if seed else verdict.get(g, "new"), TEAL),
+                   color=VERDICT_COL.get("seed" if seed else verdict.get(g, "new"),
+                                         VERDICT_COL["new"]),
                    alpha=1.0 if seed else sfs.ALPHA, lw=0, zorder=4 if seed else 3)
     P = np.array(list(pos.values()))
     pad = 0.12
@@ -197,9 +205,17 @@ def question_block(fig, q, name, x0, top, net_h, panel_w, cell, heat_bottom, str
     axN = sfs.free_axes(fig, x0, top - net_h, panel_w, net_h, kind="other")
     network_panel(axN, q, gname)
     kept = q.get("kept", 0)
-    title = TITLE.get(name, name) + ("" if kept else "\u2009\u00b7\u2009none kept")
-    axN.set_title(title, fontsize=sfs.FONT_PT, pad=1.5, loc="left",
-                  color="black" if kept else GREY)
+    # the question's name in the colour of its established nodes; the correction's verdict stays
+    # grey beside it, because it says something else
+    label = TITLE.get(name, name)
+    axN.set_title(label, fontsize=sfs.FONT_PT, pad=1.5, loc="left", color=TEAL)
+    if not kept:
+        # measured, not estimated: the grey mark starts where the teal title actually ends
+        fig.canvas.draw()
+        end = axN.title.get_window_extent().x1
+        x = axN.transAxes.inverted().transform((end, 0))[0]
+        axN.text(x + 0.03, 1.015, "\u00b7\u2009none kept", transform=axN.transAxes,
+                 fontsize=sfs.FONT_PT, color=GREY, va="bottom", ha="left")
     letter(fig, x0 - 0.18, top + 0.46, mark)
     N = q["nodes"]
     seeds = [g for g in N.loc[N["role"] == "seed", "gene_id"].astype(str)]
@@ -216,7 +232,8 @@ def question_block(fig, q, name, x0, top, net_h, panel_w, cell, heat_bottom, str
     axH.set_xticks([])
     verdict = dict(zip(N["gene_id"].astype(str), N["verdict"]))
     class_strip(fig, x0, heat_bottom - cell / 2 - strip_h - 0.03,
-                [NAVY] + [VERDICT_COL.get(verdict.get(g, "new"), TEAL) for g in cands], cell)
+                [VERDICT_COL["seed"]]
+                + [VERDICT_COL.get(verdict.get(g, "new"), VERDICT_COL["new"]) for g in cands], cell)
     axL = sfs.free_axes(fig, x0, heat_bottom - cell / 2 - strip_h - 0.05, ncols * cell, 0.001,
                         kind="other")
     axL.set_ylim(0, 1)
@@ -340,7 +357,7 @@ def build(D, out, version, names=None):
     for k, v in enumerate(["seed"] + VERDICT_ORDER):
         fig.text(0.10 / W, (top + 0.02 - k * 0.155) / H,
                  "seed" if v == "seed" else VERDICT_SHORT[v], fontsize=sfs.FONT_PT,
-                 color=NAVY if v == "seed" else VERDICT_COL[v], va="top", ha="left")
+                 color=VERDICT_COL[v], va="top", ha="left")
 
     scale = None
     for i, name in enumerate(names):
@@ -585,7 +602,7 @@ def build_extra(D, version, results, gname=None):
     for k, v in enumerate(["seed"] + VERDICT_ORDER):
         fig.text(0.10 / W, (top + 0.02 - k * 0.155) / H,
                  "seed" if v == "seed" else VERDICT_SHORT[v], fontsize=sfs.FONT_PT,
-                 color=NAVY if v == "seed" else VERDICT_COL[v], va="top", ha="left")
+                 color=VERDICT_COL[v], va="top", ha="left")
     scale = None
     for i, name in enumerate(EXTRA):
         scale, entry = question_block(fig, D[name], name, lab_w + i * pitch, top, net_h, panel_w,
