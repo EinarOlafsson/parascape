@@ -240,9 +240,12 @@ def label_pool(inputs: Inputs, require=(), min_confidence: float = MIN_LABEL_CON
         note = f"every gene is a candidate ({n:,})."
     else:
         parts = [f"{label}: {c['known']:,} recorded, {c['predicted']:,} predicted" for label, c in counts.items()]
+        which = ("the calibrated chance a call is right" if inputs.label_calls is not None
+                 and confidence_column(inputs.label_calls) == "p_correct"
+                 else "the model own confidence, which is not comparable across label classes")
         note = (f"required labels left {int(keep.sum()):,} of {n:,} genes as candidates "
-                f"({'; '.join(parts)}). The labels restrict who may be a candidate; they add nothing "
-                f"to any score.")
+                f"({'; '.join(parts)}; a predicted label counted from {min_confidence:g} of {which}). "
+                f"The labels restrict who may be a candidate; they add nothing to any score.")
     return keep, note, counts
 
 
@@ -263,6 +266,21 @@ def _known_label(inputs: Inputs, label: str) -> np.ndarray:
     return out
 
 
+#: the column a label-call table is read by, best first. `p_correct` is the calibrated chance the
+#: call is right (`inference_findings.calibrated_correct`); `confidence` is the model's own number,
+#: whose median sits near 0.9 in every label class and so cannot be compared across classes.
+CONFIDENCE_COLUMNS = ("p_correct", "confidence")
+
+
+def confidence_column(calls: pd.DataFrame) -> str:
+    """Which number a label-call table is read by: the calibrated one when it carries one."""
+    for column in CONFIDENCE_COLUMNS:
+        if column in calls.columns:
+            return column
+    raise KeyError(f"a label-call table needs one of {CONFIDENCE_COLUMNS}; it has "
+                   f"{sorted(calls.columns)}")
+
+
 def _predicted_label(inputs: Inputs, label: str, min_confidence: float) -> np.ndarray:
     """True where the package label transfer predicts `label` at or above `min_confidence`."""
     out = np.zeros(len(inputs.ids), bool)
@@ -271,7 +289,7 @@ def _predicted_label(inputs: Inputs, label: str, min_confidence: float) -> np.nd
         return out
     gene = "gene" if "gene" in calls.columns else "gene_id"
     hit = calls[calls["predicted"].astype(str).str.strip().str.lower() == str(label).strip().lower()]
-    hit = hit[hit["confidence"].astype(float) >= min_confidence]
+    hit = hit[hit[confidence_column(calls)].astype(float) >= min_confidence]
     out[inputs.rows(hit[gene].astype(str))] = True
     return out
 

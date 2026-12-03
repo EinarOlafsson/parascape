@@ -309,3 +309,24 @@ def test_the_table_carries_what_a_matched_random_seed_set_would_give():
     assert (T["score of a matched random seed set"] >= 0).all()
     # the genes that belong beat their own reference; that is what the small P says
     assert (T["score"].iloc[0] > T["score of a matched random seed set"].iloc[0])
+
+
+def test_a_calibrated_label_table_is_read_by_its_calibrated_number():
+    """When the label calls carry p_correct (inference_findings.calibrated_correct), the pool is
+    read by that rather than by the model own confidence, which is not comparable across classes."""
+    inp = toy()
+    calls = inp.label_calls.copy()
+    calls["p_correct"] = [0.95] * 10 + [0.1] * (len(calls) - 10)   # only ten calls are trustworthy
+    inp.label_calls = calls
+    assert SS.confidence_column(calls) == "p_correct"
+    keep, note, counts = SS.label_pool(inp, ("host-facing",))
+    assert counts["host-facing"]["predicted"] == 2       # ten calibrated, eight already recorded
+    assert int(keep.sum()) == 10
+    assert "calibrated chance a call is right" in note
+
+
+def test_a_table_with_neither_number_is_refused_rather_than_guessed():
+    inp = toy()
+    inp.label_calls = inp.label_calls.drop(columns=["confidence"])
+    with pytest.raises(KeyError, match="needs one of"):
+        SS.label_pool(inp, ("host-facing",))
