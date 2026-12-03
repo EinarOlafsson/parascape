@@ -295,7 +295,14 @@ def _percentile(values, pool: np.ndarray) -> np.ndarray:
     if np.ptp(sub) == 0:
         out[inside] = 0.5
         return out
-    out[inside] = pd.Series(sub).rank(pct=True).to_numpy()
+    order = np.argsort(sub, kind="stable")
+    ranks = np.empty(len(sub), float)
+    ranks[order] = np.arange(1, len(sub) + 1)
+    # ties share their mean rank, as a percentile rank must
+    uniq, inverse, counts = np.unique(sub, return_inverse=True, return_counts=True)
+    sums = np.zeros(len(uniq))
+    np.add.at(sums, inverse, ranks)
+    out[inside] = (sums / counts)[inverse] / len(sub)
     return out
 
 
@@ -335,7 +342,7 @@ def behaviour(inputs: Inputs, seed_idx, views=None) -> tuple:
     return combined, per
 
 
-def host_edge_score(inputs: Inputs, seed_idx, host_targets=()) -> tuple:
+def host_edge_score(inputs: Inputs, seed_idx, host_targets=(), with_reasons: bool = True) -> tuple:
     """Host proteins a gene shares with the seeds, and edges to the host proteins the query names.
 
     The score is `shared with the seeds` + `edges to the named host targets`; both are counts of
@@ -359,13 +366,16 @@ def host_edge_score(inputs: Inputs, seed_idx, host_targets=()) -> tuple:
     names = {}
     if "host_name" in E.columns:
         names = dict(zip(E["host_id"].astype(str), E["host_name"].astype(str)))
-    for i, g in enumerate(inputs.ids):
-        mine = partners.get(g)
-        if not mine:
+    where = inputs.where
+    for g, mine in partners.items():
+        i = where.get(str(g))
+        if i is None or not mine:
             continue
         shared = mine & seed_partners
         hit = mine & named
         score[i] = len(shared) + len(hit)
+        if not with_reasons:
+            continue
         parts = []
         if shared:
             parts.append(f"{len(shared)} host partner(s) shared with the seeds")
@@ -444,7 +454,7 @@ def location_columns(inputs: Inputs) -> tuple:
     return inputs._location_cache
 
 
-def location_score(inputs: Inputs, seed_idx) -> tuple:
+def location_score(inputs: Inputs, seed_idx, with_reasons: bool = True) -> tuple:
     """How much of the location and surface evidence a gene shares with the seeds.
 
     Categorical columns (compartment, hyperLOPIT niche, membrane class) score the share of seeds
@@ -468,12 +478,13 @@ def location_score(inputs: Inputs, seed_idx) -> tuple:
         share = seen.value_counts(normalize=True)
         s = np.array([float(share.get(v, 0.0)) if isinstance(v, str) else np.nan for v in values])
         pieces.append(s)
-        for i in np.flatnonzero(np.nan_to_num(s) > 0):
-            reasons[i].append(f"{column.replace('_', ' ')} {values[i]}")
+        if with_reasons:
+            for i in np.flatnonzero(np.nan_to_num(s) > 0):
+                reasons[i].append(f"{column.replace('_', ' ')} {values[i]}")
     for column, f in flags.items():
         share = float(f[seeds].mean()) if len(seeds) else 0.0
         pieces.append(np.where(f, share, 1.0 - share))
-        if share > 0.5:
+        if with_reasons and share > 0.5:
             for i in np.flatnonzero(f):
                 reasons[i].append(column.replace("_", " ").replace("lit ", ""))
     if not pieces:
@@ -481,6 +492,8 @@ def location_score(inputs: Inputs, seed_idx) -> tuple:
     P = np.vstack(pieces)
     with np.errstate(invalid="ignore"):
         score = np.nanmean(P, axis=0)
+    if not with_reasons:
+        return score, np.array([""] * n, object)
     return score, np.array([", ".join(r[:4]) for r in reasons], object)
 
 
@@ -687,8 +700,8 @@ def rank_candidates(seeds, name: str, inputs: Inputs, require_labels=(), evidenc
     total = np.zeros(len(inputs.ids))
     square = np.zeros(len(inputs.ids))
     for d in null:
-        other = np.nan_to_num(_score(inputs, d, evidence, host_targets, motifs, pool,
-                                     weights)["combined"], nan=np.nan)
+        other = np.nan_to_num(_score(inputs, d, evidence, host_targets, motifs, pool, weights,
+                                     with_reasons=False)["combined"], nan=np.nan)
         at_least += (np.nan_to_num(other, nan=-1.0) >= np.nan_to_num(scored["combined"], nan=1e9))
         total += np.nan_to_num(other)
         square += np.nan_to_num(other) ** 2
@@ -726,15 +739,20 @@ def rank_candidates(seeds, name: str, inputs: Inputs, require_labels=(), evidenc
                   motif_table=scored.get("motif_table"), label_counts=counts)
 
 
-def _score(inputs: Inputs, seed_idx, evidence, host_targets, motifs, pool, weights) -> dict:
-    """Every channel for one seed set, and the combined score. The null calls this per draw."""
+def _score(inputs: Inputs, seed_idx, evidence, host_targets, motifs, pool, weights,
+           with_reasons: bool = True) -> dict:
+    """Every channel for one seed set, and the combined score. The null calls this per draw.
+
+    `with_reasons` builds the per-gene sentence; a null draw never reads it, and building it for
+    8,140 genes several hundred times was most of the cost of a ranking.
+    """
     channels, raw, why, motif_table = {}, {}, None, None
     reasons = [[] for _ in range(len(inputs.ids))]
     if "behaviour" in evidence:
         b, _per_view = behaviour(inputs, seed_idx)
         channels["behaviour"] = raw["behaviour"] = b
     if "host_edges" in evidence:
-        h, text = host_edge_score(inputs, seed_idx, host_targets)
+        h, text = host_edge_score(inputs, seed_idx, host_targets, with_reasons)
         channels["host_edges"] = raw["host_edges"] = h
         for i, t in enumerate(text):
             if t:
@@ -744,14 +762,15 @@ def _score(inputs: Inputs, seed_idx, evidence, host_targets, motifs, pool, weigh
         if np.isfinite(m).any():
             channels["motifs"] = raw["motifs"] = m
     if "location" in evidence:
-        loc, text = location_score(inputs, seed_idx)
+        loc, text = location_score(inputs, seed_idx, with_reasons)
         channels["location"] = raw["location"] = loc
         for i, t in enumerate(text):
             if t:
                 reasons[i].append(t)
     combined, per = combine(channels, pool, weights)
     return {"combined": combined, "per_channel": per, "raw": raw, "motif_table": motif_table,
-            "why": np.array(["; ".join(r) for r in reasons], object)}
+            "why": np.array(["; ".join(r) for r in reasons], object) if with_reasons
+            else np.array([""] * len(inputs.ids), object)}
 
 
 def leave_one_out(inputs: Inputs, seed_idx, evidence=CHANNELS, host_targets=(), motifs=None,
@@ -773,7 +792,8 @@ def leave_one_out(inputs: Inputs, seed_idx, evidence=CHANNELS, host_targets=(), 
         sub = pool.copy()
         sub[rest] = False                              # the other seeds are not candidates
         sub[held] = True
-        s = _score(inputs, rest, evidence, host_targets, motifs, sub, weights)["combined"]
+        s = _score(inputs, rest, evidence, host_targets, motifs, sub, weights,
+                   with_reasons=False)["combined"]
         v = np.where(sub, np.nan_to_num(s, nan=-np.inf), -np.inf)
         rank = int((v > v[held]).sum() + 1)
         size = int(np.isfinite(np.where(sub, s, np.nan)).sum())
