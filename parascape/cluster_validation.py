@@ -192,6 +192,33 @@ def pair_recall_vs_null(part, P, rng, shuffles: int = PAIR_SHUFFLES) -> dict:
             "null_hi_pct": 100 * float(np.percentile(nulls, 97.5))}
 
 
+def pair_recall_same_genes(part, P, rng, draws: int = PAIR_SHUFFLES) -> dict:
+    """Pair recall against random pairs drawn between THE SAME GENES, the partition untouched.
+
+    Einar, 2026-12-03 (the meta-study survey's unfed-structure check): shuffling the partition keeps the
+    cluster sizes but not the gene set, and the genes a crosslinking or an IP-MS experiment reaches are not a
+    random sample -- they are abundant, well measured and more likely to sit in the big, well-populated
+    clusters. So this draws `draws` sets of the same number of pairs uniformly from the genes that appear in
+    `P` and scores them on the real partition. It is the stricter of the two nulls, and the one to report
+    where the two disagree.
+
+    :returns: n, kept_pct, null_pct and the null's 2.5 / 97.5 percentiles, as `pair_recall_vs_null` does.
+    """
+    ok = (part[P[:, 0]] >= 0) & (part[P[:, 1]] >= 0)
+    Q = P[ok]
+    genes = np.unique(Q)
+    r, n = pair_recall(part, Q)
+    nulls = []
+    for _ in range(int(draws)):
+        a = rng.choice(genes, len(Q))
+        b = rng.choice(genes, len(Q))
+        keep = a != b
+        nulls.append(pair_recall(part, np.c_[a[keep], b[keep]])[0])
+    return {"n": n, "kept_pct": 100 * r, "null_pct": 100 * float(np.mean(nulls)),
+            "null_lo_pct": 100 * float(np.percentile(nulls, 2.5)),
+            "null_hi_pct": 100 * float(np.percentile(nulls, 97.5))}
+
+
 def ipms_strata_pairs(ids, pairs: pd.DataFrame | None = None) -> tuple:
     """({stratum: pair rows}, ranked pairs). A prey seen for one bait in several conditions keeps its highest
     z; preys ranked by z within each bait; strata top 5, 10, 20 and all."""
@@ -226,6 +253,31 @@ def strata_trend(T: pd.DataFrame) -> pd.DataFrame:
     g = T.groupby("pairs")[["n", "kept_pct", "null_pct"]].mean()
     g["ratio"] = g["kept_pct"] / g["null_pct"]
     return g
+
+
+def withheld_structure(T: pd.DataFrame, withheld=INTERACTION_COLUMNS) -> pd.DataFrame:
+    """The unfed-structure result: structure the clustering was never given, recovered or not, with what was
+    withheld written beside the number.
+
+    Einar, 2026-12-03, from the survey of comparable meta-studies: ADAGE's most persuasive number is that
+    92.9 % of co-operonic genes land in a common node when operons were never given to the model. The same
+    claim for ParaScape only holds if the withholding is stated, so this function prints it: the measured
+    share of pairs in one module, the matched null (the same partition with genes shuffled, cluster sizes
+    kept), the ratio, the seed-to-seed spread, and the columns that were removed before the map was built.
+
+    :param T: the rows of `heldout_pair_recall` (one per clustering seed and pair set).
+    :param withheld: the columns removed from the gene table before clustering.
+    :returns: one row per pair set with pairs, kept_pct and null_pct (mean over seeds), their spread over
+        seeds, the ratio, and `withheld` as a semicolon-joined string.
+    """
+    g = T.groupby("pairs").agg(seeds=("seed", "nunique"), n=("n", "mean"), kept_pct=("kept_pct", "mean"),
+                               kept_pct_min=("kept_pct", "min"), kept_pct_max=("kept_pct", "max"),
+                               null_pct=("null_pct", "mean"), null_lo_pct=("null_lo_pct", "mean"),
+                               null_hi_pct=("null_hi_pct", "mean"))
+    g["ratio"] = g["kept_pct"] / g["null_pct"]
+    g["beats_null"] = g["kept_pct"] > g["null_hi_pct"]
+    g["withheld"] = "; ".join(withheld)
+    return g.reset_index()
 
 
 def ipms_strata(ctx, seeds: int = 3, crosslinks: str | None = None, log=None) -> tuple:
