@@ -22,10 +22,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, "/home/carruthers/.claude/skills/spacr-graphs")
 import spacr_figstyle as sfs  # noqa: E402
+sys.path.insert(0, HERE)
+import fig_house_v18 as HS  # noqa: E402  (the shared round-7 helpers: letter, ticks, tilt, legend, violins)
 sys.path.insert(0, ROOT)
 from parascape import distinguishing as DG  # noqa: E402
 from parascape import figstyle as FS  # noqa: E402  (the shared circle-heatmap helper)
 
+#: settled for every circle heatmap in the paper (2026-12-03): area on a log scale, full opacity
+CIRCLE_AREA, CIRCLE_ALPHA = "log", 1.0
 MM = 1 / 25.4
 A4_LIVE = 180 * MM
 UP_B, UP_A, GREY = sfs.BLUE, sfs.MAGENTA, sfs.CONTROL
@@ -56,10 +60,13 @@ def identity():
     return T
 
 
-def tilt(ax, labels, rotation=45):
-    """String category labels are tilted 45 degrees (round 7)."""
-    ax.set_xticks(range(len(labels)))
-    ax.set_xticklabels(labels, rotation=rotation, ha="right", rotation_mode="anchor")
+def tilt(ax, labels, rotation=45, abbrev=False):
+    """String x labels through the shared helper (`fig_house_v18.tilt`): tilted 45 degrees, abbreviated."""
+    if rotation != 45:                      # one-character lineage labels read upright and need no tilt
+        ax.set_xticks(range(len(labels)))
+        ax.set_xticklabels([str(x) for x in labels], rotation=rotation)
+        return list(labels)
+    return HS.tilt(ax, labels, abbrev=abbrev)
 
 
 def pad(ax, values, frac=0.10):
@@ -71,14 +78,24 @@ def pad(ax, values, frac=0.10):
     ax.set_ylim(lo - m, hi + m)
 
 
-def ticks(ax, axis="y", n=5):
-    """A numerical axis carries four or more tick numbers (round 7)."""
-    getattr(ax, f"{axis}axis").set_major_locator(plt.MaxNLocator(nbins=n, min_n_ticks=4))
+def ticks(ax, axis="y", n=5, fmt="%g"):
+    """Four or more tick numbers, through the shared helper (`fig_house_v18.ticks`).
+
+    The limits are first rounded OUTWARD to values a reader would write, so the shared helper's even
+    spacing lands on round numbers and the data still sits inside the frame."""
+    lo, hi = ax.get_ylim() if axis == "y" else ax.get_xlim()
+    v = plt.MaxNLocator(nbins=n - 1, min_n_ticks=4, steps=[1, 2, 2.5, 5, 10]).tick_values(lo, hi)
+    lo2, hi2 = float(v[0]), float(v[-1])
+    (ax.set_ylim if axis == "y" else ax.set_xlim)(lo2, hi2)
+    return HS.ticks(ax, lo2, hi2, n=len(v), axis=axis, fmt=fmt)
 
 
 def letters(fig, axes):
+    """Panel letters through the shared helper: Open Sans SemiBold capitals, 10 pt, outside the axes."""
+    W, H = fig.get_size_inches()
     for ax, L in axes:
-        sfs.panel_letter(fig, ax, L)
+        bb = ax.get_position()
+        HS.letter(fig, bb.x0 * W - 0.42, bb.y1 * H + 0.30, L)
 
 
 def stacked_counts(ax, groups: dict, order, colours, width=None):
@@ -94,11 +111,9 @@ def stacked_counts(ax, groups: dict, order, colours, width=None):
     return list(groups)
 
 
-def coloured_key(ax, entries, x=0.02, y=0.98, dy=0.115, ha="left"):
-    """A legend made of coloured label text, which costs less space than a key box (round 7)."""
-    for i, (text, col) in enumerate(entries):
-        ax.text(x, y - i * dy, text, color=col, transform=ax.transAxes, ha=ha, va="top",
-                fontsize=sfs.SMALL_PT)
+def coloured_key(ax, entries, loc="upper left"):
+    """A legend of coloured label text through the shared helper (`fig_house_v18.text_legend`)."""
+    return HS.text_legend(ax, entries, loc=loc, labelspacing=0.25)
 
 
 def save(fig, stem, numbers, tables):
@@ -129,7 +144,7 @@ def circle_panel(fig, left, bottom, E, cols, cell=0.26, colname="class"):
     ax = FS.circle_heatmap_axes(fig, left, bottom, len(cols), len(rows), cell_in=cell)
     cmap = plt.get_cmap("YlGnBu")
     norm = plt.Normalize(0, float(np.nanmax(V)))
-    scale = FS.circle_heatmap(ax, V, S, cmap, norm, cell_in=cell)
+    scale = FS.circle_heatmap(ax, V, S, cmap, norm, cell_in=cell, area=CIRCLE_AREA, alpha=CIRCLE_ALPHA)
     ax.set_yticks(range(len(rows)))
     ax.set_yticklabels(rows)
     tilt(ax, cols)
@@ -172,7 +187,7 @@ def draw_stage(data, out):
     pad(axA, L["effect"])
     ticks(axA)
     coloured_key(axA, [("higher in bradyzoites", UP_B), ("higher in tachyzoites", UP_A),
-                       ("not called here (ref.)", GREY)], x=0.985, ha="right")
+                       ("not called here (ref.)", GREY)], loc="upper right")
     axes.append((axA, "A"))
     tables["panelA_literature"] = L
     numbers["literature"] = L["agreement"].value_counts().to_dict()
@@ -204,7 +219,7 @@ def draw_stage(data, out):
     sfs.group_line(axB, 0, 2, "tachyzoite", y_axes=-0.62)
     sfs.group_line(axB, 3, 5, "bradyzoite", y_axes=-0.62)
     ticks(axB)
-    coloured_key(axB, list(zip(["never studied", "annotated", "in the literature"], cols3[::-1])), x=0.03)
+    coloured_key(axB, list(zip(["never studied", "annotated", "in the literature"], cols3[::-1])))
     axes.append((axB, "B"))
     obs = [int((T["call"] == "A higher").sum()), int((T["call"] == "B higher").sum())]
     tables["panelB_counts"] = pd.DataFrame({"side": ["tachyzoite"] * 3 + ["bradyzoite"] * 3,
@@ -226,7 +241,8 @@ def draw_stage(data, out):
         T.loc[niche[niche == k].index, "effect"].dropna().to_numpy() for k in keep]
     namesC = ["all genes"] + [short(k) for k in keep]
     axC = sfs.cond_axes(fig, 2.70, 1.05, len(namesC), 1.25)
-    sfs.cond_plot(axC, groupsC, colors=[GREY] + [UP_B] * len(keep), control=0, kind="box", points=False)
+    pad(axC, np.concatenate([np.percentile(g, [3, 97]) for g in groupsC]), frac=0.12)
+    HS.violins(axC, groupsC, [GREY] + [UP_B] * len(keep))
     axC.axhline(0, color="black", lw=sfs.LINE_PT)
     axC.set_ylabel("log$_2$ fold change\n(bradyzoite / tachyzoite)", labelpad=2)
     tilt(axC, namesC)
@@ -242,7 +258,7 @@ def draw_stage(data, out):
     tables["panelD_enrichment"] = Ed
 
     letters(fig, axes)
-    report = save(fig, os.path.join(out, "fig_stage_v1"), numbers, tables)
+    report = save(fig, os.path.join(out, "fig_stage_v2"), numbers, tables)
     return report, numbers
 
 
@@ -266,7 +282,7 @@ def draw_strain(data, out):
             lits[label] = pd.read_csv(p)
     numbers, tables = {"study_counts": counts}, {}
 
-    W, H = 7.60, 4.95
+    W, H = 7.60, 5.35
     fig = sfs.figure(W, H)
     axes = []
 
@@ -285,17 +301,17 @@ def draw_strain(data, out):
                 S[i, j] = support
     lim = float(np.nanmax(np.abs(V)))
     cell = 0.26
-    axA = FS.circle_heatmap_axes(fig, 1.05, 2.85, len(cols), len(names), cell_in=cell)
+    axA = FS.circle_heatmap_axes(fig, 1.05, 3.00, len(cols), len(names), cell_in=cell)
     cmapA, normA = sfs.diverging_cmap(), sfs.centred_norm(-lim, 0.0, lim)
-    scaleA = FS.circle_heatmap(axA, V, S, cmapA, normA, cell_in=cell)
+    scaleA = FS.circle_heatmap(axA, V, S, cmapA, normA, cell_in=cell, area=CIRCLE_AREA, alpha=CIRCLE_ALPHA)
     axA.set_yticks(range(len(names)))
     axA.set_yticklabels(names)
     tilt(axA, cols)
-    caxA = fig.add_axes([(1.05 + len(cols) * cell + 0.10) / W, 2.85 / H, 0.12 / W, len(names) * cell / H])
+    caxA = fig.add_axes([(1.05 + len(cols) * cell + 0.10) / W, 3.00 / H, 0.12 / W, len(names) * cell / H])
     cbA = fig.colorbar(plt.cm.ScalarMappable(norm=normA, cmap=cmapA), cax=caxA)
     cbA.set_label("log$_2$ fold change", labelpad=12)
     cbA.outline.set_linewidth(sfs.LINE_PT)
-    FS.circle_size_key(fig.add_axes([(1.05 + len(cols) * cell + 0.72) / W, 3.90 / H, 0.70 / W, 0.70 / H]),
+    FS.circle_size_key(fig.add_axes([(1.05 + len(cols) * cell + 1.00) / W, 4.05 / H, 0.70 / W, 0.70 / H]),
                        scaleA, title="Studies")
     axes.append((axA, "A"))
     tables["panelA_literature"] = pd.concat([v.assign(contrast=k) for k, v in lits.items()])
@@ -304,8 +320,14 @@ def draw_strain(data, out):
     rop18 = [g for g, v in DG.STRAIN_LITERATURE.items() if v[0] == "ROP18"][0]
     lin = ["type I", "type II", "type III"]
     groupsB = [U.loc[U["lineage"] == l, rop18].dropna().to_numpy() for l in lin]
-    axB = sfs.cond_axes(fig, 3.95, 3.42, 3, 1.25)
-    sfs.cond_plot(axB, groupsB, colors=[sfs.NAVY, sfs.TEAL, sfs.AMBER], kind="box", points=True)
+    axB = sfs.cond_axes(fig, 4.15, 3.57, 3, 1.25)
+    pad(axB, np.concatenate(groupsB), frac=0.12)
+    # type III holds three studies; three values are points with their median, never a violin
+    HS.violins(axB, [groupsB[0], groupsB[1], np.array([])], [sfs.NAVY, sfs.TEAL, sfs.AMBER])
+    sfs.jitter_points(axB, 2, groupsB[2], sfs.AMBER)
+    axB.plot([2 - sfs.BAR_FRAC / 2.6, 2 + sfs.BAR_FRAC / 2.6], [np.median(groupsB[2])] * 2,
+             color="black", lw=sfs.LINE_PT, zorder=4, solid_capstyle="butt")
+    axB.set_xlim(-0.5, 2.5)
     axB.set_ylabel("ROP18 level (log$_2$)", labelpad=2)
     tilt(axB, ["I", "II", "III"], rotation=0)
     ticks(axB)
@@ -315,7 +337,7 @@ def draw_strain(data, out):
     numbers["ROP18_median"] = {l: (float(np.median(g)) if len(g) else None) for l, g in zip(lin, groupsB)}
 
     # ---- C: what the data can support -- studies per lineage, and calls against chance
-    axC1 = sfs.cond_axes(fig, 4.95, 3.42, 3, 1.25)
+    axC1 = sfs.cond_axes(fig, 5.35, 3.57, 3, 1.25)
     nstud = [counts["tachyzoite_or_unknown__I_vs_II"]["studies_a"],
              counts["tachyzoite_or_unknown__I_vs_II"]["studies_b"],
              counts["tachyzoite_or_unknown__I_vs_III"]["studies_b"]]
@@ -328,7 +350,7 @@ def draw_strain(data, out):
 
     chance = {t: pd.read_csv(os.path.join(d, f"chance_{t}.csv")) for t in ("typeII_size", "typeIII_size")
               if os.path.exists(os.path.join(d, f"chance_{t}.csv"))}
-    axC2 = sfs.cond_axes(fig, 6.20, 3.42, 6, 1.25)
+    axC2 = sfs.cond_axes(fig, 6.25, 3.57, 6, 1.25)
     bars, labels, colours, nulls = [], [], [], {}
     for stem, label, _a, _b in CONTRASTS:
         c = counts.get(stem, {})
@@ -371,7 +393,7 @@ def draw_strain(data, out):
     tilt(axE, ["I", "II"], rotation=0)
     axE.set_ylabel("Genes", labelpad=2)
     ticks(axE)
-    coloured_key(axE, list(zip(["never studied", "annotated", "in the literature"], cols3[::-1])), x=0.04)
+    HS.legend_line(fig, 0.95, 0.05, list(zip(cols3[::-1], ["never studied", "annotated", "in the literature"])))
     axes.append((axE, "E"))
     tables["panelE_novelty"] = piv.reset_index()
     numbers["novelty"] = {k: {kk: int(vv) for kk, vv in piv.loc[k].items()} for k in piv.index}
@@ -397,7 +419,7 @@ def draw_strain(data, out):
     tables["panelG_enrichment"] = Eg
 
     letters(fig, axes)
-    report = save(fig, os.path.join(out, "fig_strain_v1"), numbers, tables)
+    report = save(fig, os.path.join(out, "fig_strain_v2"), numbers, tables)
     return report, numbers
 
 
@@ -442,7 +464,8 @@ def draw_organism(data, out):
             T["effect"].reindex([g for g in ids.get(sname, []) if g in T.index]).dropna().to_numpy()
             for sname in sets]
         ax = sfs.cond_axes(fig, x0, 3.05, 3, 1.25)
-        sfs.cond_plot(ax, groups, colors=[GREY, sfs.MAGENTA, sfs.TEAL], control=0, kind="box", points=False)
+        pad(ax, np.concatenate([np.percentile(g, [2, 98]) for g in groups if len(g)]), frac=0.12)
+        HS.violins(ax, groups, [GREY, sfs.MAGENTA, sfs.TEAL])
         ax.axhline(0, color="black", lw=sfs.LINE_PT)
         ax.set_ylabel(lab, labelpad=2)
         tilt(ax, ["all", "ribos.", "proteas."])
@@ -501,7 +524,7 @@ def draw_organism(data, out):
     ticks(axF)
     pad(axF, list(P["median_effect"]) + [allmed])
     coloured_key(axF, [("conserved in the literature", sfs.TEAL), ("diverged in the literature", sfs.MAGENTA)],
-                 x=0.98, y=0.52, ha="right")
+                 loc="center right")
     axes.append((axF, "F"))
     tables["panelF_processes"] = P
     numbers["processes"] = P.set_index("process")["median_effect"].to_dict()
@@ -518,11 +541,11 @@ def draw_organism(data, out):
     tilt(axG, [short(x) for x in P["process"]])
     ticks(axG)
     coloured_key(axG, [("every asexual stage", sfs.BLUE), ("some stages", sfs.AMBER),
-                       ("none (ref.)", GREY)], x=0.03)
+                       ("none (ref.)", GREY)])
     axes.append((axG, "G"))
 
     letters(fig, axes)
-    report = save(fig, os.path.join(out, "fig_organism_v1"), numbers, tables)
+    report = save(fig, os.path.join(out, "fig_organism_v2"), numbers, tables)
     return report, numbers
 
 
