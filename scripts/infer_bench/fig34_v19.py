@@ -257,9 +257,6 @@ def p_dependency(fig, x, y, h, D, labs, short):
     for col, nm in zip(DEP_COL, [b[2] for b in DEP_BINS]):
         ax.bar(range(len(labs)), P[nm], sfs.BAR_FRAC, bottom=bot, color=col, lw=0)
         bot += P[nm].to_numpy()
-    for i, l in enumerate(labs):                      # n above every bar, as he does
-        ax.text(i, 102, f"{int(T.loc[l].sum()):,}", ha="center", va="bottom", fontsize=sfs.FONT_PT,
-                rotation=90, color=GREY)
     mid = np.r_[0, np.cumsum(P.iloc[-1].to_numpy())]
     for k, (col, nm) in enumerate(zip(DEP_COL, [b[2] for b in DEP_BINS])):
         if P.iloc[-1].to_numpy()[k] > 7:          # direct coloured label, his first-choice legend
@@ -267,7 +264,7 @@ def p_dependency(fig, x, y, h, D, labs, short):
                     fontsize=sfs.FONT_PT, color=col)
     tilt(ax, [short[l] for l in labs])
     ax.tick_params(axis="x", pad=4.0)
-    ax.set_ylim(0, 122)
+    ax.set_ylim(0, 100)
     HS.ticks(ax, 0, 100, 5)
     ax.set_ylabel("New calls (%)", labelpad=2)
     return ax, T
@@ -652,8 +649,6 @@ def p_hostfdr(fig, x, y, h, D):
         ax.bar(i, 100 * float(r["fdr"]), sfs.BAR_FRAC, color=MAG if v == "secretory" else PARA, lw=0)
         ax.plot([i, i], [100 * float(r["fdr_lo"]), 100 * float(r["fdr_hi"])], color="black",
                 lw=sfs.LINE_PT, solid_capstyle="butt")
-        ax.text(i, 100 * float(r["fdr_hi"]) + 1.5, f"{100 * float(r['fdr']):.0f}", ha="center",
-                va="bottom", fontsize=sfs.FONT_PT)
     tilt(ax, ["papers", "evid.", "union", "secret."])
     ax.tick_params(axis="x", pad=4.0)
     ax.set_ylim(0, 70)
@@ -674,17 +669,17 @@ def p_hostnull(fig, x, y, size, D):
         ax.plot(sub["recall"], sub["precision"], color=col, lw=1.0, zorder=3)
         ax.axhline(float(HF.loc[v, "chance_rate"]), color=col, lw=sfs.LINE_PT, ls=(0, (2, 1.5)),
                    zorder=2)
-        ax.text(0.99, float(HF.loc[v, "chance_rate"]) + 0.015, f"chance {HF.loc[v, 'chance_rate']:.2f}",
-                ha="right", va="bottom", fontsize=sfs.FONT_PT, color=col)
+        ax.text(0.02, float(HF.loc[v, "chance_rate"]) + 0.015, f"{HF.loc[v, 'chance_rate']:.2f}",
+                ha="left", va="bottom", fontsize=sfs.FONT_PT, color=col)
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1.02)
     HS.ticks(ax, 0, 1, 5)
     HS.ticks(ax, 0, 1, 5, axis="x")
     ax.set_xlabel("Recall", labelpad=2)
     ax.set_ylabel("Precision", labelpad=2)
-    key_in_axes(ax, [(f"union (AUPRC {HF.loc['union', 'average_precision']:.2f})", PARA),
-                     (f"secretory (AUPRC {HF.loc['secretory', 'average_precision']:.2f})", MAG)],
-                loc="lower left")
+    key_in_axes(ax, [(f"union {HF.loc['union', 'average_precision']:.2f}", PARA),
+                     (f"secretory {HF.loc['secretory', 'average_precision']:.2f}", MAG)],
+                loc="upper right")
     return ax, HF
 
 
