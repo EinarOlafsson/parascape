@@ -156,75 +156,127 @@ def test_the_audit_command_reports_a_failure_in_its_exit_code(figure):
     assert subprocess.run(cmd, env=env, capture_output=True).returncode == 0
 
 
-# ------------------------------------------------- a generated document must not revert a correction
-paper_export_sync = pytest.importorskip("paper_export_sync")
+# -------------------------------- the generated document must not revert what the figures say
+def _build_repo():
+    """The paper repository's generator, if PyMuPDF is reachable (it is vendored, see its header)."""
+    import importlib.util
+    path = os.path.join(paper_refresh.PAPER, "tools", "build_repo.py")
+    if not os.path.exists(path):
+        pytest.skip(f"the paper repository is not at {paper_refresh.PAPER}")
+    vendored = "/media/carruthers/mnt3/claude/pylib_paper"
+    if os.path.isdir(vendored) and vendored not in sys.path:
+        sys.path.insert(0, vendored)
+    pytest.importorskip("pymupdf")
+    spec = importlib.util.spec_from_file_location("paper_build_repo", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
-def _figure_with_readme(tmp_path, monkeypatch, what_in_readme, what_in_manifest):
-    """A one-panel figure whose README and whose export manifest describe the panel differently."""
-    root = tmp_path / "paper"
-    folder = root / "main_figures" / "figure_1"
-    (folder / "panel_a").mkdir(parents=True)
-    _panel_pdf(str(folder / "panel_a" / "panel_a.pdf"), "AAA")
+def _figure_folder(tmp_path, panels, readme_text):
+    folder = tmp_path / "paper" / "main_figures" / "figure_1"
+    folder.mkdir(parents=True)
+    placed = []
+    for i, letter in enumerate(panels):
+        (folder / f"panel_{letter}").mkdir()
+        _panel_pdf(str(folder / f"panel_{letter}" / f"panel_{letter}.pdf"), letter.upper() * 3)
+        placed.append({"letter": letter, "x_mm": 44.0 * i, "top_mm": 4.0, "w_mm": 40.0,
+                       "h_mm": 30.0, "letter_top_mm": 0.0})
     (folder / "figure_1_layout.json").write_text(json.dumps(
-        {"width_mm": 44.0, "height_mm": 34.0,
-         "panels": [{"letter": "a", "x_mm": 0.0, "top_mm": 4.0, "w_mm": 40.0, "h_mm": 30.0,
-                     "letter_top_mm": 0.0}]}))
-    (folder / "README.md").write_text(
-        "# Figure 1\n\nA title.\n\n| Panel | What it shows |\n|---|---|\n"
-        f"| A | {what_in_readme} |\n\nEach `panel_x/` holds stuff.\n")
-    export = tmp_path / "export" / "figure_1"
-    export.mkdir(parents=True)
-    (export / "manifest.json").write_text(json.dumps(
-        {"figure": "figure_1", "kind": "main", "title": "A title.",
-         "panels": [{"letter": "a", "what": what_in_manifest, "scale": 1.0,
-                     "axes_top_mm": 0.0}]}))
-    monkeypatch.setattr(paper_refresh, "PAPER", str(root))
-    monkeypatch.setattr(paper_export_sync.PP, "EXPORT", str(tmp_path / "export"))
-    return folder, export
+        {"width_mm": 44.0 * len(panels), "height_mm": 34.0, "panels": placed}))
+    (folder / "README.md").write_text(readme_text)
+    return folder
 
 
-def test_the_sync_notices_a_panel_description_that_has_moved_on(tmp_path, monkeypatch):
-    """A stale one-line description is a difference, even when every file is byte-identical."""
-    folder, export = _figure_with_readme(
-        tmp_path, monkeypatch,
-        what_in_readme="reliability of the stated chance of being right",
-        what_in_manifest="calibration: vote share vs accuracy")
-    paper_refresh.compose(1)
-    shutil.copyfile(folder / "figure_1.pdf", export / "figure_1.pdf")
-    shutil.copyfile(folder / "figure_1.png", export / "figure_1.png")
-    shutil.copyfile(folder / "figure_1_layout.json", export / "figure_1_layout.json")
-    shutil.copytree(folder / "panel_a", export / "panel_a")
-    diff = paper_export_sync.figure_state(str(export), str(folder), ["a"])
-    assert diff == ["panel a description differs"], diff
+def test_the_panel_table_is_read_back_from_the_figures_own_readme(tmp_path, monkeypatch):
+    """The repository is the single source: a panel's description comes from the figure itself.
 
-
-def test_the_repository_wins_over_a_stale_manifest(tmp_path, monkeypatch):
-    """The correction lives in the repository; the export must take it, not overwrite it.
-
-    This is the regression that reverted figure 9's panel B to the panel it replaced: the sync
-    preferred the manifest's wording, and `build_repo.readme()` then wrote it back over the
-    corrected README.
+    This is the regression that reverted figure 9's panel B to "calibration: vote share vs
+    accuracy" -- the panel the 2026-12-03 correction replaced. The description used to be taken
+    from a manifest in the scratch export, which no correction pass ever touches, and
+    `readme()` then wrote the stale wording back over the corrected file.
     """
-    folder, export = _figure_with_readme(
-        tmp_path, monkeypatch,
-        what_in_readme="reliability of the stated chance of being right",
-        what_in_manifest="calibration: vote share vs accuracy")
-    paper_refresh.compose(1)
-    paper_export_sync.sync_figure("figure_1", "main", "A title.", str(export), str(folder))
-    m = json.loads((export / "manifest.json").read_text())
-    assert m["panels"][0]["what"] == "reliability of the stated chance of being right"
+    BR = _build_repo()
+    folder = _figure_folder(
+        tmp_path, ["a"],
+        "# Figure 1\n\nA title.\n\n| Panel | What it shows |\n|---|---|\n"
+        "| A | reliability of the stated chance of being right |\n\nEach `panel_x/` holds x.\n")
+    monkeypatch.setattr(BR, "REPO", str(tmp_path / "paper"))
+    figs = BR.figures_in_place()
+    assert [m["figure"] for _, m in figs] == ["figure_1"]
+    assert figs[0][1]["panels"] == [
+        {"letter": "a", "what": "reliability of the stated chance of being right"}]
+    BR.readme(str(folder), figs[0][1])
+    assert "reliability of the stated chance" in (folder / "README.md").read_text()
 
 
-def test_the_sync_leaves_panel_folders_the_layout_does_not_place(tmp_path, monkeypatch):
-    """Leftovers from an earlier numbering are ignored by the build; deleting them is not our job."""
-    folder, export = _figure_with_readme(tmp_path, monkeypatch, "what it shows", "what it shows")
-    paper_refresh.compose(1)
-    (export / "panel_z").mkdir()
-    (export / "panel_z" / "panel_z.png").write_bytes(b"left over")
-    paper_export_sync.sync_figure("figure_1", "main", "A title.", str(export), str(folder))
-    assert (export / "panel_z" / "panel_z.png").exists()
+def test_a_panel_the_layout_adds_gets_an_empty_cell_not_a_borrowed_one(tmp_path, monkeypatch):
+    """A new panel waits visibly for a line rather than inheriting one from somewhere else."""
+    BR = _build_repo()
+    folder = _figure_folder(
+        tmp_path, ["a", "b"],
+        "# Figure 1\n\nA title.\n\n| Panel | What it shows |\n|---|---|\n"
+        "| A | the first thing |\n\nEach `panel_x/` holds x.\n")
+    monkeypatch.setattr(BR, "REPO", str(tmp_path / "paper"))
+    _, m = BR.figures_in_place()[0]
+    assert m["panels"] == [{"letter": "a", "what": "the first thing"},
+                           {"letter": "b", "what": ""}]
+    BR.readme(str(folder), m)
+    assert "| B |  |" in (folder / "README.md").read_text()
 
+
+def test_hand_written_provenance_survives_the_generator(tmp_path, monkeypatch):
+    """Figure 12 carried 39 lines of provenance and a rebuild silently deleted all of it."""
+    BR = _build_repo()
+    folder = _figure_folder(
+        tmp_path, ["a"],
+        "# Figure 1\n\nA title.\n\n| Panel | What it shows |\n|---|---|\n"
+        "| A | the first thing |\n\n" + BR.BOILERPLATE +
+        "\n\n## The map\n\nDrawn on the embedding deposited in the h5ad, which predates the "
+        "rule.\n")
+    monkeypatch.setattr(BR, "REPO", str(tmp_path / "paper"))
+    _, m = BR.figures_in_place()[0]
+    BR.readme(str(folder), m)
+    text = (folder / "README.md").read_text()
+    assert "## The map" in text
+    assert "predates the rule" in text
+    BR.readme(str(folder), m)                      # and again: it must not accumulate or drop
+    assert (folder / "README.md").read_text().count("## The map") == 1
+
+
+def test_the_documents_build_reads_nothing_from_the_scratch_export(tmp_path, monkeypatch):
+    """`documents()` must not consult the export: it is scratch and may be absent or stale."""
+    BR = _build_repo()
+    _figure_folder(
+        tmp_path, ["a"],
+        "# Figure 1\n\nA title.\n\n| Panel | What it shows |\n|---|---|\n"
+        "| A | the first thing |\n\nEach `panel_x/` holds x.\n")
+    monkeypatch.setattr(BR, "REPO", str(tmp_path / "paper"))
+    monkeypatch.setattr(BR, "EXPORT", str(tmp_path / "there-is-no-export"))
+    figs = BR.figures_in_place()
+    assert len(figs) == 1 and figs[0][1]["title"] == "A title."
+
+
+def test_the_documents_build_refuses_an_incomplete_figure(tmp_path, monkeypatch):
+    """A missing figure file would be embedded as whatever was there last time."""
+    BR = _build_repo()
+    _figure_folder(
+        tmp_path, ["a"],
+        "# Figure 1\n\nA title.\n\n| Panel | What it shows |\n|---|---|\n"
+        "| A | the first thing |\n\nEach `panel_x/` holds x.\n")
+    monkeypatch.setattr(BR, "REPO", str(tmp_path / "paper"))
+    with pytest.raises(SystemExit) as err:
+        BR.documents(readmes=False, manuscript_=False, slides=False, repo_readme=False)
+    assert "figure_1.pdf" in str(err.value)
+
+
+def test_the_documents_build_refuses_to_build_from_nothing(tmp_path, monkeypatch):
+    BR = _build_repo()
+    (tmp_path / "paper").mkdir()
+    monkeypatch.setattr(BR, "REPO", str(tmp_path / "paper"))
+    with pytest.raises(SystemExit) as err:
+        BR.documents()
+    assert "no figure folder" in str(err.value)
 
 # ------------------------------------- the invariant that would have caught 26 of the 32 figures
 def test_every_composed_png_in_the_paper_repository_is_a_render_of_its_pdf():
@@ -257,3 +309,4 @@ def test_every_composed_png_in_the_paper_repository_is_a_render_of_its_pdf():
             wrong.append(f"{name}: {differing:.4f} of pixels differ from a render of its PDF")
     assert not wrong, ("a composed PNG must be a render of the PDF beside it:\n"
                        + "\n".join(f"  - {w}" for w in wrong))
+

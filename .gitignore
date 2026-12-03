@@ -67,3 +67,10 @@ docs/site/
 
 # wrangler local state (account cache, dev databases)
 services/*/.wrangler/
+
+# Figure export staging. SCRATCH, not a source of truth (Einar, 2026-12-03): the paper
+# repository holds the figures and wins every disagreement, and nothing that produces a
+# tracked artefact reads this directory. Its README is kept, because it records what was
+# lost from here and why.
+/results/paper_export/*
+!/results/paper_export/README.md
