@@ -593,19 +593,13 @@ def matched_draws(covariates: dict, members, pool: np.ndarray, draws: int = NULL
 
 
 def bh(p) -> np.ndarray:
-    """Benjamini-Hochberg q values (NaN kept)."""
-    p = np.asarray(p, float)
-    q = np.full_like(p, np.nan)
-    ok = np.isfinite(p)
-    if ok.any():
-        v = p[ok]
-        o = np.argsort(v)
-        r = v[o] * len(v) / np.arange(1, len(v) + 1)
-        r = np.minimum.accumulate(r[::-1])[::-1]
-        out = np.empty_like(v)
-        out[o] = np.minimum(r, 1.0)
-        q[ok] = out
-    return q
+    """Benjamini-Hochberg q values (NaN kept).
+
+    One implementation: `inference_findings.bh_q`. Kept here as a name so a reader of this module
+    does not have to know which other module owns it.
+    """
+    from .inference_findings import bh_q
+    return bh_q(np.asarray(p, float))
 
 
 # ================================================================================ the ranking
