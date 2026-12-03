@@ -186,3 +186,86 @@ def test_the_block_and_the_axis_meet_end_to_end(block):
     axis.loc[markers["A"]] = axis.loc[markers["A"]] + 5.0       # the treatment hits cluster A
     res = CA.test_clusters_against_axis(markers, axis, expression, n_null=300, axis_name="a drug")
     assert "A" in res.reached
+
+
+# ------------------------------------------------------- markers from the cells (Einar, 2026-12-03)
+def _two_cluster_cells(seed: int = 7, n_genes: int = 120):
+    """A tiny log-normalised matrix where 20 genes are genuinely higher in cluster a."""
+    rng = np.random.default_rng(seed)
+    X = rng.lognormal(mean=0.0, sigma=0.4, size=(200, n_genes)).astype("float32")
+    y = np.array(["a"] * 100 + ["b"] * 100, dtype=object)
+    X[:100, :20] += 4.0
+    return X, [f"G{i:03d}" for i in range(n_genes)], y
+
+
+def test_markers_one_vs_rest_finds_the_planted_genes_and_nothing_else():
+    X, genes, y = _two_cluster_cells()
+    sets, table = CA.markers_one_vs_rest(X, genes, y)
+    assert set(sets["a"]) >= set(genes[:20])
+    assert not set(sets["b"]) & set(genes[:20])
+    assert len(table) == 2 * len(genes)
+    assert table.loc[table["gene_id"].isin(genes[:20]) & (table["cluster"] == "a"),
+                     "log2_fold_change"].min() > 0
+
+
+def test_the_gene_block_size_changes_nothing_but_the_memory():
+    """The blocks exist to keep the peak memory down; two block sizes must give one answer."""
+    X, genes, y = _two_cluster_cells()
+    whole, _ = CA.markers_one_vs_rest(X, genes, y, block=len(genes))
+    pieces, _ = CA.markers_one_vs_rest(X, genes, y, block=17)
+    assert whole == pieces
+
+
+def test_a_cluster_too_small_to_test_comes_back_empty_not_absent():
+    X, genes, y = _two_cluster_cells()
+    y = y.copy()
+    y[:5] = "tiny"                       # five cells: no marker list, but the cluster is still named
+    sets, _ = CA.markers_one_vs_rest(X, genes, y, min_cells=20)
+    assert sets["tiny"] == [] and "tiny" in sets
+
+
+def test_markers_refuse_mismatched_input():
+    X, genes, y = _two_cluster_cells()
+    with pytest.raises(ValueError, match="labels for"):
+        CA.markers_one_vs_rest(X, genes, y[:10])
+    with pytest.raises(ValueError, match="gene names for"):
+        CA.markers_one_vs_rest(X, genes[:5], y)
+    with pytest.raises(ValueError, match="two or more clusters"):
+        CA.markers_one_vs_rest(X, genes, np.array(["a"] * len(y), dtype=object))
+
+
+def test_the_cells_and_the_axis_meet_end_to_end():
+    """Markers straight from the cells, then a treatment that hits one cluster.
+
+    The plant is balanced -- the twenty genes go UP in cluster a and DOWN in cluster b by the same
+    amount -- so the marker set sits in the middle of the expression range and can be matched. A
+    marker set made of the brightest genes in the matrix cannot be, and the axis test says so
+    instead of scoring it, which is the behaviour the next test pins down.
+    """
+    rng = np.random.default_rng(11)
+    scale = np.linspace(0.5, 20.0, 600).astype("float32")      # a real expression range
+    X = (rng.lognormal(mean=0.0, sigma=0.3, size=(200, 600)) * scale).astype("float32")
+    y = np.array(["a"] * 100 + ["b"] * 100, dtype=object)
+    X[:100, 250:270] *= 1.6                                    # the plant sits mid-range
+    genes = [f"G{i:03d}" for i in range(600)]
+    sets, _ = CA.markers_one_vs_rest(X, genes, y)
+    expression = pd.Series(X.mean(0), index=genes)
+    axis = pd.Series(rng.normal(size=len(genes)), index=genes)
+    axis.loc[sets["a"]] += 6.0
+    res = CA.test_clusters_against_axis(sets, axis, expression, n_null=300, axis_name="a drug",
+                                        min_measured=10)
+    assert "a" in res.reached
+
+
+def test_a_marker_set_of_the_brightest_genes_is_refused_rather_than_scored():
+    """The markers of a cluster are often the brightest genes in the matrix, and then no matched
+    set can be drawn above them. The axis test must say that, not hand the cluster an effect."""
+    X, genes, y = _two_cluster_cells()
+    sets, _ = CA.markers_one_vs_rest(X, genes, y)
+    expression = pd.Series(X.mean(0), index=genes)
+    axis = pd.Series(np.random.default_rng(3).normal(size=len(genes)), index=genes)
+    res = CA.test_clusters_against_axis(sets, axis, expression, n_null=200, min_measured=10)
+    assert res.table.loc["a", "testable"]
+    assert not res.table.loc["a", "expression_matched"]
+    assert "a" not in res.reached
+    assert any("told from expression" in n for n in res.notes)

@@ -394,3 +394,89 @@ def cluster_blocks(frame: pd.DataFrame) -> dict:
         out[dataset.key] = {"name": dataset.name, "provides": dataset.provides,
                             "columns": dict(zip(tags, dataset.columns))}
     return out
+
+
+#: A gene marks a cluster only if it is detected in at least this share of the cluster's cells.
+MIN_DETECTED_FRACTION = 0.10
+
+#: Genes are tested in blocks of this many, so a 15,000-cell matrix is ranked a slice at a time
+#: rather than all at once. The result does not depend on the block size.
+GENE_BLOCK = 2000
+
+
+def markers_one_vs_rest(X, genes, labels, *, min_fraction: float = MIN_DETECTED_FRACTION,
+                        q_max: float = 0.05, min_cells: int = 20,
+                        block: int = GENE_BLOCK) -> tuple:
+    """The genes raised in each cluster against every other cell, by a rank-sum test.
+
+    `markers_from_blocks` turns a published table of per-cluster averages into marker sets; this is
+    the other half, for when the cells themselves are in hand. It is here, and not in a drawing
+    script, because the whole point of comparing two clusterings of the same cells is that their
+    marker sets are derived by ONE rule. A published clustering scored with its authors' marker
+    lists and a new clustering scored with a freshly computed one is not a comparison.
+
+    The rule is the ordinary one: a two-sided Wilcoxon rank-sum test of one cluster against all the
+    other cells, Benjamini-Hochberg over the genes, and three filters -- corrected probability below
+    `q_max`, a positive log fold change, and detection in at least `min_fraction` of the cluster.
+    Markers come back ranked by the standardised rank-sum statistic, strongest first.
+
+    :param X: cells by genes, log-normalised. A sparse matrix is densified one gene block at a time.
+    :param genes: one identifier per column.
+    :param labels: one cluster per cell; a cluster with fewer than `min_cells` cells is returned
+        empty rather than tested, because a marker list from a dozen cells is noise.
+    :param block: genes tested at once, which sets the peak memory and nothing else.
+    :returns: (cluster -> its marker genes, one table of every gene tested in every cluster).
+    :raises ValueError: when the labels do not match the matrix, or fewer than two clusters are given.
+    """
+    from scipy import stats
+
+    genes = [str(g) for g in genes]
+    y = np.asarray(labels, dtype=object)
+    n_cells = X.shape[0]
+    if len(y) != n_cells:
+        raise ValueError(f"{len(y)} labels for {n_cells} cells")
+    if X.shape[1] != len(genes):
+        raise ValueError(f"{len(genes)} gene names for {X.shape[1]} columns")
+    clusters = list(pd.Series(y).value_counts().sort_index().index)
+    if len(clusters) < 2:
+        raise ValueError("two or more clusters are needed; one cluster has no rest to beat")
+
+    sparse = hasattr(X, "toarray")
+    rows, sets = [], {}
+    for cluster in clusters:
+        inside = (y == cluster)
+        if inside.sum() < min_cells:
+            sets[cluster] = []
+            continue
+        stat, p, lfc, frac_in, frac_out = [], [], [], [], []
+        for start in range(0, len(genes), block):
+            stop = min(start + block, len(genes))
+            part = X[:, start:stop]
+            part = np.asarray(part.toarray() if sparse else part, dtype=np.float32)
+            a, b = part[inside], part[~inside]
+            u, pv = stats.mannwhitneyu(a, b, axis=0, alternative="two-sided")
+            na, nb = a.shape[0], b.shape[0]
+            sd = np.sqrt(na * nb * (na + nb + 1) / 12.0)
+            stat.append((u - na * nb / 2.0) / sd)
+            p.append(np.asarray(pv, dtype=float))
+            # back to counts before the ratio: a difference of log-normalised means is not a fold
+            # change, and the figures of this project quote fold changes.
+            lfc.append(np.log2((np.expm1(a.mean(0)) + 1e-9) / (np.expm1(b.mean(0)) + 1e-9)))
+            frac_in.append((a > 0).mean(0))
+            frac_out.append((b > 0).mean(0))
+            del part, a, b
+        t = pd.DataFrame({"cluster": cluster, "gene_id": genes,
+                          "rank_sum_z": np.concatenate(stat), "p": np.concatenate(p),
+                          "log2_fold_change": np.concatenate(lfc),
+                          "fraction_detected_in_cluster": np.concatenate(frac_in),
+                          "fraction_detected_elsewhere": np.concatenate(frac_out),
+                          "n_cells_in_cluster": int(inside.sum())})
+        t["q"] = _benjamini_hochberg(t["p"])
+        keep = t[(t["q"] < q_max) & (t["log2_fold_change"] > 0)
+                 & (t["fraction_detected_in_cluster"] >= min_fraction)]
+        keep = keep.sort_values("rank_sum_z", ascending=False)
+        t["is_marker"] = t.index.isin(keep.index)
+        sets[cluster] = list(dict.fromkeys(keep["gene_id"]))
+        rows.append(t)
+    table = pd.concat(rows, ignore_index=True) if rows else pd.DataFrame()
+    return sets, table

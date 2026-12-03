@@ -111,3 +111,47 @@ def test_leave_one_data_type_out_finds_the_informative_type():
     assert loss.loc["RNA-seq", "all"] > 40
     assert beyond.loc["RNA-seq", "all"] > beyond.loc["conservation", "all"]
     assert set(nulls["RNA-seq"]) == set(CV.CLASSES)
+
+
+# --------------------------- a partition against a reference labelling (Einar, 2026-12-03)
+def test_a_perfect_partition_scores_one_everywhere_and_the_shuffle_does_not():
+    y = np.array(["A"] * 50 + ["B"] * 50 + ["C"] * 50, dtype=object)
+    part = np.repeat([0, 1, 2], 50)
+    out = CV.partition_label_agreement(part, y, shuffles=8)
+    for key in ("pair_precision", "pair_recall", "pair_f1", "class_precision", "class_recall",
+                "class_f1"):
+        assert np.isclose(out[key], 1.0)
+        assert out[key + "_shuffled"] < 0.6
+    assert out["clusters"] == 3 and out["tiny_clusters"] == 0
+    assert np.isclose(out["largest_share"], 1 / 3)
+
+
+def test_one_giant_cluster_wins_recall_and_loses_precision():
+    """The whole reason precision is reported beside recall: everything in one cluster recalls
+    every same-label pair and gets the precision of the class mixture."""
+    y = np.array(["A"] * 60 + ["B"] * 40, dtype=object)
+    out = CV.partition_label_agreement(np.zeros(100, dtype=int), y, shuffles=4)
+    assert np.isclose(out["pair_recall"], 1.0)
+    assert out["pair_precision"] < 0.55
+    assert np.isclose(out["largest_share"], 1.0)
+
+
+def test_tiny_clusters_and_unassigned_items_are_counted():
+    y = np.array(["A"] * 60 + ["B"] * 40, dtype=object)
+    part = np.concatenate([np.zeros(59, int), [1], np.full(39, 2), [-1]])
+    out = CV.partition_label_agreement(part, y, shuffles=2)
+    assert out["clusters"] == 3 and out["tiny_clusters"] == 1 and out["smallest_cluster"] == 1
+    assert out["n_items"] == 100 and out["n_labelled"] == 99
+
+
+def test_unknown_labels_are_left_out_rather_than_scored():
+    y = np.array(["A"] * 40 + [None] * 20 + ["B"] * 40, dtype=object)
+    out = CV.partition_label_agreement(np.repeat([0, 1], 50), y, shuffles=2)
+    assert out["n_labelled"] == 80 and out["n_classes"] == 2
+    assert out["pair_recall"] > 0.9
+
+
+def test_mismatched_lengths_are_refused():
+    import pytest
+    with pytest.raises(ValueError, match="cluster labels for"):
+        CV.partition_label_agreement(np.zeros(5, int), np.array(["A"] * 6, dtype=object))

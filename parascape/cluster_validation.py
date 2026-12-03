@@ -237,3 +237,123 @@ def ipms_strata(ctx, seeds: int = 3, crosslinks: str | None = None, log=None) ->
     sets["crosslinks"] = pair_index(ctx.ids, pd.read_parquet(path))
     T, parts = heldout_pair_recall(ctx, sets, seeds=seeds, log=log)
     return T, P, parts
+
+
+# ============================== a partition against a reference labelling (Einar, 2026-12-03)
+#: A cluster with fewer members than this is counted as a tiny cluster and reported beside every
+#: recall-style score. A recall score rises when a method makes one giant cluster and a handful of
+#: specks, so the giant and the specks are reported with it rather than left for a reader to ask for.
+TINY_CLUSTER = 30
+
+
+def _macro_by_majority(part: np.ndarray, y: np.ndarray, classes) -> tuple:
+    """Macro precision, recall and F1 of 'this cluster stands for the class most of it carries'.
+
+    The same rule the bradyzoite paper scored its regions by: each cluster is assigned the reference
+    class most of its labelled members carry, and every member of that cluster is then a call of
+    that class. Macro, not pooled, so a class with few cells counts as much as a big one.
+    """
+    call = {}
+    for k in np.unique(part):
+        members = y[part == k]
+        members = members[pd.notna(members)]
+        if len(members):
+            call[k] = pd.Series(members).value_counts().index[0]
+    predicted = np.array([call.get(k, None) for k in part], dtype=object)
+    per = {}
+    for c in classes:
+        truth, pred = (y == c), (predicted == c)
+        tp = int((truth & pred).sum())
+        p = tp / int(pred.sum()) if pred.sum() else 0.0
+        r = tp / int(truth.sum()) if truth.sum() else np.nan
+        f = 2 * p * r / (p + r) if (p + r) and np.isfinite(r) else 0.0
+        per[c] = (p, r, f)
+    keep = [v for v in per.values() if np.isfinite(v[1])]
+    if not keep:
+        return np.nan, np.nan, np.nan, per
+    return (float(np.mean([v[0] for v in keep])), float(np.mean([v[1] for v in keep])),
+            float(np.mean([v[2] for v in keep])), per)
+
+
+def _pair_scores(part: np.ndarray, y: np.ndarray) -> tuple:
+    """Pair precision and recall against a reference labelling, counted without listing the pairs.
+
+    Both come from the cluster-by-class contingency table: with :math:`n_{kc}` labelled members of
+    class *c* in cluster *k*, the pairs that agree are :math:`\\sum \\binom{n_{kc}}{2}`, the pairs a
+    cluster puts together are :math:`\\sum \\binom{n_k}{2}` and the pairs a class asks for are
+    :math:`\\sum \\binom{n_c}{2}`. Fifteen thousand cells is a hundred million pairs, so the table
+    is the only way to do this that finishes.
+    """
+    ok = pd.notna(y) & (part >= 0)
+    if ok.sum() < 2:
+        return np.nan, np.nan
+    T = pd.crosstab(pd.Series(part[ok]), pd.Series(np.asarray(y, object)[ok])).to_numpy(float)
+    pairs = lambda n: (n * (n - 1) / 2.0).sum()          # noqa: E731
+    agree, together, wanted = pairs(T), pairs(T.sum(1)), pairs(T.sum(0))
+    return (float(agree / together) if together else np.nan,
+            float(agree / wanted) if wanted else np.nan)
+
+
+def partition_label_agreement(partition, labels, *, shuffles: int = PAIR_SHUFFLES, seed: int = 0,
+                              tiny: int = TINY_CLUSTER) -> dict:
+    """How far a clustering reproduces a reference labelling, with the numbers recall alone hides.
+
+    Two clusterings of the same cells are compared here -- a published one and a new one -- so every
+    score is computed by one function and neither side can be scored by a kinder rule.
+
+    Four scores, all on the labelled items only:
+
+    * **pair recall**, the share of same-label pairs the clustering keeps in one cluster. This is the
+      recall-style number, and on its own it is won by making one enormous cluster.
+    * **pair precision**, the share of pairs the clustering puts together that do share a label. A
+      giant cluster loses this as fast as it wins recall, which is why the two are always reported
+      together, with their F1.
+    * **class precision, recall and F1 by majority label**, macro over the reference classes.
+    * **largest cluster share** and the **count of tiny clusters**, because those are the two ways a
+      recall-style score is won without finding anything.
+
+    :param partition: one integer cluster per item, -1 for an item left out.
+    :param labels: the reference class of each item, the same length; NaN or None where unknown.
+    :param shuffles: permutations of the cluster labels over the items, cluster sizes kept, which is
+        the control every score is quoted against.
+    :returns: a flat dict of the scores, the same keys with a ``_shuffled`` suffix for the control,
+        and the counts behind them.
+    :raises ValueError: when the two arrays are of different lengths.
+    """
+    part = np.asarray(partition)
+    y = np.asarray(labels, dtype=object)
+    if len(part) != len(y):
+        raise ValueError(f"{len(part)} cluster labels for {len(y)} items")
+    known = pd.notna(y) & (part >= 0)
+    classes = list(pd.Series(y[known]).value_counts().index)
+    sizes = np.bincount(part[part >= 0]) if (part >= 0).any() else np.array([0])
+    sizes = sizes[sizes > 0]
+    out = {"n_items": int(len(part)), "n_labelled": int(known.sum()), "n_classes": len(classes),
+           "clusters": int(len(sizes)),
+           "largest_share": float(sizes.max() / sizes.sum()) if len(sizes) else np.nan,
+           "smallest_cluster": int(sizes.min()) if len(sizes) else 0,
+           "tiny_clusters": int((sizes < tiny).sum()), "tiny_cluster_below": int(tiny)}
+    pp, pr = _pair_scores(part, y)
+    cp, cr, cf, per = _macro_by_majority(part, y, classes)
+    out.update(pair_precision=pp, pair_recall=pr,
+               pair_f1=float(2 * pp * pr / (pp + pr)) if (pp and pr) else np.nan,
+               class_precision=cp, class_recall=cr, class_f1=cf)
+    rng = np.random.default_rng(seed)
+    draws = {k: [] for k in ("pair_precision", "pair_recall", "pair_f1",
+                             "class_precision", "class_recall", "class_f1")}
+    for _ in range(shuffles):
+        q = permute(part, rng)
+        a, b = _pair_scores(q, y)
+        c, d, e, _ = _macro_by_majority(q, y, classes)
+        draws["pair_precision"].append(a)
+        draws["pair_recall"].append(b)
+        draws["pair_f1"].append(2 * a * b / (a + b) if (a and b) else np.nan)
+        draws["class_precision"].append(c)
+        draws["class_recall"].append(d)
+        draws["class_f1"].append(e)
+    for k, v in draws.items():
+        out[k + "_shuffled"] = float(np.nanmean(v)) if len(v) else np.nan
+        out[k + "_shuffled_sd"] = float(np.nanstd(v, ddof=1)) if len(v) > 1 else np.nan
+    out["per_class_f1"] = {str(c): per[c][2] for c in classes}
+    out["shuffles"] = int(shuffles)
+    return out
