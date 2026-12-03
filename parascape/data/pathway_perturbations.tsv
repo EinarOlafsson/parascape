@@ -1,0 +1,16 @@
+study	condition	perturbation	short	kind	pathway	reason	source
+PRJEB95133	^atovaquone$	atovaquone (main effect)	ATQ	drug	ETC / OXPHOS	cytochrome bc1 (complex III) inhibitor	ENA PRJEB95133 (factorial triclosan, pyrimethamine, atovaquone, oligomycin, monensin)
+PRJEB95133	^oligomycin$	oligomycin (main effect)	OLI	drug	ETC / OXPHOS	ATP synthase inhibitor	ENA PRJEB95133
+PRJNA951079	^BDQ$	bedaquiline	BDQ	drug	ETC / OXPHOS	ATP synthase inhibitor	SRA PRJNA951079: RNA-seq for bedaquiline treated Toxoplasma gondii tachyzoites
+PRJEB95133	^triclosan$	triclosan (main effect)	TCS	drug	apicoplast FASII	enoyl-ACP reductase (FabI) inhibitor	ENA PRJEB95133
+PRJNA1111515	tATC	FBXL2 knockdown (anhydrotetracycline)	FBXL2 kd	gene	apicoplast FASII	F-box protein L2 loss impairs apicoplast function	SRA PRJNA1111515: The Toxoplasma F-Box Protein L2 Mediates Parasite Growth by Regulating Apicoplast Function
+PRJNA1111515	tATC	FBXL2 knockdown (anhydrotetracycline)	FBXL2 kd	gene	apicoplast MEP	F-box protein L2 loss impairs apicoplast function	SRA PRJNA1111515
+PRJEB95133	^pyrimethamine$	pyrimethamine (main effect)	PYR	drug	folate / shikimate	dihydrofolate reductase inhibitor	ENA PRJEB95133
+GSE132248	bradyzoite	bradyzoites (48 h alkaline) vs tachyzoites	brady 48h	stage	glycolysis	bradyzoites switch LDH1 to LDH2 and ENO2 to ENO1	GEO GSE132248
+GSE208647	pH8.2	alkaline pH 8.2, 48 h	pH8.2 48h	stage	glycolysis	bradyzoite conversion	GEO GSE208647
+PRJNA819218	^Pru_\d_pH8.2$	alkaline pH 8.2 (Pru parental)	Pru pH8.2	stage	glycolysis	bradyzoite conversion	SRA PRJNA819218
+GSE132238	^WT_stress	alkaline stress (wild type)	WT stress	stage	glycolysis	bradyzoite conversion	GEO GSE132238
+PRJNA782309	AMPKgama_iKO	AMPK gamma knockout	AMPKg KO	gene	glycolysis	AMPK controls glycolytic flux	SRA PRJNA782309: Regulation of Toxoplasma growth and development by AMPK
+GSE280122	\+Rapa	GRA1 depletion (nutrient salvage)	GRA1 depl.	gene	autophagy	loss of nutrient salvage from the host	GEO GSE280122: The critical role of Toxoplasma gondii GRA1 in nutrient salvage
+GSE158231	treated	sodium arsenite (oxidative stress)	arsenite	drug	autophagy	stress-induced autophagy	GEO GSE158231
+PRJEB83013	^DFO$	deferoxamine (iron limitation)	DFO	drug	haem synthesis	iron limitation	ENA PRJEB83013

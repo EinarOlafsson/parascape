@@ -1,0 +1,190 @@
+gene_id	pathway	gene_name	product	source
+TGME49_265450	glycolysis		hexokinase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_283780	glycolysis	GPI	glucose-6-phosphate isomerase GPI	curated from the ToxoDB product description and KEGG tgo map
+TGME49_240890	glycolysis	PFK1	6-phosphofructokinase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_226960	glycolysis	PFKII	phosphofructokinase PFKII	curated from the ToxoDB product description and KEGG tgo map
+TGME49_236040	glycolysis		fructose-1,6-bisphosphate aldolase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_236050	glycolysis		fructose-bisphosphate aldolase, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_321900	glycolysis		fructose-1,6-bisphosphate aldolase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_225930	glycolysis	TPI-I	triose-phosphate isomerase TPI-I	curated from the ToxoDB product description and KEGG tgo map
+TGME49_269190	glycolysis	GAPDH2	glyceraldehyde-3-phosphate dehydrogenase GAPDH2	curated from the ToxoDB product description and KEGG tgo map
+TGME49_289690	glycolysis	GAPDH1	glyceraldehyde-3-phosphate dehydrogenase GAPDH1	curated from the ToxoDB product description and KEGG tgo map
+TGME49_318230	glycolysis	PGKI	phosphoglycerate kinase PGKI	curated from the ToxoDB product description and KEGG tgo map
+TGME49_222020	glycolysis	PGKII	phosphoglycerate kinase PGKII	curated from the ToxoDB product description and KEGG tgo map
+TGME49_273030	glycolysis	PGM1	phosphoglycerate mutase PGM1	curated from the ToxoDB product description and KEGG tgo map
+TGME49_297060	glycolysis	PGM2	phosphoglycerate mutase PGMII	curated from the ToxoDB product description and KEGG tgo map
+TGME49_222910	glycolysis	PGM3	phosphoglycerate mutase PGM3	curated from the ToxoDB product description and KEGG tgo map
+TGME49_268850	glycolysis		enolase 2	curated from the ToxoDB product description and KEGG tgo map
+TGME49_268860	glycolysis		enolase 1	curated from the ToxoDB product description and KEGG tgo map
+TGME49_256760	glycolysis	PYKI	pyruvate kinase PyK1	curated from the ToxoDB product description and KEGG tgo map
+TGME49_299070	glycolysis	PYKII	pyruvate kinase PyKII	curated from the ToxoDB product description and KEGG tgo map
+TGME49_232350	glycolysis	LDH1	lactate dehydrogenase LDH1	curated from the ToxoDB product description and KEGG tgo map
+TGME49_291040	glycolysis	LDH2	lactate dehydrogenase LDH2	curated from the ToxoDB product description and KEGG tgo map
+TGME49_203110	TCA cycle		citrate synthase, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_263130	TCA cycle		citrate synthase, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_268890	TCA cycle		citrate synthase I	curated from the ToxoDB product description and KEGG tgo map
+TGME49_226730	TCA cycle		aconitate hydratase ACN/IRP	curated from the ToxoDB product description and KEGG tgo map
+TGME49_266760	TCA cycle	ICDH1	isocitrate dehydrogenase 1	curated from the ToxoDB product description and KEGG tgo map
+TGME49_313140	TCA cycle	ICDH2	isocitrate dehydrogenase 2	curated from the ToxoDB product description and KEGG tgo map
+TGME49_244200	TCA cycle		2-oxoglutarate dehydrogenase e1 component, mitochondrial precursor, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_219550	TCA cycle		dihydrolipoyllysine-residue succinyltransferase component of oxoglutarate dehydrogenase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_290600	TCA cycle	SCSA	succinyl-CoA-synthetase alpha SCSA	curated from the ToxoDB product description and KEGG tgo map
+TGME49_309752	TCA cycle		succinate-Coenzyme A ligase, beta subunit, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_215590	TCA cycle	SDHA	flavoprotein subunit of succinate dehydrogenase SDHA	curated from the ToxoDB product description and KEGG tgo map
+TGME49_215280	TCA cycle	SDHB	succinate dehydrogenase [ubiquinone] iron-sulfur subunit SDHB	curated from the ToxoDB product description and KEGG tgo map
+TGME49_206480	TCA cycle	SDH23	succinate dehydrogenase subunit SDH23	curated from the ToxoDB product description and KEGG tgo map
+TGME49_226500	TCA cycle	SDH11	succinate dehydrogenase subunit SDH11	curated from the ToxoDB product description and KEGG tgo map
+TGME49_227920	TCA cycle	SDH10	succinate dehydrogenase subunit SDH10	curated from the ToxoDB product description and KEGG tgo map
+TGME49_252630	TCA cycle	SDH15	succinate dehydrogenase subunit SDH15	curated from the ToxoDB product description and KEGG tgo map
+TGME49_306650	TCA cycle	SDH31	succinate dehydrogenase subunit SDH31	curated from the ToxoDB product description and KEGG tgo map
+TGME49_315930	TCA cycle	SDH18	succinate dehydrogenase subunit SDH18	curated from the ToxoDB product description and KEGG tgo map
+TGME49_267330	TCA cycle		fumarate hydratase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_288500	TCA cycle	MQO	malate:quinone oxidoreductase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_285680	TCA cycle		dihydrolipoamide acyltransferase, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_201800	ETC / OXPHOS		ATP synthase-associated protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_201880	ETC / OXPHOS	QCR9	cytochrome b-c1 complex subunit 9	curated from the ToxoDB product description and KEGG tgo map
+TGME49_202680	ETC / OXPHOS	QCR2	cytochrome b-c1 complex subunit 2	curated from the ToxoDB product description and KEGG tgo map
+TGME49_202800	ETC / OXPHOS		cytochrome c oxidase assembly protein COX11 protein, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_207170	ETC / OXPHOS	QCR12	cytochrome b-c1 complex subunit 12	curated from the ToxoDB product description and KEGG tgo map
+TGME49_208440	ETC / OXPHOS		ATP synthase-associated protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_209150	ETC / OXPHOS	NDH2-I	non-proton pumping type-II NADH dehydrogenase I	curated from the ToxoDB product description and KEGG tgo map
+TGME49_209260	ETC / OXPHOS	COX5b	cytochrome c oxidase subunit COX5b	curated from the ToxoDB product description and KEGG tgo map
+TGME49_210790	ETC / OXPHOS	DHODH	dihydroorotate dehydrogenase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_213069	ETC / OXPHOS	ATP11	ATP synthase mitochondrial F1 complex assembly factor 1, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_214250	ETC / OXPHOS	QCR11	cytochrome b-c1 complex subunit 11	curated from the ToxoDB product description and KEGG tgo map
+TGME49_214930	ETC / OXPHOS		ATP synthase-associated protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_215610	ETC / OXPHOS	ICAP11	ATP synthase-associated protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_218940	ETC / OXPHOS	ICAP8	ATP synthase-associated protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_219750	ETC / OXPHOS		cytochrome c, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_221510	ETC / OXPHOS	ApiCOX18	cytochrome c oxidase subunit ApiCOX18	curated from the ToxoDB product description and KEGG tgo map
+TGME49_225730	ETC / OXPHOS		ATP synthase-associated protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_226000	ETC / OXPHOS		ATP synthase subunit delta	curated from the ToxoDB product description and KEGG tgo map
+TGME49_226590	ETC / OXPHOS	COX2a	cytochrome c oxidase subunit COX2a	curated from the ToxoDB product description and KEGG tgo map
+TGME49_227910	ETC / OXPHOS	QCR8	cytochrome b-c1 complex subunit 8	curated from the ToxoDB product description and KEGG tgo map
+TGME49_228180	ETC / OXPHOS		cytochrome C oxidase assembly factor COX15, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_229420	ETC / OXPHOS		cytochrome c, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_229920	ETC / OXPHOS	ApiCOX35	cytochrome c oxidase subunit ApiCOX35	curated from the ToxoDB product description and KEGG tgo map
+TGME49_231410	ETC / OXPHOS	ICAP2	ATP synthase F0 subunit b-like protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_231910	ETC / OXPHOS		ATP synthase F1 gamma subunit	curated from the ToxoDB product description and KEGG tgo map
+TGME49_236210	ETC / OXPHOS	QCR1	cytochrome b-c1 complex subunit 1	curated from the ToxoDB product description and KEGG tgo map
+TGME49_237130	ETC / OXPHOS		cytochrome b, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_240550	ETC / OXPHOS		copper chaperone COX17-1, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_242840	ETC / OXPHOS	ApiCOX14	cytochrome c oxidase subunit ApiCOX14	curated from the ToxoDB product description and KEGG tgo map
+TGME49_245450	ETC / OXPHOS		ATP synthase-associated protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_246540	ETC / OXPHOS		cytochrome c1, heme protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_247410	ETC / OXPHOS	ICAP9	ATP synthase-associated protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_247770	ETC / OXPHOS	ApiCOX19	cytochrome c oxidase subunit ApiCOX19	curated from the ToxoDB product description and KEGG tgo map
+TGME49_248660	ETC / OXPHOS	COX14	cytochrome c oxidase assembly protein COX14, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_249720	ETC / OXPHOS		ATP synthase F0 subunit 9, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_254030	ETC / OXPHOS	ApiCOX13	cytochrome c oxidase subunit ApiCOX13	curated from the ToxoDB product description and KEGG tgo map
+TGME49_254260	ETC / OXPHOS		COX19 cytochrome c oxidase assembly family protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_255060	ETC / OXPHOS		cytochrome b(N-terminal)/b6/petB subfamily protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_258060	ETC / OXPHOS	ATPTG8	ATP synthase subunit ATPTG8	curated from the ToxoDB product description and KEGG tgo map
+TGME49_260180	ETC / OXPHOS	ICAP6	ATP synthase-associated protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_261950	ETC / OXPHOS	ATPB	ATP synthase beta subunit ATP-B	curated from the ToxoDB product description and KEGG tgo map
+TGME49_262640	ETC / OXPHOS	ApiCOX23	cytochrome c oxidase subunit ApiCOX23	curated from the ToxoDB product description and KEGG tgo map
+TGME49_263080	ETC / OXPHOS		ATP synthase-associated protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_263730	ETC / OXPHOS		FAD-dependent glycerol-3-phosphate dehydrogenase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_264040	ETC / OXPHOS	ApiCOX25	cytochrome c oxidase subunit ApiCOX25	curated from the ToxoDB product description and KEGG tgo map
+TGME49_265230	ETC / OXPHOS		electron transfer flavoprotein-ubiquinone oxidoreductase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_265370	ETC / OXPHOS	ApiCOX16	cytochrome c oxidase subunit ApiCOX16	curated from the ToxoDB product description and KEGG tgo map
+TGME49_267820	ETC / OXPHOS		electron transfer flavoprotein subunit beta, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_268830	ETC / OXPHOS	ICAP18	ATP synthase subunit delta	curated from the ToxoDB product description and KEGG tgo map
+TGME49_270360	ETC / OXPHOS		ATP synthase-associated protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_275980	ETC / OXPHOS		coenzyme q (ubiquinone) biosynthesis protein coq4 protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_282180	ETC / OXPHOS	ICAP15	ATP synthase-associated protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_284540	ETC / OXPHOS	OSCP	ATP synthase subunit O	curated from the ToxoDB product description and KEGG tgo map
+TGME49_285510	ETC / OXPHOS	ATPTG9	ATP synthase subunit ATPTG9	curated from the ToxoDB product description and KEGG tgo map
+TGME49_286070	ETC / OXPHOS		cytochrome c oxidase assembly protein PET191, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_286530	ETC / OXPHOS	ApiCOX24	cytochrome c oxidase subunit ApiCOX24	curated from the ToxoDB product description and KEGG tgo map
+TGME49_288750	ETC / OXPHOS	QCR7	cytochrome b-c1 complex subunit 7, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_288830	ETC / OXPHOS		NADH dehydrogenase (NDH2-II)	curated from the ToxoDB product description and KEGG tgo map
+TGME49_290030	ETC / OXPHOS		ATP synthase-associated protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_293390	ETC / OXPHOS		cytochrome C-type heme lyase, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_297810	ETC / OXPHOS	ApiCOX30	cytochrome c oxidase subunit ApiCOX30	curated from the ToxoDB product description and KEGG tgo map
+TGME49_298030	ETC / OXPHOS		Ubiquinol-cytochrome c chaperone, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_306390	ETC / OXPHOS		cytochrome c oxidase subunit 6B, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_306670	ETC / OXPHOS	ApiCOX26	cytochrome c oxidase subunit ApiCOX26	curated from the ToxoDB product description and KEGG tgo map
+TGME49_310180	ETC / OXPHOS		ATP synthase-associated protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_310360	ETC / OXPHOS		ATP synthase-associated protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_310470	ETC / OXPHOS	COX2b	cytochrome c oxidase subunit COX2b	curated from the ToxoDB product description and KEGG tgo map
+TGME49_314042	ETC / OXPHOS		cytochrome c1 heme lyase, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_314820	ETC / OXPHOS		atp synthase F1, epsilon subunit, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_320140	ETC / OXPHOS	QCR6	cytochrome b-c1 complex subunit 6, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_320220	ETC / OXPHOS		cytochrome b-c1 complex subunit Rieske, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_322200	ETC / OXPHOS		apocytochrome b, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_322210	ETC / OXPHOS		apocytochrome b, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_322600	ETC / OXPHOS		cytochrome c oxidase subunit iii subfamily protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_323400	ETC / OXPHOS		cytochrome c oxidase subunit iii subfamily protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_330000	ETC / OXPHOS		cytochrome b	curated from the ToxoDB product description and KEGG tgo map
+TGME49_500203	ETC / OXPHOS		cytochrome c oxidase subunit 6B, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_204400	ETC / OXPHOS		ATPase synthase subunit alpha, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_206450	autophagy		autophagy-related cysteine peptidase atg4, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_220160	autophagy	PROP2	ATG18/WIPI-like protein PROP2	curated from the ToxoDB product description and KEGG tgo map
+TGME49_221360	autophagy		autophagy-related protein ATG6, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_229690	autophagy	ATG7	autophagy-related protein ATG7	curated from the ToxoDB product description and KEGG tgo map
+TGME49_230860	autophagy		autophagy-related protein ATG5, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_236110	autophagy		autophagy-related protein 3 atg3, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_254120	autophagy	ATG8	autophagy-related protein ATG8	curated from the ToxoDB product description and KEGG tgo map
+TGME49_260640	autophagy	ATG9	autophagy-related protein ATG9	curated from the ToxoDB product description and KEGG tgo map
+TGME49_288600	autophagy	PROP1	ATG18/WIPI-like protein PROP1	curated from the ToxoDB product description and KEGG tgo map
+TGME49_310190	autophagy	VPS15	VPS15-like kinase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_321300	autophagy	ATG12	autophagy-related protein ATG12	curated from the ToxoDB product description and KEGG tgo map
+TGME49_221320	apicoplast FASII	ACC1	acetyl-CoA carboxylase ACC1	curated from the ToxoDB product description and KEGG tgo map
+TGME49_231890	apicoplast FASII		beta-ketoacyl-acyl carrier protein synthase III, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_293590	apicoplast FASII		3-oxoacyl-acyl-carrier protein synthase I/II, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_217740	apicoplast FASII		3-ketoacyl-(acyl-carrier-protein) reductase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_321570	apicoplast FASII	FABZ	beta-hydroxyacyl-acyl carrier protein dehydratase (FABZ)	curated from the ToxoDB product description and KEGG tgo map
+TGME49_251930	apicoplast FASII	ENR	enoyl-acyl carrier reductase ENR	curated from the ToxoDB product description and KEGG tgo map
+TGME49_264080	apicoplast FASII	ACP	acyl carrier protein ACP	curated from the ToxoDB product description and KEGG tgo map
+TGME49_245670	apicoplast FASII	PDHE1A	pyruvate dehydrogenase complex subunit PDH-E1Alpha	curated from the ToxoDB product description and KEGG tgo map
+TGME49_272290	apicoplast FASII	PDHE1B	pyruvate dehydrogenase complex subunit PD-HE1Beta	curated from the ToxoDB product description and KEGG tgo map
+TGME49_206610	apicoplast FASII	PDHE2	pyruvate dehydrogenase complex subunit PDH-E2	curated from the ToxoDB product description and KEGG tgo map
+TGME49_305980	apicoplast FASII	PDHE3I	pyruvate dehydrogenase complex subunit PDH-E3I	curated from the ToxoDB product description and KEGG tgo map
+TGME49_315640	apicoplast FASII		lipoyl(octanoyl) transferase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_314400	apicoplast FASII		pyruvate dehydrogenase E1 component, beta subunit, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_208820	apicoplast MEP		1-deoxy-D-xylulose-5-phosphate synthase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_214850	apicoplast MEP		1-deoxy-D-xylulose 5-phosphate reductoisomerase, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_306260	apicoplast MEP	ISPD	2-C-methyl-D-erythritol 4-phosphate cytidylyltransferase, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_255690	apicoplast MEP		2-C-methyl-D-erythritol 2,4-cyclodiphosphate synthase domain-containing protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_262430	apicoplast MEP		4-hydroxy-3-methylbut-2-en-1-yl diphosphate synthase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_227420	apicoplast MEP	LYTB	4-hydroxy-3-methylbut-2-enyl diphosphate reductase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_215070	apicoplast MEP	FD	ferredoxin FD	curated from the ToxoDB product description and KEGG tgo map
+TGME49_298990	apicoplast MEP		ferredoxin NADP+ oxidoreductase FNR	curated from the ToxoDB product description and KEGG tgo map
+TGME49_258690	haem synthesis		5-aminolevulinic acid synthase domain-containing protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_500302	haem synthesis	PBGS	Porphobilinogen Synthase (PBGS) / Aminolevulinic Acid Dehydratase (ALAD) + Pitrilysin (apicoplast stromal processing peptidase)	curated from the ToxoDB product description and KEGG tgo map
+TGME49_271420	haem synthesis		porphobilinogen deaminase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_289940	haem synthesis	UROD	uroporphyrinogen decarboxylase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_223020	haem synthesis		coproporphyrinogen III oxidase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_272490	haem synthesis		protoporphyrinogen oxidase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_258650	haem synthesis	FC	ferrochelatase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_200320	purine salvage	HXGPRT	hypoxanthine-xanthine-guanine phosphoribosyl transferase HXGPRT	curated from the ToxoDB product description and KEGG tgo map
+TGME49_250880	purine salvage		adenosine kinase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_233110	purine salvage	IMPDH	inosine-5'-monophosphate dehydrogenase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_230450	purine salvage		bifunctional GMP synthase/glutamine amidotransferase protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_279450	purine salvage		adenylosuccinate synthetase, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_263190	purine salvage		adenylosuccinate lyase, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_277760	purine salvage		adenylosuccinate lyase, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_234280	purine salvage		AMP deaminase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_205720	purine salvage		Adenosine/AMP deaminase domain-containing protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_215480	purine salvage		Adenosine/AMP deaminase domain-containing protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_307030	purine salvage	PNP	Purine nucleoside phosphorylase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_233130	purine salvage		nucleoside transporter protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_288540	purine salvage		nucleoside transporter protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_320270	purine salvage		nucleoside transporter, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_500147	purine salvage		nucleoside transporter, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_249180	folate / shikimate	DHFR-TS	bifunctional dihydrofolate reductase-thymidylate synthase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_259550	folate / shikimate	PPPK-DHPS	hydroxymethyldihydropterin pyrophosphokinase-dihydropteroate synthase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_253780	folate / shikimate		GTP cyclohydrolase I, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_305800	folate / shikimate		6-pyruvoyl tetrahydrobiopterin synthase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_271350	folate / shikimate		bifunctional protein FolC subfamily protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_208090	folate / shikimate		5-formyltetrahydrofolate cyclo-ligase	curated from the ToxoDB product description and KEGG tgo map
+TGME49_234190	folate / shikimate		serine hydroxymethyltransferase 2, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_257625	folate / shikimate		tetrahydrofolate dehydrogenase/cyclohydrolase, NAD(P)-binding domain-containing protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_201380	folate / shikimate		chorismate synthase, putative	curated from the ToxoDB product description and KEGG tgo map
+TGME49_307040	folate / shikimate		shikimate dehydrogenase substrate binding domain-containing protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_221260	folate / shikimate		Class-II DAHP synthetase family protein	curated from the ToxoDB product description and KEGG tgo map
+TGME49_233010	MAPK-like kinases	ERK7	mitogen-activated protein kinase ERK7	curated from the ToxoDB product description and KEGG tgo map
+TGME49_312570	MAPK-like kinases	MAPKL1	CMGC kinase, MAPK family (ERK) MAPK-1	curated from the ToxoDB product description and KEGG tgo map
+TGME49_207820	MAPK-like kinases	MAPK2	mitogen-activated protein kinase MAPK2	curated from the ToxoDB product description and KEGG tgo map
+TGME49_221550	MAPK-like kinases		CMGC kinase, MAPK family, MEK kinase-related (incomplete catalytic triad)	curated from the ToxoDB product description and KEGG tgo map
