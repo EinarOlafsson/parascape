@@ -1,0 +1,362 @@
+{
+ "gene_id": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "PBANKA identifier",
+  "evidence_grade": "curation",
+  "source": "PlasmoDB-68 PbergheiANKA annotated proteins",
+  "license": "PlasmoDB / VEuPathDB, free to use with attribution",
+  "targets": "identity only",
+  "source_sha256": "24b5472cf3c3b0d3fb8f6f4f3ed9e8ddeda4e2936d5156e8f9c466c7da7cb143"
+ },
+ "product": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "PlasmoDB product name",
+  "evidence_grade": "curation",
+  "source": "PlasmoDB-68 PbergheiANKA annotated proteins",
+  "license": "PlasmoDB / VEuPathDB, free to use with attribution",
+  "targets": "identity only",
+  "source_sha256": "24b5472cf3c3b0d3fb8f6f4f3ed9e8ddeda4e2936d5156e8f9c466c7da7cb143"
+ },
+ "protein_length": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "residues",
+  "evidence_grade": "curation",
+  "source": "PlasmoDB-68 PbergheiANKA annotated proteins",
+  "license": "PlasmoDB / VEuPathDB, free to use with attribution",
+  "targets": "identity only",
+  "source_sha256": "24b5472cf3c3b0d3fb8f6f4f3ed9e8ddeda4e2936d5156e8f9c466c7da7cb143"
+ },
+ "plasmogem_name": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "gene symbol",
+  "evidence_grade": "curation",
+  "source": "PlasmoGEM public API",
+  "license": "PlasmoGEM, open resource, cited",
+  "targets": "identity only",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "plasmogem_product": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "product name as PlasmoGEM holds it",
+  "evidence_grade": "curation",
+  "source": "PlasmoGEM public API",
+  "license": "PlasmoGEM, open resource, cited",
+  "targets": "identity only",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "knockout_vector": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "available / design_only / unavailable",
+  "evidence_grade": "curation",
+  "source": "PlasmoGEM public API",
+  "license": "PlasmoGEM, open resource, cited",
+  "targets": "identity only",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "pf_ortholog": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "PF3D7 identifier",
+  "evidence_grade": "computed (orthology, as the authors name it)",
+  "source": "Bushell 2017 Table S1",
+  "license": "public deposit, cited",
+  "targets": "input or numeric label",
+  "source_sha256": "b1d990663d8d8bf18ab48132c08afee178bbc07e4e7b902545a72c1dbd6e3a74"
+ },
+ "plasmogem_phenotype": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "Essential / Slow / Dispensable / Fast / Insufficient data",
+  "evidence_grade": "measured (classified)",
+  "source": "Bushell 2017 Table S1",
+  "license": "public deposit, cited",
+  "targets": "target",
+  "source_sha256": "b1d990663d8d8bf18ab48132c08afee178bbc07e4e7b902545a72c1dbd6e3a74"
+ },
+ "plasmogem_growth_rate": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "relative growth rate",
+  "evidence_grade": "measured",
+  "source": "Bushell 2017 Table S1",
+  "license": "public deposit, cited",
+  "targets": "input or numeric label",
+  "source_sha256": "b1d990663d8d8bf18ab48132c08afee178bbc07e4e7b902545a72c1dbd6e3a74"
+ },
+ "plasmogem_rgr_ci_low": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "relative growth rate",
+  "evidence_grade": "measured",
+  "source": "Bushell 2017 Table S1",
+  "license": "public deposit, cited",
+  "targets": "input or numeric label",
+  "source_sha256": "b1d990663d8d8bf18ab48132c08afee178bbc07e4e7b902545a72c1dbd6e3a74"
+ },
+ "plasmogem_rgr_ci_high": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "relative growth rate",
+  "evidence_grade": "measured",
+  "source": "Bushell 2017 Table S1",
+  "license": "public deposit, cited",
+  "targets": "input or numeric label",
+  "source_sha256": "b1d990663d8d8bf18ab48132c08afee178bbc07e4e7b902545a72c1dbd6e3a74"
+ },
+ "plasmogem_confidence": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "confidence score",
+  "evidence_grade": "measured",
+  "source": "Bushell 2017 Table S1",
+  "license": "public deposit, cited",
+  "targets": "input or numeric label",
+  "source_sha256": "b1d990663d8d8bf18ab48132c08afee178bbc07e4e7b902545a72c1dbd6e3a74"
+ },
+ "pgem_blood_value": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "relative daily growth rate, days 4-7",
+  "evidence_grade": "measured",
+  "source": "PlasmoGEM public API, blood track",
+  "license": "public deposit, cited",
+  "targets": "input or numeric label",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "pgem_blood_sd": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "relative daily growth rate, days 4-7 (between-replicate SD)",
+  "evidence_grade": "measured",
+  "source": "PlasmoGEM public API, blood track",
+  "license": "public deposit, cited",
+  "targets": "input or numeric label",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "pgem_blood_call": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "the database's own phenotype call",
+  "evidence_grade": "measured (classified)",
+  "source": "PlasmoGEM public API, blood track",
+  "license": "public deposit, cited",
+  "targets": "target",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "pgem_male_gametocyte_value": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "log2 fold change, male gametocyte conversion",
+  "evidence_grade": "measured",
+  "source": "PlasmoGEM public API, male_gametocyte track",
+  "license": "public deposit, cited",
+  "targets": "input or numeric label",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "pgem_male_gametocyte_sd": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "log2 fold change, male gametocyte conversion (between-replicate SD)",
+  "evidence_grade": "measured",
+  "source": "PlasmoGEM public API, male_gametocyte track",
+  "license": "public deposit, cited",
+  "targets": "input or numeric label",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "pgem_male_gametocyte_call": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "the database's own phenotype call",
+  "evidence_grade": "measured (classified)",
+  "source": "PlasmoGEM public API, male_gametocyte track",
+  "license": "public deposit, cited",
+  "targets": "target",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "pgem_female_gametocyte_value": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "log2 fold change, female gametocyte conversion",
+  "evidence_grade": "measured",
+  "source": "PlasmoGEM public API, female_gametocyte track",
+  "license": "public deposit, cited",
+  "targets": "input or numeric label",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "pgem_female_gametocyte_sd": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "log2 fold change, female gametocyte conversion (between-replicate SD)",
+  "evidence_grade": "measured",
+  "source": "PlasmoGEM public API, female_gametocyte track",
+  "license": "public deposit, cited",
+  "targets": "input or numeric label",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "pgem_female_gametocyte_call": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "the database's own phenotype call",
+  "evidence_grade": "measured (classified)",
+  "source": "PlasmoGEM public API, female_gametocyte track",
+  "license": "public deposit, cited",
+  "targets": "target",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "pgem_male_fertility_value": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "log2 fold change, male fertility through the cross",
+  "evidence_grade": "measured",
+  "source": "PlasmoGEM public API, male_fertility track",
+  "license": "public deposit, cited",
+  "targets": "input or numeric label",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "pgem_male_fertility_sd": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "log2 fold change, male fertility through the cross (between-replicate SD)",
+  "evidence_grade": "measured",
+  "source": "PlasmoGEM public API, male_fertility track",
+  "license": "public deposit, cited",
+  "targets": "input or numeric label",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "pgem_male_fertility_call": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "the database's own phenotype call",
+  "evidence_grade": "measured (classified)",
+  "source": "PlasmoGEM public API, male_fertility track",
+  "license": "public deposit, cited",
+  "targets": "target",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "pgem_female_fertility_value": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "log2 fold change, female fertility through the cross",
+  "evidence_grade": "measured",
+  "source": "PlasmoGEM public API, female_fertility track",
+  "license": "public deposit, cited",
+  "targets": "input or numeric label",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "pgem_female_fertility_sd": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "log2 fold change, female fertility through the cross (between-replicate SD)",
+  "evidence_grade": "measured",
+  "source": "PlasmoGEM public API, female_fertility track",
+  "license": "public deposit, cited",
+  "targets": "input or numeric label",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "pgem_female_fertility_call": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "the database's own phenotype call",
+  "evidence_grade": "measured (classified)",
+  "source": "PlasmoGEM public API, female_fertility track",
+  "license": "public deposit, cited",
+  "targets": "target",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "pgem_oocyst_value": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "log2 fold change, blood to oocyst",
+  "evidence_grade": "measured",
+  "source": "PlasmoGEM public API, oocyst track",
+  "license": "public deposit, cited",
+  "targets": "input or numeric label",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "pgem_oocyst_sd": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "log2 fold change, blood to oocyst (between-replicate SD)",
+  "evidence_grade": "measured",
+  "source": "PlasmoGEM public API, oocyst track",
+  "license": "public deposit, cited",
+  "targets": "input or numeric label",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "pgem_oocyst_call": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "the database's own phenotype call",
+  "evidence_grade": "measured (classified)",
+  "source": "PlasmoGEM public API, oocyst track",
+  "license": "public deposit, cited",
+  "targets": "target",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "pgem_sporozoite_value": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "log2 fold change, oocyst to salivary-gland sporozoite",
+  "evidence_grade": "measured",
+  "source": "PlasmoGEM public API, sporozoite track",
+  "license": "public deposit, cited",
+  "targets": "input or numeric label",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "pgem_sporozoite_sd": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "log2 fold change, oocyst to salivary-gland sporozoite (between-replicate SD)",
+  "evidence_grade": "measured",
+  "source": "PlasmoGEM public API, sporozoite track",
+  "license": "public deposit, cited",
+  "targets": "input or numeric label",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "pgem_sporozoite_call": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "the database's own phenotype call",
+  "evidence_grade": "measured (classified)",
+  "source": "PlasmoGEM public API, sporozoite track",
+  "license": "public deposit, cited",
+  "targets": "target",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "pgem_liver_value": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "log2 fold change, sporozoite to liver",
+  "evidence_grade": "measured",
+  "source": "PlasmoGEM public API, liver track",
+  "license": "public deposit, cited",
+  "targets": "input or numeric label",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "pgem_liver_sd": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "log2 fold change, sporozoite to liver (between-replicate SD)",
+  "evidence_grade": "measured",
+  "source": "PlasmoGEM public API, liver track",
+  "license": "public deposit, cited",
+  "targets": "input or numeric label",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ },
+ "pgem_liver_call": {
+  "organism": "Plasmodium berghei ANKA",
+  "space": "Pb",
+  "quantity_unit": "the database's own phenotype call",
+  "evidence_grade": "measured (classified)",
+  "source": "PlasmoGEM public API, liver track",
+  "license": "public deposit, cited",
+  "targets": "target",
+  "source_sha256": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ }
+}

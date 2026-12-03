@@ -64,8 +64,22 @@ class Dataset:
     geo_file_suffix: str | None = None
 
     def __post_init__(self):
-        if self.organism not in organisms.SPACES and self.organism not in organisms.HOST_TABLES:
+        if self.organism not in declared_organisms():
             raise ValueError(f"unknown dataset organism: {self.organism}")
+
+
+def declared_organisms() -> frozenset:
+    """Every space code a dataset may name.
+
+    The two maps shipped in the wheel are in `organisms.SPACES` and the host protein tables in
+    `organisms.HOST_TABLES`, but a space distributed as a downloadable pack is declared in
+    `parascape.spaces.<name>` and registered only once its pack is installed. A dataset could therefore
+    not name one, which is why the PlasmoGEM screens were recorded against P. falciparum as transfers
+    and the species actually measured had no provenance entry of its own (fixed 2026-12-03).
+    """
+    from . import space_catalogue
+    return (frozenset(organisms.SPACES) | frozenset(organisms.HOST_TABLES)
+            | frozenset(space_catalogue.PACK_SPACES))
 
 
 # Springer and PLOS serve supplementary directly; PMC's /bin/ path 404s.
@@ -2433,6 +2447,125 @@ REGISTRY = [
                  "previous accessions and the corpus read as one that never mentions a gene. "
                  "Abstracts only: there is no `incidental` tier, since that means a mention in a "
                  "body or a caption, and no full-text corpus is loaded for this arm.", organism=organisms.FALCIPARUM),
+    # ---------------------------------------------------------------- the native P. berghei arm
+    # The four PlasmoGEM screens on the species they were measured in (2026-12-03). The three
+    # `pf_*_transfer` records below stay: a transfer onto falciparum orthologs is useful, and it is
+    # what the falciparum columns hold. These are the same screens without that projection, so a
+    # berghei gene with no falciparum ortholog keeps its phenotype, two berghei genes are never
+    # collapsed into one, and the two screens no falciparum column carries -- gametocyte development
+    # and the mosquito transitions -- are in the map at all. All four arrive through the database's own
+    # public API, because PlasmoGEM publishes no bulk download; `scripts/fetch_plasmogem_phenotypes.py`
+    # caches it and writes `deposit_plasmogem_phenotypes.tsv`.
+    Dataset("pb_plasmogem_blood", "PlasmoGEM blood-stage knockout fitness (P. berghei)",
+            "DNA", "barcode_screen",
+            "How fast a berghei knockout grows in blood stage, and whether the gene can be lost at all",
+            ("plasmogem_phenotype", "plasmogem_growth_rate", "plasmogem_rgr_ci_low",
+             "plasmogem_rgr_ci_high", "plasmogem_confidence", "pf_ortholog",
+             "pgem_blood_value", "pgem_blood_sd", "pgem_blood_call"),
+            "2,901 of 4,945 PBANKA genes (58.7%)", pmid="28708996",
+            accession="PMC5509546",
+            citation="Bushell E et al., Functional profiling of a Plasmodium genome reveals an "
+                     "abundance of essential genes. Cell 2017;170:260-272.e8",
+            url="https://plasmogem.serve.scilifelab.se/pgem/api/v1/genes/{id}/phenotypes",
+            path="parascape/data/deposit_plasmogem_phenotypes.tsv",
+            note="The blood stage is the one track that arrives twice, and both copies are kept "
+                 "because neither contains the other. The published supplement (Table S1, the same "
+                 "file `pf_berghei_transfer` was built from) is the only source of the growth-rate "
+                 "interval, the confidence score and the falciparum ortholog the authors name; the "
+                 "live database track carries a between-replicate standard deviation the supplement "
+                 "does not, and reaches genes whose identifiers in the 2017 table no longer resolve. "
+                 "They are checked against each other gene by gene in the build: identical phenotype "
+                 "class for 2,564 of the 2,565 genes in both, growth rates within 0.036. The one "
+                 "exception is AP2-SP3 (PBANKA_1121800), which the supplement calls essential and the "
+                 "database now calls insufficient data at the same growth rate of 0.42 with a standard "
+                 "deviation of 0.27 -- a curation difference, listed by the build, not a conflicting "
+                 "measurement. The database reaches 339 genes the supplement does not. 'Insufficient data' is kept "
+                 "as stated and is not a phenotype. Of the 2,578 mutants in the supplement, 130 name "
+                 "no falciparum ortholog, so the transfer into P. falciparum can hold nothing for "
+                 "them; here they keep their measurement.", organism="Pb"),
+    Dataset("pb_plasmogem_gametocyte", "PlasmoGEM male and female gametocyte development (P. berghei)",
+            "DNA", "barcode_screen",
+            "Whether a knockout still makes male, or female, gametocytes",
+            ("pgem_male_gametocyte_value", "pgem_male_gametocyte_sd", "pgem_male_gametocyte_call",
+             "pgem_female_gametocyte_value", "pgem_female_gametocyte_sd", "pgem_female_gametocyte_call"),
+            "1,032 of 4,945 PBANKA genes (20.9%)", pmid="36634679",
+            accession="PMC7616090",
+            citation="Russell AJC et al., Regulators of male and female sexual development are "
+                     "critical for the transmission of a malaria parasite. Cell Host Microbe "
+                     "2023;31:305-319.e10",
+            url="https://plasmogem.serve.scilifelab.se/pgem/api/v1/genes/{id}/phenotypes",
+            path="parascape/data/deposit_plasmogem_phenotypes.tsv",
+            note="A SLOT NOTHING ELSE IN THE MAP FILLS: no P. falciparum column carries gametocyte "
+                 "development, so until this arm there was no sexual-development phenotype for either "
+                 "Plasmodium species. Male and female abundance are read from sex-specific fluorescent "
+                 "reporters, each as a log2 fold change in relative barcode abundance against spiked-in "
+                 "control mutants. The screen deliberately omits most blood-stage essential genes (it "
+                 "takes the 1,302 genes with a relative growth rate above 0.5), so a gene missing here "
+                 "is usually a gene that cannot be knocked out at all rather than one with no sexual "
+                 "phenotype. A call of 'No power' means the screen could not answer for that gene; it "
+                 "is kept verbatim and must never be read as 'not reduced'.", organism="Pb"),
+    Dataset("pb_plasmogem_fertility", "PlasmoGEM male and female fertility (P. berghei)",
+            "DNA", "barcode_screen",
+            "Whether a knockout can still father, or mother, an oocyst in the mosquito",
+            ("pgem_male_fertility_value", "pgem_male_fertility_sd", "pgem_male_fertility_call",
+             "pgem_female_fertility_value", "pgem_female_fertility_sd", "pgem_female_fertility_call"),
+            "1,245 of 4,945 PBANKA genes (25.2%)", pmid="39541984",
+            accession="PMID39541984",
+            citation="Sayers CP et al., Systematic screens for fertility genes essential for malaria "
+                     "parasite transmission reveal conserved aspects of sex in a divergent eukaryote. "
+                     "Cell Systems 2024;15:1075-1091.e6",
+            url="https://plasmogem.serve.scilifelab.se/pgem/api/v1/genes/{id}/phenotypes",
+            path="parascape/data/deposit_plasmogem_phenotypes.tsv",
+            note="The same measurement `pf_pb_fertility_transfer` carries, on the species it was made "
+                 "in. Male-only and female-only mutagenised lines were crossed with a spiked-in line of "
+                 "the other sex and transmitted to Anopheles stephensi, so each side reports the "
+                 "fertility of ONE sex: functions needed after fertilisation are complemented by the "
+                 "partner. The endpoint is the oocyst, which is why the same number can also be read as "
+                 "transmission; the paper's argument for calling it fertility is that complementation "
+                 "removes the post-fertilisation functions. Same 1,302-gene set as the gametocyte "
+                 "screens, so blood-stage essential genes are mostly absent by design. 'No data' is "
+                 "kept as itself.", organism="Pb"),
+    Dataset("pb_plasmogem_transmission", "PlasmoGEM liver stage and the mosquito transitions (P. berghei)",
+            "DNA", "barcode_screen",
+            "Where in the mosquito and the liver a knockout drops out of the life cycle",
+            ("pgem_oocyst_value", "pgem_oocyst_sd", "pgem_oocyst_call",
+             "pgem_sporozoite_value", "pgem_sporozoite_sd", "pgem_sporozoite_call",
+             "pgem_liver_value", "pgem_liver_sd", "pgem_liver_call"),
+            "1,357 of 4,945 PBANKA genes (27.4%), liver 1,354", pmid="31730853",
+            accession="PMC6904910",
+            citation="Stanway RR et al., Genome-scale identification of essential metabolic processes "
+                     "for targeting the Plasmodium liver stage. Cell 2019;179:1112-1128.e26",
+            url="https://plasmogem.serve.scilifelab.se/pgem/api/v1/genes/{id}/phenotypes",
+            path="parascape/data/deposit_plasmogem_phenotypes.tsv",
+            note="Three transitions of one screen, kept apart because they ask different questions: "
+                 "blood to oocyst, oocyst to salivary-gland sporozoite, and sporozoite to liver. "
+                 "`pf_berghei_liver_transfer` carries the liver step onto falciparum orthologs; the "
+                 "two mosquito steps were in no ParaScape column before this arm. The mutant pools come "
+                 "from heterozygous zygotes, so a gene whose product is supplied by the other parent is "
+                 "masked at the two mosquito steps -- which is exactly why the fertility screens above, "
+                 "with their single-sex lines, are a separate measurement and not a duplicate of these. "
+                 "'No power' is the screen declining to answer.", organism="Pb"),
+    Dataset("pb_plasmogem_resource", "PlasmoGEM vector availability and gene names (P. berghei)",
+            "reference", "resource",
+            "Whether a knockout vector exists for a gene, and what PlasmoGEM calls it",
+            ("plasmogem_name", "plasmogem_product", "knockout_vector"), "4,855 of 4,945 PBANKA genes (98.2%)",
+            pmid="25766975", accession="PMC4350748",
+            citation="Gomes ARM et al., A genome-scale vector resource enables high-throughput reverse "
+                     "genetic screening in a malaria parasite. Cell Host Microbe 2015;17:404-413",
+            url="https://plasmogem.serve.scilifelab.se/pgem/api/v1/genes/{id}",
+            path="parascape/data/deposit_plasmogem_phenotypes.tsv",
+            note="Not a measurement: what the resource holds, which is what makes a gene testable "
+                 "next. `knockout_vector` is 'available', 'design_only' or 'unavailable'. The product "
+                 "name is PlasmoGEM's own copy of the PlasmoDB annotation and is kept beside the "
+                 "PlasmoDB-68 term rather than instead of it. The two wordings differ for 2,837 of the "
+                 "4,853 genes both name, but 2,430 of those are one placeholder against another "
+                 "(unknown function, conserved rodent malaria protein, pir/bir, fam-a, fam-b, fam-c) and "
+                 "368 are a name on one side and a placeholder on the other; only 39 are two substantive "
+                 "names, and those are the same protein said differently (ARP1 against actin-related "
+                 "protein, P28 against 28 kDa ookinete surface protein). There is no gene the two "
+                 "databases call a different protein. The space keeps the PlasmoDB term, because the "
+                 "space is declared on PlasmoDB identifiers, and the build reports the disagreement "
+                 "rather than reconciling it.", organism="Pb"),
     Dataset("pf_berghei_transfer", "P. berghei knockout fitness, transferred to falciparum",
             "DNA", "CRISPR_screen",
             "Relative growth of berghei knockouts, carried onto their falciparum orthologs",

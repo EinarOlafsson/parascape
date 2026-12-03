@@ -27,7 +27,9 @@ HOST_PACK_SPACES = ("Hs", "Mm", "Rn", "Fc")
 
 #: Spaces declared with a gene build but no pack yet: the mosquito vector and the second malaria parasite
 #: (instruction 53, WP5 and WP6). Listed so a reader knows they exist; `unavailable` until a pack is built.
-DECLARED_ONLY_SPACES = ("Ag", "Pv", "As")
+#: Pb joined on 2026-12-03, when the native PlasmoGEM arm was built: it is listed here rather than hidden,
+#: so a reader sees the state of the second Plasmodium species whether or not its pack is installed.
+DECLARED_ONLY_SPACES = ("Ag", "Pv", "As", "Pb")
 
 #: Every space distributed as a pack, whichever list declares it. The state of each is read from disk the same
 #: way -- installed, a verified archive here, or nothing -- so a newly built pack shows up without a code
@@ -71,6 +73,9 @@ def _host_space(code: str):
     if code == "As":
         from .spaces.stephensi import STEPHENSI_SPACE
         return STEPHENSI_SPACE
+    if code == "Pb":
+        from .spaces.berghei import BERGHEI_SPACE
+        return BERGHEI_SPACE
     from .spaces.mouse import MOUSE_SPACE
     return MOUSE_SPACE
 

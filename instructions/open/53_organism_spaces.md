@@ -542,6 +542,77 @@ relative growth rate and interval, the named P. falciparum ortholog).
 
 Local only until the PlasmoDB annotation terms are verified (code V); PlasmoGEM supplement is PMC open access.
 
+## WP6 completed: the native P. berghei arm, all four PlasmoGEM screens and a pack (2026-12-03)
+
+Einar asked whether all the PlasmoGEM data were in the Plasmodium arm. They were not: ParaScape held three
+transfers onto P. falciparum orthologs (`pf_berghei_transfer`, `pf_berghei_liver_transfer`,
+`pf_pb_fertility_transfer`), two of the four published screens were missing entirely, and the species
+measured had no columns and no provenance of its own. It does now.
+
+**Acquisition.** PlasmoGEM publishes no bulk download; the only machine-readable route is its public,
+read-only JSON API, one request per gene. `scripts/fetch_plasmogem_phenotypes.py` walks the PlasmoDB-68
+gene list through it, caches each response verbatim and flattens the snapshot into
+`parascape/data/deposit_plasmogem_phenotypes.tsv` (4,945 genes asked, 4,855 known to PlasmoGEM, 80 plain
+404s, 2,911 with at least one phenotype, 11,523 measurements, sha256 `0213a732…`). PlasmoDB itself is still
+unreachable (Current_Release 404, service 401 with and without the stored ToxoDB cookie), so the annotation
+is the PlasmoDB-68 proteome already on disk.
+
+**The space.** `scripts/build_berghei_space_notebook.py` -> `notebooks/berghei_space_2026_12_03.ipynb`,
+`results/berghei_space_2026_12_03/`. 4,945 PBANKA genes and 36 columns. The identifier pattern was widened
+to `PBANKA_(?:\d{7}|API\d{5}|MIT\d{5})`, as in falciparum and vivax: a digits-only pattern refused 33 real
+genes, 30 apicoplast and 3 mitochondrial. Eight phenotype tracks, with the genes each reaches and the genes
+its screen could answer for (a call of No power / No data / Insufficient data is kept as itself):
+
+| Track | Screen | Measured | Answered |
+|---|---|---:|---:|
+| blood | Bushell 2017 | 2,901 | 2,825 |
+| male_gametocyte | Russell 2023 | 1,032 | 878 |
+| female_gametocyte | Russell 2023 | 1,032 | 858 |
+| male_fertility | Sayers 2024 | 1,245 | 1,135 |
+| female_fertility | Sayers 2024 | 1,245 | 1,092 |
+| oocyst | Stanway 2019 | 1,357 | 820 |
+| sporozoite | Stanway 2019 | 1,357 | 860 |
+| liver | Stanway 2019 | 1,354 | 810 |
+
+* **WP6 acceptance still holds:** `pb_transferred_phenotype` equals the projection of this space through the
+  named orthologs for all 2,395 Pf genes it reaches (0 differ); 40 further Pf genes carry a transfer not
+  reached from these orthologs, as before.
+* **Benchmark unchanged:** piggyBac mutagenesis index of the named ortholog separates essential from
+  dispensable berghei knockouts at AUC 0.789 (1,964 genes, 1,153 essential).
+* **The two blood-stage deposits agree:** 2,565 genes carry both the published class and the database's
+  call; 2,564 are identical and growth rates agree to 0.036. The single exception is AP2-SP3
+  (PBANKA_1121800), essential in the supplement and "Insufficient data" in the database at the same growth
+  rate with a standard deviation of 0.27 -- a curation difference, listed by the build. The database reaches
+  339 genes the supplement does not; the supplement reaches none the database misses.
+* **Annotation verified, not assumed:** every gene has a PlasmoDB-68 product and a canonical identifier.
+  PlasmoGEM's own copy of the annotation differs in wording for 2,837 of the 4,853 genes both name, but
+  2,430 of those are placeholder against placeholder and 368 a name against a placeholder; only 39 are two
+  substantive names, and each is the same protein said differently (ARP1 / actin-related protein, P230 /
+  6-cysteine protein). There is no gene the two call a different protein. The space keeps the PlasmoDB term.
+* **Pack built and opened on its own:** `parascape_Pb_2026.12.03.zip`, 391 KiB, sha256 `2b0a5c5e…`,
+  installed into a fresh state directory, node table byte-identical, graph validated, notice present. Every
+  measurement column is licensed `G` (public deposit, redistributed with its accession and paper); the gene
+  build is `O`. `Pb` now appears in `space_catalogue` with its state instead of being hidden -- Cp is still
+  missing from that list and should join it when a Cryptosporidium pack exists.
+* **Provenance:** five new registry records, `pb_plasmogem_blood`, `pb_plasmogem_gametocyte`,
+  `pb_plasmogem_fertility`, `pb_plasmogem_transmission`, `pb_plasmogem_resource`, the first datasets to name
+  a space that is distributed as a pack (`datasets.declared_organisms`). The three `pf_*_transfer` records
+  stay: a transfer is still what the falciparum columns hold.
+
+**What the native arm recovers that a transfer cannot represent.** 2,911 berghei genes carry PlasmoGEM data;
+463 of them name no falciparum ortholog, and the 1,147 measurements on those genes can appear in no
+falciparum column. 117 of the 2,578 published blood-stage mutants are in that group (the 130 of the
+supplement, less the 13 whose identifiers the annotation no longer carries). Two screens have no falciparum
+counterpart at all: gametocyte development and the two mosquito transitions, 4,778 measurements. Nothing is
+lost to ambiguity -- Table S1 names one falciparum gene per berghei gene with no collisions, so the transfer
+collapses nothing; the loss is entirely genes with no ortholog and screens with no column.
+
+**Still open.** The pack is built but not published to Hugging Face (instruction 99 step 2 covers that). The
+database's unpublished "blood stage growth 2" track (318 vectors with 3 kb homology arms) is deliberately
+left out: a pack column needs a paper. No berghei expression exists here, so the organism comparison of
+`distinguishing.py` cannot yet use this arm (see `results/berghei_space_2026_12_03/` and the note filed with
+this work for what a berghei RNA snapshot would need).
+
 ## WP4 started 2026-11-09: the rat and cat spaces -- and a wrong assumption corrected
 
 **These were recorded as blocked behind the VEuPathDB login for weeks, and they never were.** A rat and a cat

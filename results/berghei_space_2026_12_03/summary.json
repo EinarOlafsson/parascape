@@ -1,0 +1,231 @@
+{
+ "genes": 4945,
+ "columns": [
+  "gene_id",
+  "knockout_vector",
+  "pf_ortholog",
+  "pgem_blood_call",
+  "pgem_blood_sd",
+  "pgem_blood_value",
+  "pgem_female_fertility_call",
+  "pgem_female_fertility_sd",
+  "pgem_female_fertility_value",
+  "pgem_female_gametocyte_call",
+  "pgem_female_gametocyte_sd",
+  "pgem_female_gametocyte_value",
+  "pgem_liver_call",
+  "pgem_liver_sd",
+  "pgem_liver_value",
+  "pgem_male_fertility_call",
+  "pgem_male_fertility_sd",
+  "pgem_male_fertility_value",
+  "pgem_male_gametocyte_call",
+  "pgem_male_gametocyte_sd",
+  "pgem_male_gametocyte_value",
+  "pgem_oocyst_call",
+  "pgem_oocyst_sd",
+  "pgem_oocyst_value",
+  "pgem_sporozoite_call",
+  "pgem_sporozoite_sd",
+  "pgem_sporozoite_value",
+  "plasmogem_confidence",
+  "plasmogem_growth_rate",
+  "plasmogem_name",
+  "plasmogem_phenotype",
+  "plasmogem_product",
+  "plasmogem_rgr_ci_high",
+  "plasmogem_rgr_ci_low",
+  "product",
+  "protein_length"
+ ],
+ "version": "2026.12.03",
+ "pack_sha256": "2b0a5c5e67e65584403afc87ba47a596e16edeb1167de8168d8f0891e1ecee86",
+ "acceptance": {
+  "pf_genes_carrying_transfer": 2435,
+  "reached_from_pb_space": 2395,
+  "identical": 2395,
+  "differing": 0
+ },
+ "benchmark": {
+  "genes": 1964,
+  "essential": 1153,
+  "auc": 0.789
+ },
+ "annotation": {
+  "genes": 4945,
+  "with_a_plasmodb_product": 4945,
+  "comparable": 4853,
+  "identical": 2016,
+  "differing": 2837,
+  "differing_examples": [
+   [
+    "PBANKA_0000301",
+    "fam-b protein",
+    "conserved rodent malaria protein, unknown function"
+   ],
+   [
+    "PBANKA_0000600",
+    "PIR protein",
+    "BIR protein"
+   ],
+   [
+    "PBANKA_0001601",
+    "fam-a protein",
+    "Pb-fam-1 protein"
+   ],
+   [
+    "PBANKA_0006300",
+    "PIR protein",
+    "BIR protein"
+   ],
+   [
+    "PBANKA_0007401",
+    "PIR protein",
+    "BIR protein"
+   ],
+   [
+    "PBANKA_0007501",
+    "fam-a protein",
+    "Pb-fam-1 protein"
+   ],
+   [
+    "PBANKA_0100021",
+    "fam-b protein",
+    "Plasmodium exported protein, unknown function"
+   ],
+   [
+    "PBANKA_0100061",
+    "fam-c protein",
+    "conserved rodent malaria protein, unknown function"
+   ]
+  ],
+  "identifier_regex": "PBANKA_(?:\\d{7}|API\\d{5}|MIT\\d{5})",
+  "canonical": true,
+  "release": "PlasmoDB-68 PbergheiANKA annotated proteins",
+  "differing_both_generic": 2430,
+  "differing_one_generic": 368,
+  "differing_two_substantive_names": 39,
+  "substantive_examples": [
+   [
+    "PBANKA_0209300",
+    "actin-related protein ARP1",
+    "actin-related protein"
+   ],
+   [
+    "PBANKA_0306000",
+    "6-cysteine protein P230p",
+    "6-cysteine protein"
+   ],
+   [
+    "PBANKA_0306100",
+    "6-cysteine protein P230",
+    "6-cysteine protein"
+   ],
+   [
+    "PBANKA_0501100",
+    "early transcribed membrane protein",
+    "early transcripted membrane protein"
+   ],
+   [
+    "PBANKA_0501200",
+    "early transcribed membrane protein",
+    "up-regulated in infective sporozoites"
+   ],
+   [
+    "PBANKA_0514900",
+    "ookinete surface protein P28",
+    "28 kDa ookinete surface protein"
+   ],
+   [
+    "PBANKA_0515000",
+    "ookinete surface protein P25",
+    "25 kDa ookinete surface antigen precursor"
+   ],
+   [
+    "PBANKA_0516600",
+    "leucine-rich repeat protein 1",
+    "leucine-rich repeat protein"
+   ]
+  ]
+ },
+ "recovery": {
+  "genes_with_any_plasmogem_data": 2911,
+  "genes_with_no_falciparum_ortholog": 463,
+  "measurements_on_those_genes": 1147,
+  "per_track_on_those_genes": {
+   "blood": 456,
+   "male_gametocyte": 95,
+   "female_gametocyte": 95,
+   "male_fertility": 108,
+   "female_fertility": 108,
+   "oocyst": 96,
+   "sporozoite": 96,
+   "liver": 93
+  },
+  "falciparum_genes_two_or_more_berghei_genes_map_to": 0,
+  "berghei_genes_in_those_groups": 0,
+  "tracks_no_falciparum_column_carries": [
+   "male_gametocyte",
+   "female_gametocyte",
+   "oocyst",
+   "sporozoite"
+  ],
+  "measurements_in_those_tracks": 4778,
+  "blood_growth_rates_on_those_genes": 117,
+  "blood_rows_only_the_published_supplement_reaches": 0,
+  "supplement_rows_without_a_named_ortholog": 117,
+  "total_measurements": 11523
+ },
+ "measured": {
+  "blood": 2901,
+  "male_gametocyte": 1032,
+  "female_gametocyte": 1032,
+  "male_fertility": 1245,
+  "female_fertility": 1245,
+  "oocyst": 1357,
+  "sporozoite": 1357,
+  "liver": 1354
+ },
+ "answered": {
+  "blood": 2825,
+  "male_gametocyte": 878,
+  "female_gametocyte": 858,
+  "male_fertility": 1135,
+  "female_fertility": 1092,
+  "oocyst": 820,
+  "sporozoite": 860,
+  "liver": 810
+ },
+ "blood_agreement": {
+  "in_both": 2565,
+  "same_class": 2564,
+  "differing_class": 1,
+  "max_growth_rate_difference": 0.0357,
+  "median_growth_rate_difference": 0.00012,
+  "in_the_database_only": 339,
+  "in_the_supplement_only": 0,
+  "differing": [
+   [
+    "PBANKA_1121800",
+    "Essential",
+    "Insufficient data"
+   ]
+  ]
+ },
+ "installed": {
+  "genes": 4945,
+  "columns": 36,
+  "version": "2026.12.03",
+  "identical": true,
+  "notice": true,
+  "state": [
+   "ready",
+   "installed"
+  ]
+ },
+ "sha256": {
+  "proteome": "24b5472cf3c3b0d3fb8f6f4f3ed9e8ddeda4e2936d5156e8f9c466c7da7cb143",
+  "plasmogem": "b1d990663d8d8bf18ab48132c08afee178bbc07e4e7b902545a72c1dbd6e3a74",
+  "plasmogem_api_deposit": "0213a732144a60515411bb4297c79721d01965027552e949ac0f2cd390d3da0f"
+ }
+}
