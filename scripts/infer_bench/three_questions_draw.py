@@ -138,7 +138,7 @@ def circle_panel(fig, left, bottom, E, cols, cell=0.26, colname="class"):
     cb = fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), cax=cax)
     cb.set_label("$-$log$_{10}$ q", labelpad=12)
     cb.outline.set_linewidth(sfs.LINE_PT)
-    FS.circle_size_key(fig.add_axes([(left + len(cols) * cell + 0.62) / W,
+    FS.circle_size_key(fig.add_axes([(left + len(cols) * cell + 1.00) / W,
                                      (bottom + len(rows) * cell - 0.85) / H, 0.75 / W, 0.80 / H]),
                        scale, title="Genes")
     return ax, E
