@@ -39,6 +39,12 @@ import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.colors import Normalize  # noqa: E402
 
 OUT = "/media/carruthers/mnt2/parascape/paper_figs_v19"
+#: the corrected host-facing analysis (2026-12-03). The published `auc_positive` in the earlier run was
+#: a CALIBRATION measure despite its name, and 0.653 is the share of positives, which is the chance level
+#: for average precision, not for an AUC. The quantity that answers the biology is the positive-class
+#: AUC of the integrated model, 0.751, against a chance level of 0.5. READ, never recomputed.
+IDEAS = "/media/carruthers/mnt2/parascape/hostfacing_ideas_2026_12_03"
+HOST = V.HOST
 #: Einar, round 11: the networks use TEAL for the established set, and the panel title is teal too, so
 #: that nothing in a network can be confused with the blue of a confidence heatmap beside it.
 NET_KNOWN = TEAL                      # established member
@@ -418,7 +424,7 @@ def figure_s_host(D):
     W = 7.5
     nrow, cell, net = 2, 0.16, 2.15
     genes = new[:len(NODE_COLS)]
-    H = 0.22 + max(net + 0.30, 8 * cell + cell + 0.92) + 0.34 + 1.15 + 0.60 + 0.26
+    H = 0.22 + max(net + 0.30, 8 * cell + cell + 0.92) + 0.30 + 1.15 + 0.60 + 0.22
     fig = sfs.figure(W, H)
     t = H - 0.22
     # --- A/B the cluster and what the data types say, in the round-11 colour pattern
@@ -429,29 +435,117 @@ def figure_s_host(D):
     hx = 0.30 + net + 0.46
     letter(fig, hx - 0.30, t + 0.22, "B")
     cbar(fig, hx + len(genes) * cell + 0.10, t - 8 * cell, 0.07, 8 * cell)
-    # --- C what the candidates share
-    t2 = t - max(net + 0.30, 8 * cell + cell + 0.92) - 0.34
-    axc, rows = p_sptexel(fig, 0.72, t2 - 1.15, 1.15, D)
+    # --- C what the candidates share, on the same row as the cluster
+    cxp = 0.30 + net + 0.46 + len(genes) * cell + 1.06
+    axc, rows = p_sptexel(fig, cxp, t - 1.15, 1.15, D)
     key_in_axes(axc, [("random (ref.)", GREY), ("known", KNOWN_DARK), ("new", PROPOSED_LIGHT)],
                 "upper right")
-    letter(fig, 0.02, t2 + 0.20, "C")
-    # --- D per data type
-    dx = 0.72 + 6 * sfs.SLOT_IN + 0.72
-    axd, T = p_typerecovery(fig, dx, t2 - 1.15, 1.15, D)
-    letter(fig, dx - 0.56, t2 + 0.20, "D")
-    # --- E the negative, as ONE panel
-    ex = dx + len(T) * sfs.SLOT_IN + 0.62
-    axe, HF = p_hostnull(fig, ex, t2 - 1.15, 1.15, D)
-    letter(fig, ex - 0.50, t2 + 0.20, "E")
-    # --- F the false discovery rate of the positive calls
-    fx = ex + 1.15 + 0.56
-    axf, FT = p_hostfdr(fig, fx, t2 - 1.15, 1.15, D)
-    letter(fig, fx - 0.52, t2 + 0.20, "F")
+    letter(fig, cxp - 0.60, t + 0.22, "C")
+    # --- D-F the second row: what separates exported from secretory, and what it costs
+    t2 = t - max(net + 0.30, 8 * cell + cell + 0.92) - 0.30
+    axd, auc = p_secretory_auc(fig, 0.72, t2 - 1.15, 1.15, D)
+    letter(fig, 0.02, t2 + 0.20, "D")
+    ex = 0.72 + 8 * sfs.SLOT_IN + 0.84
+    axe, pres = p_prespecified(fig, ex, t2 - 1.15, 1.15, D)
+    letter(fig, ex - 0.64, t2 + 0.20, "E")
+    fx = ex + 9 * sfs.SLOT_IN + 0.82
+    axf, fdr = p_arm_fdr(fig, fx, t2 - 1.15, 1.15, D)
+    letter(fig, fx - 0.60, t2 + 0.20, "F")
     nums = {"cluster": cl, "known_in_cluster": len(kn), "candidates": len(new),
-            "shown": [gene_name(D, x) for x in genes],
-            "sptexel": rows, "data_types": T.round(3).to_dict("records"),
-            "fdr": FT.reset_index().round(4).to_dict("records")}
+            "shown": [gene_name(D, x) for x in genes], "sptexel": rows,
+            "secretory_auc": auc, "prespecified": pres, "arm_fdr": fdr}
     return fig, nums
+
+
+#: short names for the nine predictions that were written down in advance, with their direction
+PRESPEC_SHORT = {"invivo_minus_hff": "fit\u0394", "pn_ps": "pN/pS", "nonsynonymous_per_kb": "nsSNP",
+                 "transcript_r_MYR1": "MYR1", "mature_frac_plddt_below70": "disord",
+                 "lineage_specific": "linsp", "has_pf_ortholog": "PfOrth",
+                 "fit_invitro_hff": "invit", "ifng_minus_naive": "IFN\u0394"}
+
+
+def p_secretory_auc(fig, x, y, h, D):
+    """How well each data type, and all of them together, sorts an EXPORTED protein from one that only
+    travels the secretory route. Positive-class AUC on the `secretory` variant, where chance is 0.5.
+
+    This is the panel the earlier version got wrong: it reported a calibration measure (0.677) against
+    the share of positives (0.653), which are two different kinds of number. All the data together
+    reaches 0.751 and beats every single data type."""
+    A = pd.read_csv(os.path.join(IDEAS, "arm_summary.csv")).set_index("arm")
+    all_row = A.loc["all data (published: views, embedding and spreading)"]
+    T = pd.read_csv(os.path.join(HOST, "data_type_recovery.csv")).query("variant == 'secretory'")
+    T = T.sort_values("auc_positive", ascending=False)
+    names = ["all data"] + [TYPE_SHORT.get(t, t) for t in T["data_type"]]
+    vals = [float(all_row["auc"])] + list(T["auc_positive"].astype(float))
+    ax = sfs.cond_axes(fig, x, y, len(names), h)
+    for i, v in enumerate(vals):
+        ax.bar(i, v, sfs.BAR_FRAC, color=PARA, lw=0, zorder=2)
+    ax.plot([0, 0], [float(all_row["auc_lo"]), float(all_row["auc_hi"])], color="black",
+            lw=sfs.LINE_PT, solid_capstyle="butt", zorder=5)
+    ax.axhline(0.5, color=GREY, lw=1.0, ls=(0, (2, 1.5)), zorder=3)
+    ax.text(len(names) - 0.42, 0.515, "chance", ha="right", va="bottom", fontsize=sfs.FONT_PT,
+            color="black")
+    tilt(ax, names)
+    ax.tick_params(axis="x", pad=4.0)
+    ax.set_ylim(0, 0.9)
+    HS.ticks(ax, 0, 0.8, 5)
+    ax.set_ylabel("Exported vs secretory (AUC)", labelpad=2)
+    return ax, {"all_data": float(all_row["auc"]), "lo": float(all_row["auc_lo"]),
+                "hi": float(all_row["auc_hi"]), "p": float(all_row["p_value"]),
+                "by_type": dict(zip(T["data_type"], T["auc_positive"].astype(float)))}
+
+
+def p_prespecified(fig, x, y, h, D):
+    """Nine directional predictions, each written down in advance with its reason, each tested one-sided
+    and oriented so that above 0.5 is the predicted direction. ALL NINE came out the predicted way
+    (P = 0.012 on a joint permutation that carries the correlation between them; mean oriented AUC
+    0.570 against 0.500). NONE survives correction on its own (q = 0.079 at best), so the panel says
+    the biology is right in aggregate and too thin per gene."""
+    P = pd.read_csv(os.path.join(IDEAS, "prespecified.csv")).sort_values("auc_as_predicted",
+                                                                         ascending=False)
+    ax = sfs.cond_axes(fig, x, y, len(P), h)
+    for i, (_, r) in enumerate(P.iterrows()):
+        ax.bar(i, float(r["auc_as_predicted"]), sfs.BAR_FRAC, color=PARA, lw=0, zorder=2)
+        ax.plot([i, i], [float(r["auc_lo"]), float(r["auc_hi"])], color="black", lw=sfs.LINE_PT,
+                solid_capstyle="butt", zorder=5)
+    ax.axhline(0.5, color=GREY, lw=1.0, ls=(0, (2, 1.5)), zorder=3)
+    ax.text(len(P) - 0.42, 0.508, "chance", ha="right", va="bottom", fontsize=sfs.FONT_PT,
+            color="black")
+    tilt(ax, [PRESPEC_SHORT.get(f, str(f)[:6]) for f in P["feature"]])
+    ax.tick_params(axis="x", pad=4.0)
+    ax.set_ylim(0.36, 0.80)
+    HS.ticks(ax, 0.4, 0.8, 5)
+    ax.set_ylabel("Predicted direction (AUC)", labelpad=2)
+    return ax, P[["signal", "feature", "auc_as_predicted", "auc_lo", "auc_hi", "p_one_sided",
+                  "q_nine"]].round(4).to_dict("records")
+
+
+def p_arm_fdr(fig, x, y, h, D):
+    """Held-out false discovery rate of the secretory proteins each model calls exported, on genes it
+    never saw, against the 0.347 a model that knows nothing would reach. Only the integrated model's
+    interval sits wholly below that reference."""
+    F = pd.read_csv(os.path.join(IDEAS, "fdr_rows.csv"))
+    want = [("all data (published", "all data"), ("new signals combined", "new sig."),
+            ("polymorphism", "polym."), ("disorder_after_sp", "disord."),
+            ("export_machinery", "export"), ("fitness_levels", "fitness")]
+    ax = sfs.cond_axes(fig, x, y, len(want), h)
+    rows = []
+    for i, (key, short) in enumerate(want):
+        r = F[F["result"].str.contains(key, regex=False)].iloc[0]
+        ax.bar(i, 100 * float(r["fdr"]), sfs.BAR_FRAC, color=PARA, lw=0, zorder=2)
+        ax.plot([i, i], [100 * float(r["fdr_lo"]), 100 * float(r["fdr_hi"])], color="black",
+                lw=sfs.LINE_PT, solid_capstyle="butt", zorder=5)
+        rows.append({"arm": short, "fdr": float(r["fdr"]), "lo": float(r["fdr_lo"]),
+                     "hi": float(r["fdr_hi"]), "calls": int(r["cases"])})
+    ax.axhline(34.7, color=GREY, lw=1.0, ls=(0, (2, 1.5)), zorder=3)
+    ax.text(len(want) - 0.42, 35.6, "no knowledge", ha="right", va="bottom", fontsize=sfs.FONT_PT,
+            color="black")
+    tilt(ax, [s_ for _k, s_ in want])
+    ax.tick_params(axis="x", pad=4.0)
+    ax.set_ylim(0, 60)
+    HS.ticks(ax, 0, 60, 5)
+    ax.set_ylabel("False discovery rate (%)", labelpad=2)
+    return ax, rows
 
 
 def _host_network_heat(fig, x, y, D, sub, kn, new, genes, net, cell):
