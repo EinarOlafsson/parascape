@@ -230,17 +230,27 @@ def low_complexity(sequence: str, window: int = LOW_COMPLEXITY_WINDOW,
     """The share of residues inside a window whose residue entropy is below `entropy`.
 
     A plain, testable stand-in for SEG: a window of 20 residues made of three amino acids has an
-    entropy near 1.5, a window of ordinary protein near 3.
+    entropy near 1.5, a window of ordinary protein near 3. Every window is counted at once from the
+    cumulative residue counts; counting each window with its own Counter was the slowest thing in a
+    whole-proteome read by a wide margin.
     """
     s = "".join(c for c in str(sequence).upper() if c in AMINO)
     if len(s) < window:
         return 0.0
+    code = np.frombuffer(s.encode("ascii"), dtype=np.uint8)
+    index = np.full(256, -1, int)
+    for j, a in enumerate(AMINO):
+        index[ord(a)] = j
+    hot = np.zeros((len(s) + 1, len(AMINO)), np.int32)
+    np.add.at(hot[1:], (np.arange(len(s)), index[code]), 1)
+    cum = np.cumsum(hot, axis=0)
+    counts = (cum[window:] - cum[:-window]).astype(float)        # windows x 20
+    p = counts / window
+    with np.errstate(divide="ignore", invalid="ignore"):
+        h = -np.nansum(np.where(p > 0, p * np.log2(p), 0.0), axis=1)
     flagged = np.zeros(len(s), bool)
-    for i in range(len(s) - window + 1):
-        c = np.array(list(Counter(s[i:i + window]).values()), float)
-        p = c / c.sum()
-        if -(p * np.log2(p)).sum() < entropy:
-            flagged[i:i + window] = True
+    for start in np.flatnonzero(h < entropy):
+        flagged[start:start + window] = True
     return float(flagged.mean())
 
 
@@ -248,8 +258,14 @@ def sequence_frame(data: FeatureData, genes) -> pd.DataFrame:
     """Every sequence feature for `genes`: composition, the gene-table flags and a disorder proxy."""
     rows = []
     nodes = data.nodes
+    cache = getattr(data, "_feature_cache", None)
+    if cache is None:
+        cache = data._feature_cache = {}
     for g in genes:
         g = str(g)
+        if g in cache:
+            rows.append(cache[g])
+            continue
         row = {"gene_id": g}
         row.update(composition(data.sequences.get(g, "")))
         if nodes is not None and g in nodes.index:
@@ -262,6 +278,7 @@ def sequence_frame(data: FeatureData, genes) -> pd.DataFrame:
             if not np.isfinite(plddt):
                 plddt = pd.to_numeric(r.get("af3_mean_plddt"), errors="coerce")
             row["disorder proxy (100 - mean pLDDT)"] = 100 - plddt if np.isfinite(plddt) else np.nan
+        cache[g] = row
         rows.append(row)
     return pd.DataFrame(rows).set_index("gene_id")
 
