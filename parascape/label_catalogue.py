@@ -93,8 +93,37 @@ ENTRIES: dict = {
         left_out="the whole place view and every lopit column"),
     "host-facing (papers)": dict(
         evidence=PAPERS, sources=("literature_affinage",), column="lit_host_facing",
-        made="Host-facing by a paper finding; 'not host-facing' only for genes some paper studied.",
+        made=("Host-facing by a paper finding (72 genes); 'not host-facing' only for genes some paper "
+              "studied (679). KNOWN DEFECT (Einar, 2026-12-03): the negative class is the ABSENCE of a "
+              "reported finding, not evidence that the protein stays inside the parasite, so it holds "
+              "unrecognised positives and the calls reach a median calibrated chance of being right of "
+              "0.57 against 0.92-0.97 for every other label. Rebuilt in "
+              "`parascape.host_facing_label`; use the entries below instead."),
         left_out="nothing (no feature is read from papers)"),
+    "host-facing (evidence-backed negatives)": dict(
+        evidence=OBSERVED, sources=("literature_affinage", "lopit_tgon", "pvm_proximity"),
+        column="parascape.host_facing_label.label(..., 'union')",
+        made=("`host_facing_label.DEFINITION`: a protein, or a cleaved part of it, found beyond the "
+              "parasite plasma membrane facing the host. Positive (81): Einar's 2026-11-04 review of 140 "
+              "published claims, experimental GO host-cell components, published host-protein "
+              "interactions, and the literature run's host-facing findings. Negative (520): the same "
+              "review's rejected dense granule and PV proteins, the curated gold negatives, and Barylyuk "
+              "2020 hyperLOPIT markers of niches inside the parasite or resident in the secretory route "
+              "(`host_facing_label.NICHE_VERDICT`). Markers of dense granules, rhoptries, micronemes, the "
+              "apical complex, endomembrane vesicles and the plasma membrane are NOT negatives."),
+        left_out=("the whole place view and every lopit column (most negatives come from a hyperLOPIT "
+                  "marker), PVM proximity labelling, the host-transcription effector screen, "
+                  "organelle-surface proximity labelling, n_host_targets and n_proximity_partners")),
+    "host-facing (secretory route only)": dict(
+        evidence=OBSERVED, sources=("literature_affinage", "pvm_proximity"),
+        column="parascape.host_facing_label.label(..., 'secretory')",
+        made=("The same positives (81) against the curated and gold negatives ALONE (43): proteins of the "
+              "secretory route whose published localisation stops at the parasite surface, in the vacuole "
+              "or in its membrane. No hyperLOPIT marker is used, so the label does not restate the niche "
+              "and the question it asks is the biological one: among proteins that are secreted at all, "
+              "which reach the host?"),
+        left_out=("PVM proximity labelling, the host-transcription effector screen, organelle-surface "
+                  "proximity labelling, n_host_targets and n_proximity_partners")),
     "interaction module (STRING, measured in Toxoplasma)": dict(
         evidence=OBSERVED, sources=("string_tgon_measured",), column="node column (interaction_labels.COLUMNS)",
         made=("STRING v12.0 T. gondii VEG pairs with Toxoplasma's own experimental or curated-database "
