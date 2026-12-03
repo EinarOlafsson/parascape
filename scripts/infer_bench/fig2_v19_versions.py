@@ -355,7 +355,6 @@ def p_auc(fig, nums, left, top, height=1.20, ylabel=None):
         a_k = CE.rank_curve_auc(q["rank"], q["known"])
         ax.bar(2 * i, a_r, sfs.BAR_FRAC, color=GREY, alpha=sfs.ALPHA, lw=0)
         ax.bar(2 * i + 1, a_k, sfs.BAR_FRAC, color=PARA, alpha=sfs.ALPHA, lw=0)
-        ax.text(2 * i + 1, a_k + 0.015, "%.2f" % a_k, ha="center", va="bottom", fontsize=sfs.FONT_PT)
         V4.group_line(ax, 2 * i, 2 * i + 1, PAIR_NAMES[name], 0.06, rotation=45)
         nums["auc"][PAIR_NAMES[name]] = {"known": round(a_k, 3), "random": round(a_r, 3)}
     ax.set_xticks([])
@@ -606,9 +605,6 @@ def v09(nums):
     for i, r in C.iterrows():
         axb.barh(i, r["held_out_right"], 0.5, color=PARA, alpha=sfs.ALPHA, lw=0)
         axb.barh(i, r["negative_chance_rate"], 0.5, color=GREY, alpha=sfs.ALPHA, lw=0)
-        if i:
-            axb.text(r["held_out_right"] + 0.015, i, "%.2f" % r["held_out_right"], ha="left",
-                     va="center", fontsize=sfs.FONT_PT)
     HS.ticks(axb, 0, 1.0, 5, axis="x", fmt="%.2g")
     axb.set_yticks([])
     axb.set_xlabel("Held-out genes predicted right")

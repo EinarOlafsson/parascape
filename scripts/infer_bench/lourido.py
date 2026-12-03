@@ -75,11 +75,12 @@ def upset(ax_bar, ax_mat, values, columns, rows, colours, *, counts=None, row_co
     if ylim:
         ax_bar.set_ylim(*ylim)
     top = ax_bar.get_ylim()[1]
-    if counts is not False:
-        # the count above every bar (section 0.1): a token, not a sentence
+    if counts:
+        # Only when the caller explicitly asks. Einar, 2026-12-03 (round 11): never a number on
+        # top of a bar -- a p value is fine, a count or the bar height is not. That overrides the
+        # survey, which records him printing counts above bars in eLife 85654 Fig 1E.
         for j, v in enumerate(values):
-            txt = (bar_label_fmt % v) if counts is None else str(counts[j])
-            ax_bar.text(j, min(v, top) + 0.015 * top, txt, ha="center", va="bottom",
+            ax_bar.text(j, min(v, top) + 0.015 * top, str(counts[j]), ha="center", va="bottom",
                         fontsize=sfs.FONT_PT, rotation=90)
     ax_bar.set_xticks([])
     # the membership matrix
@@ -271,7 +272,7 @@ def callout(ax, entries, *, title=None, colour="#000000", line_h=1.0):
 
 
 def known_proposed_bars(ax, names, known, proposed, *, hue_known=KNOWN_DARK,
-                        hue_proposed=PROPOSED_LIGHT, totals=True):
+                        hue_proposed=PROPOSED_LIGHT, totals=False):
     """Stacked counts per class, ESTABLISHED DARK and NEWLY PROPOSED LIGHT, one hue.
 
     hyperLOPIT Fig 3B verbatim (section 5): "Marker proteins ... are indicated in a dark color,
@@ -285,6 +286,7 @@ def known_proposed_bars(ax, names, known, proposed, *, hue_known=KNOWN_DARK,
     ax.bar(x, proposed, sfs.BAR_FRAC, bottom=known, color=hue_proposed, alpha=sfs.ALPHA, lw=0)
     ax.set_xlim(-0.5, len(names) - 0.5)
     if totals:
+        # kept only for callers that opt in; the house rule is no number on top of a bar (round 11)
         top = ax.get_ylim()[1]
         for i, t in enumerate(known + proposed):
             ax.text(i, t + 0.015 * top, "%d" % t, ha="center", va="bottom", fontsize=sfs.FONT_PT,

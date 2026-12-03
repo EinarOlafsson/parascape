@@ -321,9 +321,7 @@ def p_auprc_pooled(fig, nums, left, top, height=1.10):
     ax = sfs.cond_axes(fig, left, top - height, len(methods), height)
     ax.set_ylim(0, 1.0)
     for i, (m, col) in enumerate(V7.CURVES):
-        v = float(AP[(m, "all labels")])
-        ax.bar(i, v, sfs.BAR_FRAC, color=col, alpha=sfs.ALPHA, lw=0)
-        ax.text(i, v + 0.015, "%.2f" % v, ha="center", va="bottom", fontsize=sfs.FONT_PT)
+        ax.bar(i, float(AP[(m, "all labels")]), sfs.BAR_FRAC, color=col, alpha=sfs.ALPHA, lw=0)
     HS.ticks(ax, 0, 1.0, 5, axis="y", fmt="%.2g")
     ax.set_ylim(0, 1.0)
     ax.set_xticks(range(len(methods)))
@@ -373,14 +371,14 @@ def p_auprc_heatmap(fig, nums, left, top, cell=0.20, show=None):
     return cell * len(labels) + 0.14 + rh * len(rows)
 
 
-def p_known_proposed(fig, nums, left, top, height=1.15, totals=True):
+def p_known_proposed(fig, nums, left, top, height=1.15, totals=False):
     """hyperLOPIT Fig 3B verbatim: established DARK, newly proposed LIGHT, one hue."""
     K = d("kp")
     ax = sfs.cond_axes(fig, left, top - height, len(K), height)
     ax.set_ylim(0, float((K["known"] + K["proposed"]).max()) * 1.22)
     LO.known_proposed_bars(ax, list(K.index), K["known"], K["proposed"], totals=totals)
-    HS.ticks(ax, 0, 1000, 5, axis="y", fmt="%d")
-    ax.set_ylim(0, 1050)
+    HS.ticks(ax, 0, 600, 4, axis="y", fmt="%d")
+    ax.set_ylim(0, 700)
     ax.set_xticks(range(len(K)))
     ax.set_xticklabels([COMP[i] for i in K.index], rotation=90)
     ax.set_ylabel("Proteins")
@@ -402,7 +400,7 @@ def p_callouts(fig, nums, left, top, width=1.25, per_col=14, compartment="apical
         nm = idt["gene_name"].get(r["gene_id"])
         prod = str(idt["product"].get(r["gene_id"], ""))
         short = r["gene_id"].replace("TGME49_", "")
-        txt = f"{short} ({nm})" if isinstance(nm, str) and nm.strip() else short
+        txt = nm.strip() if isinstance(nm, str) and nm.strip() else short
         status = "unknown" if ("hypothetical" in prod.lower()) else "role"
         ent.append((txt, status))
     ax = sfs.free_axes(fig, left, top - 0.17 * (len(ent) + 1), width, 0.17 * (len(ent) + 1),
