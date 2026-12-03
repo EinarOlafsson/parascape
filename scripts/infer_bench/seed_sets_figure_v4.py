@@ -133,8 +133,9 @@ def panel_a(fig, left, bottom, size, data) -> tuple:
         counts[name] = step(ax, values, color, label=name)
         for v in values:
             rows.append({"family": name, "pool_outranked_pct": float(v) * 100})
-    ax.set_xlim(0, 100)
-    ax.set_ylim(0, 1.02)
+    # a curve that reaches 100 % must sit inside the frame, not on the spine
+    ax.set_xlim(0, 103)
+    ax.set_ylim(0, 1.03)
     ax.set_xlabel("Candidate pool outranked (%)", labelpad=2)
     ax.set_ylabel("Genes (cumulative fraction)", labelpad=2)
     ax.legend(loc="upper left", frameon=False, fontsize=sfs.SMALL_PT, handlelength=1.4,

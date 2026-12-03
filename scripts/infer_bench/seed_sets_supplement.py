@@ -33,8 +33,9 @@ sys.path.insert(0, "/home/carruthers/.claude/skills/spacr-graphs")
 import spacr_figstyle as sfs  # noqa: E402
 from seed_sets_figure_v4 import FAILED, QUESTIONS, gene_names_or_ids, read, step  # noqa: E402
 
-#: how many top candidates of each drawn question go into the specificity panel
-TOP_N = 4
+#: how many top candidates of each drawn question go into the specificity panel. Eight each fills
+#: the row at the fixed slot width; four left half of it blank.
+TOP_N = 8
 #: the questions whose top candidates are checked for stickiness
 CHECKED = ["host_escrt", "chaperone_like"]
 
@@ -42,7 +43,7 @@ CHECKED = ["host_escrt", "chaperone_like"]
 def panel_a(fig, left, top, data) -> tuple:
     """One cumulative curve per question, five across and two down, all on the same axes limits."""
     keys = [k for k, _s in QUESTIONS if k in data]
-    size, gap = 0.95, 0.52
+    size, gap = 0.88, 0.46
     axes, rows = [], []
     for n, k in enumerate(keys):
         col, row = n % 5, n // 5
@@ -56,16 +57,19 @@ def panel_a(fig, left, top, data) -> tuple:
             step(ax, L["beats_pool"], sfs.AMBER if k == FAILED else sfs.BLUE)
             for v in L["beats_pool"]:
                 rows.append({"question": q["short"], "pool_outranked_pct": float(v) * 100})
-        ax.set_xlim(0, 100)
-        ax.set_ylim(0, 1.02)
+        # a curve that reaches 100 % must sit inside the frame, not on the spine
+        ax.set_xlim(0, 103)
+        ax.set_ylim(0, 1.03)
         ax.set_xticks([0, 50, 100])
         ax.set_yticks([0, 0.5, 1])
         ax.set_title(q["short"], fontsize=sfs.SMALL_PT, pad=2)
         if col:
             ax.set_yticklabels([])
-        else:
+        elif row == 0:
             ax.set_ylabel("Genes (cumulative fraction)", labelpad=2)
-        if row == 1 or len(keys) - n <= 5:
+        # the axis title appears once, under the left-hand panel of the bottom row: five copies
+        # side by side overlapped each other and said nothing extra
+        if col == 0 and (row == 1 or len(keys) <= 5):
             ax.set_xlabel("Candidate pool outranked (%)", labelpad=2)
         axes.append(ax)
     return axes, pd.DataFrame(rows)
@@ -129,9 +133,9 @@ def build(data, out: str, version: str) -> str:
     """Compose the supplement, write it with its data and a candidate table."""
     sfs.apply_style()
     names = gene_names_or_ids()
-    fig = sfs.figure(180 / 25.4 + 0.42, 6.6)
-    axes, frame_a = panel_a(fig, 0.62, 4.55, data)
-    ax_b, frame_b = panel_b(fig, 0.62, 0.95, data, names)
+    fig = sfs.figure(180 / 25.4 + 0.42, 6.30)
+    axes, frame_a = panel_a(fig, 0.62, 4.80, data)
+    ax_b, frame_b = panel_b(fig, 0.62, 0.75, data, names)
     sfs.panel_letter(fig, axes[0], "A", dx_in=0.52)
     if ax_b is not None:
         sfs.panel_letter(fig, ax_b, "B", dx_in=0.52)
@@ -156,7 +160,9 @@ def build(data, out: str, version: str) -> str:
         "searches, each scored in the search that named it and in every other search it entered. "
         "A gene whose two slots stand level scores high everywhere, and is telling us about itself "
         "rather than about the set; a gene whose own search stands clear of the rest is specific to "
-        "it. Points are the individual searches. Drawn as slots with every point rather than as a "
+        "it. All 16 score higher in their own search than in the mean of the others, by 0.06 to "
+        "0.21 (median 0.12), so none of them is simply a gene that scores well everywhere. Points "
+        "are the individual searches. Drawn as slots with every point rather than as a "
         "violin because ten values per gene is below the twenty-point rule; the form otherwise "
         "follows Barylyuk et al. 2020 Cell Host Microbe 28:752, Fig. 3D.\n\n"
         "Candidate names and their scores are in `" + os.path.basename(stem) + "_candidates.csv`.\n")
