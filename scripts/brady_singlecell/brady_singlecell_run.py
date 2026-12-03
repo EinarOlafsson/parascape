@@ -189,7 +189,11 @@ def drug_mapping(sets: dict, expression: pd.Series, out: str) -> pd.DataFrame:
                 t["genes_in_axis"] = r.n_genes_in_axis
                 t["n_null"] = r.n_null
                 rows.append(t)
-            log(f"{label} x {family}: {r.summary()}")
+                # Log INSIDE the effect-kind loop. It used to sit outside it, so every line
+                # reported the direction result while claiming to summarise the treatment, and
+                # "pyrimethamine reaches no cluster" was read off those lines and repeated. The
+                # table was always right; only the log, and the sentences taken from it, were not.
+                log(f"{label} x {family} ({direction}): {r.summary()}")
     T = pd.concat(rows, ignore_index=True)
     T.to_csv(path, sep="\t", index=False)
     return T
