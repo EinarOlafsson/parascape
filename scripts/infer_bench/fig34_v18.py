@@ -45,6 +45,8 @@ from parascape import figstyle as FS  # noqa: E402
 from parascape import inference_findings as IF  # noqa: E402
 
 OUT = "/media/carruthers/mnt2/parascape/paper_figs_v16"
+#: the rebuilt host-facing label (nightly a3510bea); its numbers are READ, never recomputed here
+HOSTFACING = "/media/carruthers/mnt2/parascape/hostfacing_2026_12_03/figure_4_host_facing_numbers.csv"
 DATA = os.path.join(OUT, "data")
 F15.DATA, F15.OUT = DATA, OUT
 V4, V5, sfs = F15.V4, F15.V5, F15.sfs
@@ -210,6 +212,38 @@ def type_heat(ax, D, label, genes, cell=HEAT_CELL):
     return pd.DataFrame(M.T, index=genes, columns=[TYPE_SHORT[t] for t in TYPES] + ["All"])
 
 
+#: three supports keep a size key short enough to sit under its own colour bar
+HEAT_KEY = (1, 100, 1000)
+
+
+def heat_legend(fig, left, bottom, height, scale, bar_w=0.07, key_w=0.62, key_h=0.50, gap=0.36):
+    """A heatmap's OWN legend, aligned with it (round 8, 2026-12-03): the colour bar shares the matrix
+    top and bottom edges, and the size key sits directly beneath it, flush with its left edge."""
+    colourbar(fig, (left, bottom, bar_w, height))
+    # the "not tested" mark is explained once, in the figure's own legend line, so every key can be short
+    size_key(fig, left, bottom - gap - key_h, key_w, key_h, scale, "Measurements", supports=HEAT_KEY,
+             untested_mark=None)
+
+
+def heat_legend_below(fig, left, bottom, width, scale, bar_h=0.07, key_h=0.54, gap=0.10):
+    """The same legend where there is no room to the right of the matrix: a horizontal colour bar of the
+    matrix's own WIDTH directly below it, with the size key beneath that."""
+    import matplotlib
+    cax = fig.add_axes(sfs._rect(fig, left, bottom, width, bar_h))
+    cb = fig.colorbar(matplotlib.cm.ScalarMappable(norm=Normalize(0, 1), cmap=CMAP), cax=cax,
+                      orientation="horizontal")
+    cb.set_ticks([0, 0.5, 0.8, 1])
+    cb.set_ticklabels(["0", "0.5", "0.8", "1"])
+    cb.outline.set_linewidth(sfs.LINE_PT)
+    cb.ax.tick_params(length=2, width=sfs.LINE_PT, pad=1.0)
+    cb.set_label("Confidence", labelpad=2)
+    cax._fs_n, cax._fs_kind = None, "other"
+    fig._fs_axes.append(cax)
+    size_key(fig, left, bottom - 0.46 - gap - key_h, 0.62, key_h, scale, "Measurements",
+             supports=HEAT_KEY, untested_mark=None)
+    return cb
+
+
 def colourbar(fig, rect):
     cb = V5.colourbar(fig, rect, CMAP, Normalize(0, 1), [0, 0.5, 0.8, 1], ["0", "0.5", "0.8", "1"], "Confidence")
     cb.ax.yaxis.set_label_position("right")
@@ -266,8 +300,8 @@ def figure3(nums):
     W = 7.5
     hB, labh, legh = 1.15, 0.45, 0.56
     nN, cellh = 1.30, 0.150
-    block = nN + 0.72
-    H = 0.22 + hB + labh + legh + 0.34 + 2 * block + 0.62
+    block = nN + 0.88
+    H = 0.22 + hB + labh + legh + 0.34 + 2 * block + 0.32
     fig = sfs.figure(W, H)
     t = H - 0.22
     legy = t - hB - labh - legh                      # top of the three legend lines
@@ -362,8 +396,10 @@ def figure3(nums):
         known, prop, g = group_network(axN, D, gid)
         axN.set_title(group_title(D, g), fontsize=sfs.FONT_PT, pad=1, loc="left")
         genes = prop[:9]
-        axH = circle_axes(fig, x0 + nN + 0.40, y0 - cellh * 8, len(genes), 8, cellh)
+        hx0 = x0 + nN + 0.40
+        axH = circle_axes(fig, hx0, y0 - cellh * 8, len(genes), 8, cellh)
         M = type_heat(axH, D, g["label"], genes, cellh)
+        heat_legend(fig, hx0 + len(genes) * cellh + 0.10, y0 - cellh * 8, cellh * 8, axH._fs_scale)
         letter(fig, x0 - 0.26, y0 + 0.22, "DEFG"[i])
         calls = C[(C["label"] == g["label"]) & C["gene_id"].isin(prop)].set_index("gene_id")
         nums["findings"].append({
@@ -375,13 +411,10 @@ def figure3(nums):
                        "conf_all": round(float(M.loc[p, "All"]), 3) if p in M.index else None,
                        "best_single": round(float(M.loc[p].drop("All").max()), 3) if p in M.index else None}
                       for p in prop]})
-    cby = 0.50
-    colourbar(fig, (W - 0.62, cby, 0.07, 0.95))
-    size_key(fig, W - 1.52, cby, 0.72, 0.95, axH._fs_scale, "Measurements", supports=TM_KEY)
-    HS.legend_line(fig, 0.12, 0.12,
-                [(NAVY, "known member")] + [(NOV_COL[c], "proposed " + NOV_SHORT[c]) for c in
-                                            ("new", "supported", "validated")] +
-                [(GREY, "- closest in profile"), ("black", "- crosslink or STRING")], "Networks:")
+    HS.legend_line(fig, 0.12, 0.10,
+                [(NAVY, "known")] + [(NOV_COL[c], NOV_SHORT[c]) for c in ("new", "supported", "validated")] +
+                [(GREY, "- closest in profile"), ("black", "- crosslink/STRING"),
+                 ("black", "\u00d7 not tested")], "Networks, proposed members:")
     return fig
 
 
@@ -395,7 +428,7 @@ def figure4(nums):
     nN, cellh = 1.30, 0.150
     row2n = 1.65
     H = (0.22 + hB + labh + legh + 0.34 + max(row2n, hB + labh + 0.30) + 0.34
-         + 8 * cellh + 0.58 + 0.28)
+         + 8 * cellh + 0.58 + 0.52)
     fig = sfs.figure(W, H)
     t = H - 0.22
 
@@ -443,6 +476,7 @@ def figure4(nums):
     cx = bx + nN + 0.42
     axC = circle_axes(fig, cx, t - 8 * cellh - 0.12, len(genes), 8, cellh)
     MC = type_heat(axC, D, g["label"], genes, cellh)
+    heat_legend_below(fig, cx, t - 8 * cellh - 0.12 - 0.62, len(genes) * cellh, axC._fs_scale)
     letter(fig, cx - 0.24, H - 0.02, "C")
     nov = novelty_of(D, g["label"])
     calls = C[(C["label"] == g["label"]) & C["gene_id"].isin(prop)]
@@ -454,23 +488,23 @@ def figure4(nums):
                  .to_dict("records")}
     nums["C"] = MC.round(3).to_dict("index")
 
-    # ---- D how well the host-facing score recovers known host-facing proteins (area under PR)
+    # ---- D how well the host-facing score recovers known host-facing proteins, on the rebuilt label
     t2 = legy - 0.34
-    B = pd.read_csv(os.path.join(DATA, "binary_scores_host_facing_papers.csv"))
-    B = B[B["known"].notna()]
-    pos = (B["known"] == "host-facing").to_numpy()
-    ap = IF.average_precision_ci(B["score"].to_numpy(float), pos, n_boot=500, seed=0)
-    axD = sfs.cond_axes(fig, 0.80, t2 - hB, 2, hB)
-    axD.bar(0, ap["chance"], sfs.BAR_FRAC, color=GREY, lw=0)
-    axD.bar(1, ap["average_precision"], sfs.BAR_FRAC, color=PARA, lw=0)
-    axD.plot([1, 1], [ap["lo"], ap["hi"]], color="black", lw=0.5, solid_capstyle="butt")
-    tilt(axD, ["random", "ParaScape"])
+    HF = pd.read_csv(HOSTFACING).query("section == 'prediction'")
+    HF = HF.pivot(index="variant", columns="name", values="value").astype(float)
+    variants = [("union", "union"), ("secretory", "secret.")]
+    axD = sfs.cond_axes(fig, 0.80, t2 - hB, len(variants), hB)
+    for i_, (v, _short) in enumerate(variants):
+        axD.bar(i_, HF.loc[v, "average_precision"], sfs.BAR_FRAC, color=PARA, lw=0)
+        axD.plot([i_ - sfs.BAR_FRAC / 2, i_ + sfs.BAR_FRAC / 2], [HF.loc[v, "chance_rate"]] * 2,
+                 color=GREY, lw=1.2, solid_capstyle="butt", zorder=4)
+    tilt(axD, [s_ for _v, s_ in variants])
     axD.tick_params(axis="x", pad=4.0)
-    axD.set_ylim(0, 0.8)
-    HS.ticks(axD, 0, 0.8, 5)
+    axD.set_ylim(0, 1.0)
+    HS.ticks(axD, 0, 1.0, 5)
     axD.set_ylabel("Area under precision-\nrecall curve", labelpad=2)
     letter(fig, 0.02, t2 + 0.20, "D")
-    nums["D"] = ap
+    nums["D"] = {v: {k: float(HF.loc[v, k]) for k in HF.columns} for v, _s in variants}
 
     # ---- E signs of a host-facing protein
     R = pd.read_csv(os.path.join(DATA, "host_evidence_rates.csv"))
@@ -511,14 +545,12 @@ def figure4(nums):
     ch = ch.assign(_n=(ch["verdict"] != "new").astype(int)).sort_values(["_n", "confidence"],
                                                                        ascending=[True, False])
     order = list(ch.index)[:22]
-    axG = circle_axes(fig, 0.58, t3 - 8 * cellh, len(order), 8, cellh)
+    axG = circle_axes(fig, 0.66, t3 - 8 * cellh, len(order), 8, cellh)
     MG = type_heat(axG, D, "host-facing (papers)", order, cellh)
     for tl, gname in zip(axG.get_xticklabels(), order):
         tl.set_color({"new": "black"}.get(ch.loc[gname, "verdict"], GREY))
     letter(fig, 0.02, t3 + 0.20, "G")
-    gx = 0.58 + len(order) * cellh + 0.35
-    colourbar(fig, (gx + 1.05, t3 - 8 * cellh - 0.10, 0.07, 0.95))
-    size_key(fig, gx, t3 - 8 * cellh - 0.10, 0.80, 0.95, axG._fs_scale, "Measurements", supports=TM_KEY)
+    heat_legend(fig, 0.66 + len(order) * cellh + 0.10, t3 - 8 * cellh, cellh * 8, axG._fs_scale)
     he = pd.read_csv(os.path.join(DATA, "host_evidence.csv")).set_index("gene_id")
     nov = novelty_of(D, "host-facing (papers)")
     nums["F"] = {"group": gh["group"], "cluster": int(g2["cluster"]), "known": int(g2["known"]),
@@ -528,10 +560,11 @@ def figure4(nums):
                      [p for p in prop if nov.get(p) == "new"])["signal_peptide"].astype(bool).sum()),
                  "proposed_new": int(sum(nov.get(p) == "new" for p in prop))}
     nums["G"] = MG.round(3).to_dict("index")
-    HS.legend_line(fig, 0.12, 0.12,
-                [(NAVY, "known member")] + [(NOV_COL[c], "proposed " + NOV_SHORT[c]) for c in
-                                            ("new", "supported", "validated", "questioned")] +
-                [(GREY, "- closest in profile"), ("black", "- crosslink")], "Networks:")
+    HS.legend_line(fig, 0.12, 0.10,
+                [(NAVY, "known")] + [(NOV_COL[c], NOV_SHORT[c]) for c in
+                                     ("new", "supported", "validated", "questioned")] +
+                [(GREY, "- closest in profile"), ("black", "- crosslink"),
+                 ("black", "\u00d7 not tested")], "Networks, proposed members:")
     return fig
 
 
