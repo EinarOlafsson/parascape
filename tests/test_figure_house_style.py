@@ -198,3 +198,103 @@ def test_a_violin_group_that_is_all_unknown_does_not_raise():
     """A category nobody measured is drawn as nothing, not as an exception or as a zero."""
     fig, ax = FS.figure(2, vertical=True)
     FS.violin(ax, [np.array([np.nan, np.nan]), np.array([1.0, 2.0, 3.0])], ["empty", "full"])
+
+
+# -------------------------------------------------------------------- circle-cell heatmaps
+# Einar, 2026-12-03: each heatmap cell is a circle, colour = the value, area = how much data
+# backs it. The rule that needed a test is the three-state one: a cell nothing could be
+# measured in must not look like a cell that was measured and came out null.
+def _circle_fig(values, support, **kw):
+    import matplotlib.colors as mcolors
+    V = np.asarray(values, float)
+    fig = plt.figure(figsize=(3, 3))
+    ax = FS.circle_heatmap_axes(fig, 0.4, 0.4, V.shape[1], V.shape[0], 0.26)
+    scale = FS.circle_heatmap(ax, V, support, plt.get_cmap("Blues"), mcolors.Normalize(0, 1), **kw)
+    return fig, ax, scale
+
+
+def circles(ax):
+    """The one PathCollection the circle heatmap draws, as (offsets, areas)."""
+    coll = [c for c in ax.collections][0]
+    return coll.get_offsets(), coll.get_sizes()
+
+
+def test_a_cell_that_could_not_be_tested_gets_no_circle():
+    fig, ax, _ = _circle_fig([[0.5, np.nan]], [[10, 10]])
+    off, _ = circles(ax)
+    assert len(off) == 1 and off[0][0] == 0
+
+
+def test_a_cell_that_was_tested_and_came_out_zero_keeps_its_full_size_circle():
+    # The confusion this exists to prevent: "nothing could be tested" (NaN) against "tested,
+    # the answer is zero" (0.0). The second is a circle whose size is its support, not a gap.
+    fig, ax, _ = _circle_fig([[1.0, 0.0, np.nan]], [[40, 40, 40]])
+    off, size = circles(ax)
+    assert len(off) == 2
+    assert size[0] == pytest.approx(size[1])
+
+
+def test_the_untested_cell_is_marked_so_it_is_not_read_as_an_empty_slot():
+    fig, ax, _ = _circle_fig([[0.5, np.nan]], [[10, 10]])
+    assert [t.get_text() for t in ax.texts] == ["×"]
+
+
+def test_circle_area_grows_with_the_support_and_never_leaves_the_cell():
+    fig, ax, scale = _circle_fig([[0.5, 0.5, 0.5]], [[1, 50, 400]])
+    _, size = circles(ax)
+    assert size[0] < size[1] < size[2]
+    biggest = 2 * np.sqrt(size.max() / np.pi)           # diameter, pt
+    assert biggest <= scale.cell_pt                      # circles never touch across cells
+
+
+def test_the_smallest_support_is_still_visible():
+    fig, ax, scale = _circle_fig([[0.5, 0.5]], [[1, 10000]])
+    _, size = circles(ax)
+    smallest = 2 * np.sqrt(size.min() / np.pi)
+    assert smallest >= 0.1 * scale.cell_pt
+
+
+def test_two_panels_can_share_one_size_scale():
+    _, _, a = _circle_fig([[0.5]], [[10]], support_max=500)
+    _, _, b = _circle_fig([[0.5]], [[10]], support_max=500)
+    assert a.area(10) == pytest.approx(b.area(10))
+
+
+def test_every_circle_carries_the_hairline_that_keeps_a_pale_cell_visible():
+    fig, ax, _ = _circle_fig([[0.0]], [[100]])
+    coll = ax.collections[0]
+    assert coll.get_linewidths()[0] > 0
+
+
+def test_the_grid_stays_square_so_the_matrix_still_reads_as_a_matrix():
+    fig = plt.figure(figsize=(4, 4))
+    ax = FS.circle_heatmap_axes(fig, 0.4, 0.4, 5, 3, 0.26)
+    pos = ax.get_position()
+    w, h = pos.width * 4, pos.height * 4
+    assert (w / 5) == pytest.approx(h / 3, rel=1e-6)
+
+
+def test_the_size_key_uses_the_same_scale_as_the_cells():
+    fig, ax, scale = _circle_fig([[0.5, 0.5]], [[3, 300]])
+    kax = fig.add_axes([0.7, 0.1, 0.2, 0.5])
+    FS.circle_size_key(kax, scale, [3, 300])
+    key_sizes = np.concatenate([c.get_sizes() for c in kax.collections])
+    _, cell_sizes = circles(ax)
+    assert sorted(key_sizes) == pytest.approx(sorted(cell_sizes))
+
+
+def test_the_size_key_names_the_untested_state():
+    fig, _, scale = _circle_fig([[0.5]], [[3]])
+    kax = fig.add_axes([0.7, 0.1, 0.2, 0.5])
+    FS.circle_size_key(kax, scale, [3])
+    assert "not tested" in [t.get_text() for t in kax.texts]
+
+
+def test_a_support_array_of_a_different_shape_is_refused():
+    with pytest.raises(ValueError):
+        _circle_fig([[0.5, 0.5]], [[1]])
+
+
+def test_an_unknown_area_rule_is_refused():
+    with pytest.raises(ValueError):
+        _circle_fig([[0.5]], [[1]], area="cubic")

@@ -613,3 +613,189 @@ def dist_bars(groups, names, highlight=(), ylabel="", log=False, height_mm: floa
     ax.tick_params(axis="x", length=0); ax.set_xlim(-0.6, max(n, MIN_SLOTS) - 0.4)
     ax.set_ylabel(ylabel)
     return fig, ax
+
+
+# ============================================================================================
+# Circle-cell heatmaps (Einar, 2026-12-03)
+#
+# "Heatmaps drawn with each cell as a CIRCLE rather than a square. COLOUR carries the value as
+# now; CIRCLE SIZE carries HOW MUCH DATA BACKS THAT CELL (number of genes/measurements behind
+# it) ... A big dark circle = strong value on solid evidence; a small one warns the reader."
+# This is the clusterProfiler dot-plot convention, and it exists so that a reader can tell the
+# three states of a cell apart at a glance:
+#
+#   not tested                      no circle (and a thin black cross), because nothing could
+#                                   be measured -- no member carried the annotation at all;
+#   tested, weak or null result     a circle at its full support size, in a PALE colour;
+#   tested, strong result           a circle at its full support size, in a DARK colour.
+#
+# The first two were being conflated by blank cells, which is why this lives in one function
+# instead of in each drawing script. "Not tested" is NaN in `values`; everything else is a
+# number, however small. The support array only ever changes the SIZE.
+# ============================================================================================
+
+#: How the circle AREA follows the support count. Counts in a paper figure span orders of
+#: magnitude (one gene against nine hundred), so area proportional to the count makes the small
+#: cells invisible; the square root keeps them readable without pretending they are large.
+AREA_RULES = ("sqrt", "proportional", "log")
+
+#: Hairline around every circle. It is structural, like an axis line, and it is not optional by
+#: default: at the bottom of a sequential scale a cell is nearly white, so a tested cell with a
+#: null result and a large support -- the full-size pale circle -- would otherwise be invisible
+#: and read as "not tested", which is the one confusion this whole function exists to prevent.
+CIRCLE_EDGE = "#B4B4B4"
+CIRCLE_EDGE_LW = 0.3
+
+
+class CircleScale:
+    """The support-count -> circle-area mapping of one circle heatmap, so the key matches the cells.
+
+    Built by `circle_heatmap`; pass it to `circle_size_key` rather than re-deriving the numbers.
+    """
+
+    def __init__(self, support_max: float, cell_pt: float, max_frac: float, min_frac: float,
+                 rule: str = "sqrt"):
+        if rule not in AREA_RULES:
+            raise ValueError("area rule must be one of %s, not %r" % (AREA_RULES, rule))
+        self.support_max = float(support_max)
+        self.cell_pt = float(cell_pt)
+        self.max_frac = float(max_frac)
+        self.min_frac = float(min_frac)
+        self.rule = rule
+
+    def _unit(self, support):
+        """Support -> 0..1, by the area rule."""
+        s = np.clip(np.asarray(support, float), 0.0, None)
+        m = max(self.support_max, 1e-12)
+        if self.rule == "proportional":
+            return np.clip(s / m, 0.0, 1.0)
+        if self.rule == "log":
+            return np.clip(np.log1p(s) / np.log1p(m), 0.0, 1.0)
+        return np.clip(np.sqrt(s) / np.sqrt(m), 0.0, 1.0)
+
+    def area(self, support):
+        """Marker area in pt^2 for a support count (what `scatter(s=...)` wants)."""
+        u = self._unit(support)
+        d = self.cell_pt * (self.min_frac + (self.max_frac - self.min_frac) * u)
+        return np.pi * (d / 2.0) ** 2
+
+    def ticks(self, k: int = 3):
+        """Round support counts for the size key: 1, then powers of ten up to the maximum."""
+        m = int(max(1, round(self.support_max)))
+        out, v = [], 1
+        while v <= m and len(out) < k - 1:
+            out.append(v)
+            v *= 10
+        if m not in out:
+            out.append(m)
+        return out[-k:] if len(out) > k else out
+
+
+def circle_heatmap(ax, values, support, cmap, norm, *, cell_in=None, area="sqrt",
+                   max_frac=0.84, min_frac=0.18, support_max=None, alpha=ALPHA,
+                   untested_mark="×", untested_size=None, edge=CIRCLE_EDGE, zorder=3):
+    """Draw a matrix as circles: COLOUR = the value, AREA = how much data backs the cell.
+
+    Parameters
+    ----------
+    ax
+        An axes whose box is already ncols x nrows square cells -- use `circle_heatmap_axes`,
+        or any axes of the same shape. The limits, ticks and frame are set here.
+    values
+        2-D array, rows x columns, of the quantity the colour shows. **NaN means NOT TESTED**:
+        no circle is drawn and `untested_mark` is placed in the cell. A tested cell whose
+        result is zero, null or far from significant is a NUMBER (0.0, q = 0.21, ...) and gets
+        a full-size PALE circle, which is the distinction this function exists to keep.
+    support
+        2-D array of the same shape: how many genes, pairs or measurements stand behind each
+        cell. It changes only the size. Zero support in a tested cell draws the minimum circle;
+        if nothing could be tested, say so with NaN in `values` instead.
+    cmap, norm
+        The colour scale, as for `imshow`. One scale and one colour bar per heatmap.
+    cell_in
+        Cell pitch in inches. Measured from the axes when left out, which is what you want.
+    area
+        How the circle area follows the support: "sqrt" (the default, area proportional to the
+        square root of the count), "proportional", or "log".
+    max_frac, min_frac
+        Largest and smallest circle diameter as a fraction of the cell, so circles never touch
+        and the smallest is still visible.
+    support_max
+        Support that maps to the largest circle; the matrix maximum when left out. Pass it to
+        put two panels on one size scale.
+
+    Returns
+    -------
+    CircleScale
+        The size scale, for `circle_size_key`.
+    """
+    V = np.asarray(values, float)
+    S = np.asarray(support, float)
+    if V.ndim != 2 or S.shape != V.shape:
+        raise ValueError("values and support must be the same 2-D shape, got %s and %s"
+                         % (V.shape, S.shape))
+    nr, nc = V.shape
+    if cell_in is None:
+        fw = ax.figure.get_size_inches()[0]
+        cell_in = ax.get_position().width * fw / nc
+    cell_pt = cell_in * 72.0
+    S = np.where(np.isfinite(S), S, 0.0)
+    tested = np.isfinite(V)
+    smax = float(support_max) if support_max is not None else float(
+        S[tested].max() if tested.any() and S[tested].max() > 0 else 1.0)
+    scale = CircleScale(smax, cell_pt, max_frac, min_frac, area)
+    r, c = np.nonzero(tested)
+    if len(r):
+        ax.scatter(c, r, s=scale.area(S[r, c]), c=V[r, c], cmap=cmap, norm=norm, alpha=alpha,
+                   linewidths=0.0 if edge is None else CIRCLE_EDGE_LW,
+                   edgecolors="none" if edge is None else edge, zorder=zorder)
+    if untested_mark:
+        for i, j in zip(*np.nonzero(~tested)):
+            ax.text(j, i, untested_mark, ha="center", va="center", color=INK,
+                    fontsize=untested_size or NOTE_PT, zorder=zorder)
+    ax.set_xlim(-0.5, nc - 0.5)
+    ax.set_ylim(nr - 0.5, -0.5)
+    ax.set_xticks(range(nc))
+    ax.set_yticks(range(nr))
+    ax.tick_params(length=0)
+    for s in ("top", "right", "bottom", "left"):
+        ax.spines[s].set_visible(False)
+    return scale
+
+
+def circle_heatmap_axes(fig, left_in, bottom_in, ncols, nrows, cell_in=0.26, **kw):
+    """An axes sized for `circle_heatmap`: exactly ncols x nrows SQUARE cells of `cell_in`.
+
+    The grid has to stay square or the matrix stops reading as a matrix, which is why the
+    geometry is here and not in each drawing script.
+    """
+    w, h = fig.get_size_inches()
+    ax = fig.add_axes([left_in / w, bottom_in / h, ncols * cell_in / w, nrows * cell_in / h], **kw)
+    return ax
+
+
+def circle_size_key(ax, scale: CircleScale, supports=None, *, colour=CONTROL, title="",
+                    untested_mark="×", untested_label="not tested", alpha=ALPHA,
+                    edge=CIRCLE_EDGE):
+    """The size scale, as its own small key: a column of circles with their support counts.
+
+    A colour bar says what the colour means; without this the size means nothing. Drawn in one
+    neutral grey, because the key is about size and the colour has its own bar.
+    """
+    supports = list(scale.ticks()) if supports is None else list(supports)
+    rows = supports + ([None] if untested_mark else [])
+    ax.set_axis_off()
+    ax.set_xlim(0, 1)
+    ax.set_ylim(len(rows) - 0.5, -0.5)
+    for i, s in enumerate(rows):
+        if s is None:
+            ax.text(0.18, i, untested_mark, ha="center", va="center", color=INK, fontsize=NOTE_PT)
+            ax.text(0.45, i, untested_label, ha="left", va="center", fontsize=NOTE_PT)
+        else:
+            ax.scatter([0.18], [i], s=scale.area(s), color=colour, alpha=alpha,
+                       lw=0.0 if edge is None else CIRCLE_EDGE_LW,
+                       edgecolors="none" if edge is None else edge)
+            ax.text(0.45, i, "%g" % s, ha="left", va="center", fontsize=NOTE_PT)
+    if title:
+        ax.set_title(title, fontsize=NOTE_PT, pad=2, loc="left")
+    return ax
