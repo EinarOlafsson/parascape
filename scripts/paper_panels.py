@@ -19,7 +19,12 @@ import shutil
 import pandas as pd
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXPORT = os.path.join(ROOT, "results", "paper_export")
+#: The export staging area. `parascape-paper/tools/build_repo.py` already reads this directory
+#: under the name PARASCAPE_PAPER_EXPORT; honouring the same variable here lets a worktree write
+#: to, or read, the one export the paper repository is actually built from rather than an empty
+#: `results/` of its own.
+EXPORT = os.environ.get("PARASCAPE_PAPER_EXPORT",
+                        os.path.join(ROOT, "results", "paper_export"))
 #: A source file larger than this is not copied; its location is written down instead. GitHub
 #: refuses files over 100 MB and a paper repository should stay cloneable.
 MAX_SOURCE_MB = 10.0

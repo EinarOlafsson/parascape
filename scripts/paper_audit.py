@@ -75,9 +75,14 @@ PNG_DPI = 600
 
 
 def figures() -> list:
-    """Every figure folder the repository holds, main figures first, then supplementary."""
+    """Every composed figure the repository holds: main, then supplementary, then development.
+
+    Development figures were left out of the first sweep on 2026-12-03 and all seven turned out
+    to carry the mis-sourced PNG the other twenty-five had. A default that covers less than the
+    repository is how a defect survives an audit, so the default is everything.
+    """
     out = []
-    for folder in ("main_figures", "supplementary_figures"):
+    for folder in ("main_figures", "supplementary_figures", "development_figures"):
         base = os.path.join(PR.PAPER, folder)
         if not os.path.isdir(base):
             continue

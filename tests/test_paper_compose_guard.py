@@ -154,3 +154,106 @@ def test_the_audit_command_reports_a_failure_in_its_exit_code(figure):
     assert subprocess.run(cmd, env=env, capture_output=True).returncode == 1
     assert subprocess.run(cmd + ["--rebuild"], env=env, capture_output=True).returncode == 0
     assert subprocess.run(cmd, env=env, capture_output=True).returncode == 0
+
+
+# ------------------------------------------------- a generated document must not revert a correction
+paper_export_sync = pytest.importorskip("paper_export_sync")
+
+
+def _figure_with_readme(tmp_path, monkeypatch, what_in_readme, what_in_manifest):
+    """A one-panel figure whose README and whose export manifest describe the panel differently."""
+    root = tmp_path / "paper"
+    folder = root / "main_figures" / "figure_1"
+    (folder / "panel_a").mkdir(parents=True)
+    _panel_pdf(str(folder / "panel_a" / "panel_a.pdf"), "AAA")
+    (folder / "figure_1_layout.json").write_text(json.dumps(
+        {"width_mm": 44.0, "height_mm": 34.0,
+         "panels": [{"letter": "a", "x_mm": 0.0, "top_mm": 4.0, "w_mm": 40.0, "h_mm": 30.0,
+                     "letter_top_mm": 0.0}]}))
+    (folder / "README.md").write_text(
+        "# Figure 1\n\nA title.\n\n| Panel | What it shows |\n|---|---|\n"
+        f"| A | {what_in_readme} |\n\nEach `panel_x/` holds stuff.\n")
+    export = tmp_path / "export" / "figure_1"
+    export.mkdir(parents=True)
+    (export / "manifest.json").write_text(json.dumps(
+        {"figure": "figure_1", "kind": "main", "title": "A title.",
+         "panels": [{"letter": "a", "what": what_in_manifest, "scale": 1.0,
+                     "axes_top_mm": 0.0}]}))
+    monkeypatch.setattr(paper_refresh, "PAPER", str(root))
+    monkeypatch.setattr(paper_export_sync.PP, "EXPORT", str(tmp_path / "export"))
+    return folder, export
+
+
+def test_the_sync_notices_a_panel_description_that_has_moved_on(tmp_path, monkeypatch):
+    """A stale one-line description is a difference, even when every file is byte-identical."""
+    folder, export = _figure_with_readme(
+        tmp_path, monkeypatch,
+        what_in_readme="reliability of the stated chance of being right",
+        what_in_manifest="calibration: vote share vs accuracy")
+    paper_refresh.compose(1)
+    shutil.copyfile(folder / "figure_1.pdf", export / "figure_1.pdf")
+    shutil.copyfile(folder / "figure_1.png", export / "figure_1.png")
+    shutil.copyfile(folder / "figure_1_layout.json", export / "figure_1_layout.json")
+    shutil.copytree(folder / "panel_a", export / "panel_a")
+    diff = paper_export_sync.figure_state(str(export), str(folder), ["a"])
+    assert diff == ["panel a description differs"], diff
+
+
+def test_the_repository_wins_over_a_stale_manifest(tmp_path, monkeypatch):
+    """The correction lives in the repository; the export must take it, not overwrite it.
+
+    This is the regression that reverted figure 9's panel B to the panel it replaced: the sync
+    preferred the manifest's wording, and `build_repo.readme()` then wrote it back over the
+    corrected README.
+    """
+    folder, export = _figure_with_readme(
+        tmp_path, monkeypatch,
+        what_in_readme="reliability of the stated chance of being right",
+        what_in_manifest="calibration: vote share vs accuracy")
+    paper_refresh.compose(1)
+    paper_export_sync.sync_figure("figure_1", "main", "A title.", str(export), str(folder))
+    m = json.loads((export / "manifest.json").read_text())
+    assert m["panels"][0]["what"] == "reliability of the stated chance of being right"
+
+
+def test_the_sync_leaves_panel_folders_the_layout_does_not_place(tmp_path, monkeypatch):
+    """Leftovers from an earlier numbering are ignored by the build; deleting them is not our job."""
+    folder, export = _figure_with_readme(tmp_path, monkeypatch, "what it shows", "what it shows")
+    paper_refresh.compose(1)
+    (export / "panel_z").mkdir()
+    (export / "panel_z" / "panel_z.png").write_bytes(b"left over")
+    paper_export_sync.sync_figure("figure_1", "main", "A title.", str(export), str(folder))
+    assert (export / "panel_z" / "panel_z.png").exists()
+
+
+# ------------------------------------- the invariant that would have caught 26 of the 32 figures
+def test_every_composed_png_in_the_paper_repository_is_a_render_of_its_pdf():
+    """A figure's PNG and its PDF must be the same drawing.
+
+    Three times on 2026-12-03 the same defect appeared: a PNG and a PDF of one figure, built by
+    two paths with nothing keeping them in step. Nineteen main and supplementary figures, then all
+    seven development figures, carried a raster assembly of the panel PNGs beside a vector
+    composition of the panel PDFs -- twenty-six of thirty-two. The compose guards above stop a
+    compose step from doing nothing; this is the cheap invariant that catches the two files
+    drifting apart whatever wrote them, and it is the whole repository, not a sample.
+
+    It runs against the real deposit when it is on this machine, and skips when it is not.
+    """
+    if not os.path.isdir(paper_refresh.PAPER):
+        pytest.skip(f"the paper repository is not at {paper_refresh.PAPER}")
+    names = paper_audit.figures()
+    assert len(names) >= 25, f"only {len(names)} figures found; the sweep has lost coverage"
+    wrong = []
+    import tempfile
+    for name in names:
+        fig = paper_refresh.figure_dir(name)
+        pdf, png = os.path.join(fig, f"{name}.pdf"), os.path.join(fig, f"{name}.png")
+        if not (os.path.exists(pdf) and os.path.exists(png)):
+            wrong.append(f"{name}: the composed pair is incomplete")
+            continue
+        with tempfile.TemporaryDirectory(prefix="png_invariant_") as tmp:
+            differing = paper_audit._png_check(name, tmp)
+        if differing:
+            wrong.append(f"{name}: {differing:.4f} of pixels differ from a render of its PDF")
+    assert not wrong, ("a composed PNG must be a render of the PDF beside it:\n"
+                       + "\n".join(f"  - {w}" for w in wrong))
