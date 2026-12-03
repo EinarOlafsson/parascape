@@ -273,3 +273,81 @@ def test_verdict_ignores_host_and_generic_terms():
     assert V("host-facing", "host-facing", [("toxofilin", "N/A", "GenBank")], None, go)[0] != "likely wrong"
     go = [("Cellular Component", "rhoptry", "IDA")]
     assert V("compartment", "micronemes", [("subtilisin SUB2", "N/A", "GenBank")], None, go)[0] == "likely wrong"
+
+
+# ------------------------------------------------------------------------------ certainty of a call
+def test_permuted_labels_keep_sizes_and_labelled_genes():
+    y = np.array(["a"] * 30 + ["b"] * 10 + [None] * 20, object)
+    z = IF.permuted_labels(y, seed=3)
+    assert list(pd.isna(z)) == list(pd.isna(y))
+    assert pd.Series(z[pd.notna(z)]).value_counts().to_dict() == {"a": 30, "b": 10}
+    assert (z[:40] != y[:40]).any()
+
+
+def test_size_matched_p_gives_a_big_value_no_credit_for_size():
+    rng = np.random.default_rng(0)
+    null = {"big": rng.uniform(0.5, 0.9, 5000), "small": rng.uniform(0.0, 0.2, 5000)}
+    p = IF.size_matched_p([0.85, 0.85, 0.95, 0.1, 0.5], ["big", "small", "big", "small", "none"], null)
+    assert p[0] > 0.05 and p[1] < 1e-3 and p[2] < 1e-3 and 0.3 < p[3] < 0.7 and np.isnan(p[4])
+    # the null against itself is uniform
+    q = IF.size_matched_p(rng.uniform(0.5, 0.9, 2000), ["big"] * 2000, null)
+    assert IF.ks_uniform(q)["P"] > 0.01
+
+
+def test_label_specificity_and_chance_correction():
+    y = np.array(["a"] * 60 + ["b"] * 20 + [None] * 120, object)
+    S = IF.label_specificity(y, ["a", "b"])
+    assert S.loc["a", "members"] == 60 and abs(S.loc["a", "label_share_genome"] - 0.3) < 1e-12
+    assert abs(S.loc["b", "label_information_bits"] - np.log2(10)) < 1e-12
+    assert abs(S.loc["a", "label_share_labelled"] - 0.75) < 1e-12
+    c = IF.chance_corrected([0.75, 0.9, 1.0, 0.5], [0.75, 0.75, 0.75, 0.75])
+    assert np.allclose(c, [0.0, 0.6, 1.0, 0.0])
+
+
+def _known(n=2000, seed=0, informative=True):
+    rng = np.random.default_rng(seed)
+    raw = rng.uniform(0.2, 1.0, n)
+    value = np.where(rng.uniform(size=n) < 0.5, "x", "y")
+    p = raw if informative else np.full(n, 0.4)
+    p = np.where(value == "y", p * 0.6, p) if informative else p     # value y is right less often
+    right = rng.uniform(size=n) < p
+    return raw, right, value, p
+
+
+def test_calibrated_correct_follows_held_out_precision_per_value():
+    raw, right, value, truth = _known()
+    calls = np.array([0.95, 0.95, 0.5])
+    C = IF.calibrated_correct(raw, right, value, calls, ["x", "y", "x"], boot=30)
+    assert abs(C["p_correct"][0] - 0.95) < 0.08 and abs(C["p_correct"][1] - 0.57) < 0.1
+    assert C["p_correct"][2] < C["p_correct"][0]
+    assert (C["p_correct_lo"] <= C["p_correct"] + 1e-9).all() and (C["p_correct"] <= C["p_correct_hi"] + 1e-9).all()
+    cf = IF.crossfit_correct(raw, right, value)
+    e = IF.calibration_error(cf, right)
+    assert e["ece"] < 0.06 and e["auc"] > 0.65
+    R = IF.reliability_curve(cf, right)
+    assert ((R["observed"] - R["predicted"]).abs() < 0.12).all()
+
+
+def test_calibrated_correct_on_shuffled_labels_sits_at_the_base_rate():
+    raw, right, value, _ = _known(informative=False)
+    cf = IF.crossfit_correct(raw, right, value)
+    assert abs(np.mean(cf) - right.mean()) < 0.03
+    assert IF.calibration_error(cf, right)["auc"] < 0.6
+
+
+def test_headline_counts_recount_under_a_cutoff():
+    C = pd.DataFrame({"label": ["A"] * 3 + ["B"] * 2,
+                      "verdict": ["new", "new", "validated", "new", "supported"],
+                      "novelty": ["new"] * 4 + ["experimentally known"],
+                      "integration_only": [True, False, True, True, False],
+                      "finding": [True, False, False, False, True],
+                      "q_value": [0.01, 0.9, 0.01, 0.9, 0.01]})
+    T = IF.headline_counts(C, {"q < 0.05": C["q_value"] < 0.05})
+    get = lambda cut, lab, t, v="": int(T[(T["cutoff"] == cut) & (T["label"] == lab) & (T["tally"] == t)  # noqa: E731
+                                          & (T["value"] == v)]["calls"].iloc[0])
+    assert get("all calls", "all", "calls") == 5 and get("q < 0.05", "all", "calls") == 3
+    assert get("all calls", "all", "verdict", "new") == 3 and get("q < 0.05", "all", "verdict", "new") == 1
+    assert get("all calls", "all", "integration_only") == 3 and get("q < 0.05", "all", "integration_only") == 2
+    assert get("q < 0.05", "all", "independent_support") == 1
+    assert get("q < 0.05", "A", "calls") == 2
+    assert get("all calls", "all", "integration_only_verdict", "validated") == 1

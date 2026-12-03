@@ -26,6 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
 import fig34 as F15  # noqa: E402
+from parascape import inference_findings as IF  # noqa: E402
 
 OUT = "/media/carruthers/mnt2/parascape/paper_figs_v16"
 DATA = os.path.join(OUT, "data")
@@ -511,17 +512,65 @@ def figure4(nums):
     return fig
 
 
-def tables():
+#: certainty of each call (fig34_compute.py --stages certainty, data/call_certainty.csv), added to table S8
+CERTAINTY_COLS = ["stacked_probability", "p_correct", "p_correct_lo", "p_correct_hi", "p_correct_class", "p_value",
+                  "q_value", "label_members", "label_share_genome", "label_information_bits", "label_chance_rate",
+                  "certainty"]
+
+
+def with_certainty(S, data=None):
+    """Table S8 rows with the certainty columns appended (unchanged when the certainty stage has not run)."""
+    path = os.path.join(data or DATA, "call_certainty.csv")
+    if not os.path.exists(path):
+        return S
+    cert = pd.read_csv(path, dtype={"predicted": str})
+    S = S.drop(columns=[c for c in CERTAINTY_COLS if c in S.columns])
+    M = S.merge(cert[["gene_id", "label", "predicted"] + CERTAINTY_COLS], on=["gene_id", "label", "predicted"],
+                how="left")
+    assert len(M) == len(S) and M["p_correct"].notna().all(), "a call of table S8 has no certainty"
+    return M
+
+
+#: certainty cutoffs the headline counts are recounted under (Einar 2026-12-02: the main figures count only
+#: calls that survive the chance test; every call keeps its scores in table S8)
+def certainty_cutoffs(S):
+    return {"q < 0.05": S["q_value"] < 0.05,
+            "q < 0.05 and probability of being right >= 0.8": (S["q_value"] < 0.05) & (S["p_correct"] >= 0.8),
+            "q < 0.05 and certainty >= 0.8": (S["q_value"] < 0.05) & (S["certainty"] >= 0.8),
+            "q < 0.05 and lower bound of the probability >= 0.5": (S["q_value"] < 0.05) & (S["p_correct_lo"] >= 0.5)}
+
+
+def headline_counts(S, out):
+    """Recount the figures' headline tallies under each certainty cutoff (inference_findings.headline_counts)
+    and write them next to table S8, as CSV and JSON, for the figure scripts to read."""
+    T = IF.headline_counts(S, certainty_cutoffs(S))
+    T.to_csv(os.path.join(out, "headline_counts_by_certainty.csv"), index=False)
+    A = T[T["label"] == "all"]
+    j = {c: {t: (int(g["calls"].iloc[0]) if t in ("calls", "integration_only", "independent_support")
+                 else dict(zip(g["value"], g["calls"].astype(int))))
+             for t, g in d.groupby("tally")} for c, d in A.groupby("cutoff")}
+    json.dump(j, open(os.path.join(out, "headline_counts_by_certainty.json"), "w"), indent=1)
+    return T
+
+
+def tables(out=OUT, s8_only=False):
+    """Supplementary tables S5-S8 (S8 alone into `out` when `s8_only`)."""
     C = pd.read_csv(os.path.join(DATA, "confident_calls_scored.csv"), low_memory=False)
     keep = ["gene_id", "toxodb_product", "toxodb_name", "label", "predicted", "verdict", "verdict_basis",
             "verdict_source", "novelty", "novelty_reason",
             "poorly_annotated", "confidence", "conf_all", "best_single"] + \
         [c for c in C.columns if c.startswith("conf ")] + ["cluster", "uncharacterised", "integration_only", "finding",
                                                           "combined_P", "q"]
+    S8 = C[C["new_call"]].sort_values(["label", "verdict"])[keep]
+    S8["predicted"] = S8["predicted"].astype(str)
+    S8 = with_certainty(S8)
+    S8.to_csv(os.path.join(out, "supp_table_S8_novelty_of_all_calls.csv"), index=False)
+    if "q_value" in S8.columns:
+        headline_counts(S8, out)
+    if s8_only:
+        return
     C[C["integration_only"]].sort_values(["verdict", "label", "conf_all"], ascending=[True, True, False])[keep].to_csv(
         os.path.join(OUT, "supp_table_S5_integration_only_calls.csv"), index=False)
-    C[C["new_call"]].sort_values(["label", "verdict"])[keep].to_csv(
-        os.path.join(OUT, "supp_table_S8_novelty_of_all_calls.csv"), index=False)
     G = pd.read_csv(os.path.join(DATA, "proposal_groups.csv"))
     G.to_csv(os.path.join(OUT, "supp_table_S6_proposal_groups.csv"), index=False)
     H = pd.read_csv(os.path.join(DATA, "host_evidence.csv")).set_index("gene_id")

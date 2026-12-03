@@ -151,10 +151,194 @@ def novelty(args, log, res, ids, pos, part, labels, known_pairs):
     log(f"groups: {pd.DataFrame(groups)['scope'].value_counts().to_dict()}")
 
 
+#: stage "certainty": label permutations per class for the size-preserving null, and the seed of the
+#: extra permutation read as if it were real (the negative control)
+CERT_PERMS = 20
+NEG_SEED = 10_000
+#: fewest null calls of a value before its null falls back to every gene's probability of it
+MIN_NULL = 200
+_CTX = {}
+
+
+def _transfer_run(task):
+    """One label_transfer run (real labels when seed is None, else labels permuted among known genes), saved
+    to <dir>/<label index>_<seed>.npz; skipped when present (the stage is resumable)."""
+    i, seed, path = task
+    if os.path.exists(path):
+        return path
+    c = _CTX
+    lab = CALL_LABELS[i]
+    y = c["labels"][lab] if seed is None else IF.permuted_labels(c["labels"][lab], seed=seed)
+    res = c["res"]
+    T = ME.label_transfer(res.blocks, y, c["fam"], embedding=res.embedding, rows=res.rows, seed=0)
+    tmp = path + ".tmp.npz"
+    np.savez_compressed(tmp, proba=np.asarray(T["proba"], np.float32), classes=np.array([str(x) for x in T["classes"]]),
+                        oof=np.asarray(T["oof_mask"], bool), predicted=np.array([str(x) for x in T["predicted"]]),
+                        raw=np.asarray(T["raw_confidence"], float), confidence=np.asarray(T["confidence"], float),
+                        y=np.array(["" if v is None or (isinstance(v, float) and v != v) else str(v) for v in y]))
+    os.replace(tmp, path)
+    return path
+
+
+def certainty(args, log, res, ids, part, labels, fam):
+    """Stage "certainty" (Einar 2026-12-02): a certainty for every call of the supplementary table S8.
+
+    Per label class: the real transfer and `--perms` reruns with the labels permuted among known genes
+    (inference_findings.permuted_labels), plus one more permutation read as if it were real (negative control).
+      p_correct    inference_findings.calibrated_correct on the held-out known genes of the class (class curve,
+                   shrunk per-value offset, bootstrap 95 % interval)
+      p_value      inference_findings.size_matched_p: the call's stacked probability of its value against the
+                   probabilities unlabelled genes reached for the same value under permuted labels
+      q_value      Benjamini-Hochberg over every call of every class
+      specificity  inference_findings.label_specificity; certainty = chance_corrected(p_correct, chance rate)
+    Controls: known genes held out (their true value's P against the known genes' null), the negative-control
+    permutation's calls (P should be uniform, p_correct near the chance rate)."""
+    import multiprocessing as mp
+    run_dir = os.path.join(args.out, "certainty_runs")
+    os.makedirs(run_dir, exist_ok=True)
+    _CTX.update(res=res, labels=labels, fam=fam)
+    seeds = [None] + list(range(1, args.perms + 1)) + [NEG_SEED]
+    tasks = [(i, s, os.path.join(run_dir, f"{i}_{'real' if s is None else s}.npz"))
+             for s in seeds for i in range(len(CALL_LABELS))]
+    todo = [t for t in tasks if not os.path.exists(t[2])]
+    log(f"certainty: {len(tasks)} transfer runs, {len(todo)} to do, {args.jobs} processes")
+    if todo:
+        with mp.get_context("fork").Pool(args.jobs) as pool:
+            for k, p in enumerate(pool.imap_unordered(_transfer_run, todo), 1):
+                log(f"  {k}/{len(todo)} {os.path.basename(p)}")
+    n = len(ids)
+    pos = {g: i for i, g in enumerate(ids)}
+    low = set(json.load(open(os.path.join(args.out, "summary.json")))["low_data_clusters"])
+    scored = (part >= 0) & ~np.isin(part, list(low))
+    C = pd.read_csv(os.path.join(args.out, "confident_calls_scored.csv"), low_memory=False)
+    C = C[C["new_call"]].reset_index(drop=True)
+    A = pd.read_csv(os.path.join(args.out, "all_calls.csv.gz"), low_memory=False)
+    load = lambda i, s: np.load(os.path.join(run_dir, f"{i}_{s}.npz"), allow_pickle=False)  # noqa: E731
+    out, rel, ctl, pdist = [], [], [], []
+    for i, lab in enumerate(CALL_LABELS):
+        R = load(i, "real")
+        cls = list(R["classes"])
+        P, oof, pred, raw, ystr = R["proba"], R["oof"], R["predicted"], R["raw"], R["y"]
+        a = A[A["label"] == lab].set_index("gene_id").reindex(ids)
+        same = float(np.mean(a["predicted"].astype(str).to_numpy() == pred))
+        dconf = float(np.nanmax(np.abs(a["confidence"].to_numpy(float) - R["confidence"])))
+        log(f"{lab}: rerun agrees with the table on {same:.4f} of predictions, max confidence change {dconf:.2g}")
+        right = pred[oof] == ystr[oof]
+        sel = C["label"] == lab
+        g = np.array([pos[x] for x in C.loc[sel, "gene_id"]], int)
+        v = C.loc[sel, "predicted"].astype(str).to_numpy()
+        colv = {c: j for j, c in enumerate(cls)}
+        cal = IF.calibrated_correct(raw[oof], right, pred[oof], P[g, [colv[x] for x in v]].astype(float), v,
+                                    boot=args.boot, seed=0)
+        # A call is the gene's top value, so it is compared with the null runs' CALLS of the same value: the
+        # stacked probability of value c on every gene whose top value was c under permuted labels (a giant
+        # value is the top value of many genes by chance and reaches high probabilities; it gets no credit).
+        # Values called fewer than MIN_NULL times under the null fall back to every gene's probability of c.
+        per = []                                               # per permutation: {value: (unknown calls, known calls, all unknown)}
+        for s_ in list(range(1, args.perms + 1)) + [NEG_SEED]:
+            Z = load(i, s_)
+            zc = {c: j for j, c in enumerate(Z["classes"])}        # same classes; ties in size may reorder
+            assert set(zc) == set(cls)
+            top = np.asarray(Z["predicted"])
+            per.append({c: (Z["proba"][~Z["oof"] & scored & (top == c), zc[c]],
+                            Z["proba"][Z["oof"] & (top == c), zc[c]],
+                            Z["proba"][~Z["oof"] & scored, zc[c]]) for c in cls})
+
+        def pools(use):
+            u = {c: np.concatenate([per[k][c][0] for k in use]) for c in cls}
+            kn = {c: np.concatenate([per[k][c][1] for k in use]) for c in cls}
+            al = {c: np.concatenate([per[k][c][2] for k in use]) for c in cls}
+            fb = {c for c in cls if len(u[c]) < MIN_NULL}
+            u.update({c: al[c] for c in fb})
+            kn.update({c: al[c] for c in cls if len(kn[c]) < MIN_NULL})
+            return u, kn, fb
+        null_u, null_k, fallback = pools(range(args.perms))
+        col = {c: j for j, c in enumerate(cls)}
+        score = P[g, [col[x] for x in v]].astype(float)
+        p = IF.size_matched_p(score, v, null_u)
+        spec = IF.label_specificity(labels[lab], v, n_scored=n)
+        chance = spec.loc[v, "label_share_labelled"].to_numpy(float)
+        out.append(pd.DataFrame({
+            "gene_id": C.loc[sel, "gene_id"].to_numpy(), "label": lab, "predicted": v, "stacked_probability": score,
+            "p_correct": cal["p_correct"].to_numpy(), "p_correct_lo": cal["p_correct_lo"].to_numpy(),
+            "p_correct_hi": cal["p_correct_hi"].to_numpy(), "p_correct_class": cal["p_class"].to_numpy(),
+            "p_value": p, "label_members": spec.loc[v, "members"].to_numpy(int),
+            "label_share_genome": spec.loc[v, "label_share_genome"].to_numpy(float),
+            "label_information_bits": spec.loc[v, "label_information_bits"].to_numpy(float),
+            "label_chance_rate": chance, "certainty": IF.chance_corrected(cal["p_correct"].to_numpy(), chance)}))
+        # reliability (known genes, each fold calibrated on the others) and the calibration of `confidence`
+        cf = IF.crossfit_correct(raw[oof], right, pred[oof])
+        for kind, pp in (("p_correct", cf), ("confidence", R["confidence"][oof])):
+            rel.append(IF.reliability_curve(pp, right).assign(label=lab, control="real", score=kind))
+        err = IF.calibration_error(cf, right)
+        # positive control: known genes held out, their TRUE value's probability against the known null
+        kv = pred[oof]
+        kp = IF.size_matched_p(raw[oof], kv, null_k)
+        # negative control: one more permutation read as if real
+        Ng = load(i, NEG_SEED)
+        nyo = Ng["y"][Ng["oof"]]
+        nright = Ng["predicted"][Ng["oof"]] == nyo
+        ncf = IF.crossfit_correct(Ng["raw"][Ng["oof"]], nright, Ng["predicted"][Ng["oof"]])
+        rel.append(IF.reliability_curve(ncf, nright).assign(label=lab, control="shuffled", score="p_correct"))
+        nu = ~Ng["oof"] & scored
+        npred = Ng["predicted"][nu]
+        neg_p = []                                             # each permutation read as real against the others
+        for k_ in range(len(per)):
+            Zk = load(i, NEG_SEED if k_ == len(per) - 1 else k_ + 1)
+            zu = ~Zk["oof"] & scored
+            zp = np.asarray(Zk["predicted"])[zu]
+            zcol = {c: j for j, c in enumerate(Zk["classes"])}
+            pu = pools([j for j in range(len(per)) if j != k_])[0]
+            neg_p.append(IF.size_matched_p(Zk["proba"][zu, [zcol[x] for x in zp]].astype(float), zp, pu))
+        np_ = np.concatenate(neg_p)
+        ncal = IF.calibrated_correct(Ng["raw"][Ng["oof"]], nright, Ng["predicted"][Ng["oof"]], Ng["raw"][nu], npred,
+                                     boot=0)
+        fp = pd.Series(Ng["predicted"][Ng["oof"]]).value_counts(normalize=True)
+        ft = pd.Series(nyo).value_counts(normalize=True)
+        neg_chance = float(sum(fp.get(c, 0) * ft.get(c, 0) for c in cls))
+        ks = IF.ks_uniform(np_)
+        ctl.append({"label": lab, "calls": int(sel.sum()), "known_genes": int(oof.sum()), "values": len(cls),
+                    "rerun_same_prediction": same, "rerun_max_confidence_change": dconf,
+                    "perms": args.perms, "null_scores_per_value": int(len(next(iter(null_u.values())))),
+                    "brier": err["brier"], "ece": err["ece"], "auc": err["auc"],
+                    "held_out_right": float(right.mean()),
+                    "positive_median_p_right": float(np.nanmedian(kp[right])),
+                    "positive_share_p_below_0.05_right": float(np.nanmean(kp[right] < 0.05)),
+                    "positive_share_q_below_0.05_right": float(np.nanmean(IF.bh_q(kp)[right] < 0.05)),
+                    "positive_share_p_below_0.05_wrong": float(np.nanmean(kp[~right] < 0.05)),
+                    "values_null_fallback": len(fallback),
+                    "positive_median_p_correct_right": float(np.nanmedian(cf[right])) if right.any() else np.nan,
+                    "positive_median_p_correct_wrong": float(np.nanmedian(cf[~right])) if (~right).any() else np.nan,
+                    "negative_calls": ks["n"], "negative_ks": ks["ks"], "negative_ks_P": ks["P"],
+                    "negative_share_p_below_0.05": float(np.nanmean(np_ < 0.05)),
+                    "negative_share_p_below_0.01": float(np.nanmean(np_ < 0.01)),
+                    "negative_held_out_right": float(nright.mean()), "negative_chance_rate": neg_chance,
+                    "negative_mean_p_correct_known": float(np.nanmean(ncf)),
+                    "negative_mean_p_correct_calls": float(np.nanmean(ncal["p_correct"]))})
+        pdist += [pd.DataFrame({"label": lab, "control": "calls", "p": p}),
+                  pd.DataFrame({"label": lab, "control": "held-out known", "p": kp[right]}),
+                  pd.DataFrame({"label": lab, "control": "shuffled", "p": np_})]
+        log(f"  {lab}: median p_correct {np.median(cal['p_correct']):.3f}; calls P<0.05 {np.mean(p < 0.05):.3f}; "
+            f"positive (right) P<0.05 {np.nanmean(kp[right] < 0.05):.3f}; negative KS P {ks['P']:.3g}, held-out right "
+            f"{nright.mean():.3f} vs chance {neg_chance:.3f}, mean p_correct {np.nanmean(ncf):.3f}")
+    O = pd.concat(out, ignore_index=True)
+    O["q_value"] = IF.bh_q(O["p_value"])
+    O.to_csv(os.path.join(args.out, "call_certainty.csv"), index=False)
+    pd.concat(rel, ignore_index=True).to_csv(os.path.join(args.out, "certainty_reliability.csv"), index=False)
+    pd.DataFrame(ctl).to_csv(os.path.join(args.out, "certainty_controls.csv"), index=False)
+    pd.concat(pdist, ignore_index=True).to_csv(os.path.join(args.out, "certainty_p_distributions.csv.gz"), index=False)
+    log(O.groupby("label").agg(n=("p_correct", "size"), median_p_correct=("p_correct", "median"),
+                               q_below_005=("q_value", lambda q: int((q < 0.05).sum())),
+                               median_certainty=("certainty", "median")).to_string())
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", required=True)
-    ap.add_argument("--stages", default="all", choices=["all", "novelty"])
+    ap.add_argument("--stages", default="all", choices=["all", "novelty", "certainty"])
+    ap.add_argument("--perms", type=int, default=CERT_PERMS, help="certainty: label permutations per class")
+    ap.add_argument("--jobs", type=int, default=1, help="certainty: transfer runs in parallel")
+    ap.add_argument("--boot", type=int, default=200, help="certainty: bootstrap resamples of the calibration")
     ap.add_argument("--annotation", default=ANNOTATION)
     args = ap.parse_args(argv)
     os.makedirs(args.out, exist_ok=True)
@@ -178,6 +362,12 @@ def main(argv=None) -> int:
     xl = np.c_[m2n[erow[meta["pairs"]["crosslink (XL-MS, measured)"][:, 0]]],
                m2n[erow[meta["pairs"]["crosslink (XL-MS, measured)"][:, 1]]]]
     xl = xl[(xl >= 0).all(axis=1)]
+    if args.stages == "certainty":
+        D22 = pickle.load(open(os.path.join(E22, "inputs.pkl"), "rb"))
+        fmap = dict(zip(D22["ids"], D22["fam"]))
+        del D22
+        certainty(args, log, res, ids, part, labels, np.array([fmap.get(g, g) for g in ids], object))
+        return 0
     if args.stages == "novelty":
         sp = meta["pairs"]["STRING, measured in Toxoplasma"]
         st = np.c_[m2n[erow[sp[:, 0]]], m2n[erow[sp[:, 1]]]]

@@ -48,6 +48,16 @@ same numbers (Einar 2026-12-01: figure data are the output of a ParaScape module
   compartment_groups    compartments a piece of annotation text names
   novelty_class         experimentally known / computationally predicted / new, from ToxoDB annotation
   texel_motif           the RRL export (TEXEL) motif after the signal peptide
+  permuted_labels       known labels permuted among labelled genes (the size-preserving null)
+  size_matched_p        permutation P of a call's score against the same value's null scores
+  label_specificity     members, share of the scored genes, bits, chance rate of each value
+  chance_corrected      probability of being right beyond a random value of the same size
+  calibrated_correct    probability a call is right (per-value isotonic shrunk to the class, bootstrap CI)
+  crossfit_correct      the same for known genes, out of fold (reliability curves)
+  reliability_curve     observed share right per bin of predicted probability, Wilson intervals
+  calibration_error     Brier score, expected calibration error, AUC
+  ks_uniform            Kolmogorov-Smirnov test of P values against uniform
+  headline_counts       the figures' headline tallies recounted under each certainty cutoff
 """
 from __future__ import annotations
 
@@ -718,3 +728,243 @@ def annotation_verdict(kind: str, value, products=(), gene_name=None, go=(), com
         if key in found:
             return verdict, key[0], found[key]
     return "new", "", ""
+
+
+# ---------------------------------------------------------------------------------------- certainty of a call
+# Einar 2026-12-02: keep every call and give each one a certainty that is comparable across label classes.
+# `confidence` (methods.label_transfer) is calibrated on all known genes of one class at once, so a class with
+# a few giant values (an interaction module holding most of its known genes, the toxoplasmosis disease map,
+# the first EC digit) is "confident" by being big. These functions give, per call: a probability of being
+# right calibrated on held-out known genes per class AND per called value, a P value against a null that keeps
+# every value's size (labels permuted among the known genes, the transfer rerun), how specific the value is,
+# and the probability of being right beyond what a random value of the same size would reach.
+
+def permuted_labels(labels, seed: int = 0) -> np.ndarray:
+    """The known labels permuted among the genes that carry one (unknown genes stay unknown): every value keeps
+    its size and the set of labelled genes is unchanged; only which gene carries which value is random."""
+    y = np.array(pd.Series(labels, dtype=object).where(pd.notna(pd.Series(labels, dtype=object)), None), object)
+    k = np.flatnonzero(np.array([v is not None for v in y]))
+    out = y.copy()
+    out[k] = y[np.random.default_rng(seed).permutation(k)]
+    return out
+
+
+def size_matched_p(observed, values, null_scores: dict) -> np.ndarray:
+    """Upper-tail permutation P of each observed score against the null scores of the SAME value,
+    (1 + #null >= observed) / (1 + #null). `null_scores` {value: 1-D array of the scores genes reached for that
+    value when the labels were permuted (`permuted_labels`)}; a large value reaches high scores by chance too,
+    so it gets no credit for its size. NaN where a value has no null or the score is missing."""
+    s = np.asarray(observed, float)
+    vals = [str(v) for v in values]
+    out = np.full(len(s), np.nan)
+    srt = {str(k): np.sort(np.asarray(v, float)[~np.isnan(np.asarray(v, float))]) for k, v in null_scores.items()}
+    for i, (x, v) in enumerate(zip(s, vals)):
+        nl = srt.get(v)
+        if nl is None or not len(nl) or np.isnan(x):
+            continue
+        ge = len(nl) - np.searchsorted(nl, x, side="left")
+        out[i] = (1 + ge) / (1 + len(nl))
+    return out
+
+
+def label_specificity(labels, values, n_scored: int | None = None) -> pd.DataFrame:
+    """How specific each called value is. Per value: known members, their share of the scored genes
+    (`n_scored`, default every gene in `labels`), the information content -log2(share) in bits, and the share
+    among the genes of this class that carry any label (the precision of naming genes at random with this
+    value's frequency: the chance rate for `chance_corrected`)."""
+    y = pd.Series(labels, dtype=object)
+    known = y[y.notna()].astype(str)
+    n = len(y) if n_scored is None else int(n_scored)
+    cnt = known.value_counts()
+    rows = []
+    for v in pd.unique(pd.Series([str(x) for x in values])):
+        m = int(cnt.get(v, 0))
+        share = m / n if n else np.nan
+        rows.append({"value": v, "members": m, "label_share_genome": share,
+                     "label_information_bits": -np.log2(share) if share > 0 else np.nan,
+                     "label_share_labelled": m / len(known) if len(known) else np.nan})
+    return pd.DataFrame(rows).set_index("value")
+
+
+def chance_corrected(p_correct, chance) -> np.ndarray:
+    """(p - chance) / (1 - chance), floored at 0: the probability of being right beyond what a random value of
+    the same size would reach (0 = no better than naming genes by the value's frequency, 1 = certainly right).
+    The same correction as Cohen's kappa, applied to one call."""
+    p = np.asarray(p_correct, float)
+    c = np.asarray(chance, float)
+    return np.clip((p - c) / np.clip(1 - c, 1e-9, None), 0, 1)
+
+
+def _iso_steps(raw, right):
+    """Isotonic map of score -> right, returned as predict(r) -> (rate of the step r falls in, genes in it)."""
+    from sklearn.isotonic import IsotonicRegression
+    iso = IsotonicRegression(out_of_bounds="clip", y_min=0, y_max=1).fit(raw, right)
+    lev, size = np.unique(np.round(iso.predict(raw), 12), return_counts=True)
+    nb = dict(zip(lev, size))
+
+    def predict(r):
+        f = iso.predict(np.asarray(r, float))
+        return f, np.array([nb.get(x, 1) for x in np.round(f, 12)], float)
+    return predict
+
+
+def _calibrator(raw, right, value, prior_genes):
+    """Fit one class. The class curve: an isotonic map of score -> right, each step's rate pulled half a gene
+    towards 1/2 (no step is exactly 0 or 1). Each predicted value: its own isotonic map on the known genes
+    predicted with it, the step's k right of n genes shrunk to (k + m p_class) / (n + m), m = `prior_genes`
+    (a Beta prior centred on the class curve). Returns predict(raw, value) -> (p_correct, p_class)."""
+    raw = np.asarray(raw, float)
+    right = np.asarray(right, float)
+    value = np.array([str(v) for v in value], object)
+    cls = _iso_steps(raw, right)
+    per = {v: _iso_steps(raw[value == v], right[value == v]) for v in pd.unique(value)}
+
+    def predict(r, v):
+        r = np.asarray(r, float)
+        v = np.array([str(x) for x in v], object)
+        f, n = cls(r)
+        pc = (f * n + 0.5) / (n + 1)
+        p = pc.copy()
+        for u in pd.unique(v):
+            if u in per:
+                m = v == u
+                fv, nv = per[u](r[m])
+                p[m] = (fv * nv + prior_genes * pc[m]) / (nv + prior_genes)
+        return p, pc
+    return predict
+
+
+def calibrated_correct(raw_known, right_known, value_known, raw_calls, value_calls, prior_genes: float = 10.0,
+                       boot: int = 200, seed: int = 0) -> pd.DataFrame:
+    """Probability that each call is right, calibrated on held-out known genes of ONE label class.
+
+    :param raw_known, right_known, value_known: per known gene, out of fold: the model's top-class probability,
+        whether the predicted value was the true one, and the predicted value.
+    :param raw_calls, value_calls: the same score and predicted value for the calls.
+    The class curve is an isotonic map of score to held-out precision. Each predicted value gets its own
+    isotonic map on the known genes predicted with that value; the rate of the step a call falls in (k right of
+    n) is shrunk toward the class curve as (k + m p_class) / (n + m), m = `prior_genes`, so a value with few
+    known genes stays near its class and a value with many follows its own precision. The 95 % interval is the 2.5-97.5 percentile over `boot` bootstrap resamples of the known
+    genes (the whole fit repeated).
+    :returns: p_correct, p_correct_lo, p_correct_hi, p_class (the class curve alone), one row per call.
+    """
+    rk, yk = np.asarray(raw_known, float), np.asarray(right_known, bool)
+    vk = np.array([str(v) for v in value_known], object)
+    rc = np.asarray(raw_calls, float)
+    vc = np.array([str(v) for v in value_calls], object)
+    p, pc = _calibrator(rk, yk, vk, prior_genes)(rc, vc)
+    rng = np.random.default_rng(seed)
+    B = np.full((boot, len(rc)), np.nan)
+    for b in range(boot):
+        i = rng.integers(0, len(rk), len(rk))
+        if yk[i].all() or not yk[i].any():
+            B[b] = yk[i].mean()
+            continue
+        B[b] = _calibrator(rk[i], yk[i], vk[i], prior_genes)(rc, vc)[0]
+    lo, hi = (np.nanpercentile(B, [2.5, 97.5], axis=0) if boot and len(rc) else (np.full(len(rc), np.nan),) * 2)
+    return pd.DataFrame({"p_correct": p, "p_correct_lo": lo, "p_correct_hi": hi, "p_class": pc})
+
+
+def crossfit_correct(raw, right, value, folds: int = 5, prior_genes: float = 10.0, seed: int = 0) -> np.ndarray:
+    """`calibrated_correct` for the known genes themselves, each fold calibrated on the other folds: the honest
+    probability to draw a reliability curve with and to test the calibration on (no bootstrap)."""
+    raw = np.asarray(raw, float)
+    right = np.asarray(right, bool)
+    value = np.array([str(v) for v in value], object)
+    f = np.random.default_rng(seed).permutation(len(raw)) % folds
+    out = np.full(len(raw), np.nan)
+    for k in range(folds):
+        tr, te = f != k, f == k
+        if not te.any() or right[tr].all() or not right[tr].any():
+            out[te] = right[tr].mean() if tr.any() else np.nan
+            continue
+        out[te] = _calibrator(raw[tr], right[tr], value[tr], prior_genes)(raw[te], value[te])[0]
+    return out
+
+
+def reliability_curve(p, right, bins=(0, 0.2, 0.4, 0.6, 0.8, 0.9, 1.0)) -> pd.DataFrame:
+    """Observed share right against mean predicted probability per bin, with the Wilson 95 % interval;
+    bins with no genes are left out."""
+    p = np.asarray(p, float)
+    y = np.asarray(right, bool)
+    ok = ~np.isnan(p)
+    p, y = p[ok], y[ok]
+    b = np.clip(np.searchsorted(bins, p, side="right") - 1, 0, len(bins) - 2)
+    rows = []
+    for i in range(len(bins) - 1):
+        m = b == i
+        if not m.any():
+            continue
+        r, lo, hi = rate_with_ci(int(y[m].sum()), int(m.sum()))
+        rows.append({"bin": f"{bins[i]:g}-{bins[i + 1]:g}", "genes": int(m.sum()), "predicted": float(p[m].mean()),
+                     "observed": r, "lo": lo, "hi": hi})
+    return pd.DataFrame(rows)
+
+
+def calibration_error(p, right) -> dict:
+    """Brier score, expected calibration error (10 equal-width bins, weighted by genes) and the area under the
+    ROC curve of p for telling right from wrong calls."""
+    from sklearn.metrics import roc_auc_score
+    p = np.asarray(p, float)
+    y = np.asarray(right, bool)
+    ok = ~np.isnan(p)
+    p, y = p[ok], y[ok]
+    if not len(p):
+        return {"brier": np.nan, "ece": np.nan, "auc": np.nan}
+    b = np.clip((p * 10).astype(int), 0, 9)
+    ece = sum(abs(p[b == i].mean() - y[b == i].mean()) * (b == i).sum() for i in range(10) if (b == i).any()) / len(p)
+    auc = roc_auc_score(y, p) if 0 < y.sum() < len(y) else np.nan
+    return {"brier": float(np.mean((p - y) ** 2)), "ece": float(ece), "auc": float(auc)}
+
+
+def ks_uniform(p) -> dict:
+    """Kolmogorov-Smirnov test of P values against the uniform distribution (the negative control)."""
+    from scipy.stats import kstest
+    p = np.asarray(p, float)
+    p = p[~np.isnan(p)]
+    if not len(p):
+        return {"n": 0, "ks": np.nan, "P": np.nan}
+    r = kstest(p, "uniform")
+    return {"n": int(len(p)), "ks": float(r.statistic), "P": float(r.pvalue)}
+
+
+#: the headline tallies of the inference figures, as {name: a column and the value that counts}; "calls" is
+#: every row
+HEADLINES = {"calls": None, "verdict": ("verdict", None), "novelty": ("novelty", None),
+             "integration_only": ("integration_only", True), "independent_support": ("finding", True)}
+
+
+def headline_counts(calls: pd.DataFrame, cutoffs: dict, by_label: bool = True) -> pd.DataFrame:
+    """The headline counts of the inference figures, recounted under each certainty cutoff.
+
+    Einar 2026-12-02: every claim in the main figures rests on calls that survive the chance test, while all
+    calls keep their scores in the supplementary table.
+
+    :param calls: the table S8 rows (one per gene and label class) with the certainty columns.
+    :param cutoffs: {name: a boolean mask over `calls`}; "all calls" (everything) is always counted first.
+    :returns: cutoff, label (or "all"), tally, value, calls. Tallies: calls; verdict and novelty per class;
+        integration_only; independent_support (integration-only calls with independent evidence as well).
+    """
+    rows = []
+    for cname, mask in [("all calls", np.ones(len(calls), bool))] + list(cutoffs.items()):
+        C = calls[np.asarray(mask, bool)]
+        for lab, G in ([("all", C)] + (list(C.groupby("label")) if by_label else [])):
+            for tally, spec in HEADLINES.items():
+                if spec is None:
+                    rows.append({"cutoff": cname, "label": lab, "tally": tally, "value": "", "calls": len(G)})
+                    continue
+                col, want = spec
+                if col not in G.columns:
+                    continue
+                if want is None:
+                    for v, k in G[col].astype(str).value_counts().items():
+                        rows.append({"cutoff": cname, "label": lab, "tally": tally, "value": v, "calls": int(k)})
+                else:
+                    sub = G[G[col].astype(bool)] if tally != "independent_support" else \
+                        G[G["integration_only"].astype(bool) & G["finding"].astype(bool)]
+                    rows.append({"cutoff": cname, "label": lab, "tally": tally, "value": "", "calls": len(sub)})
+                    if tally == "integration_only" and "verdict" in sub.columns:
+                        for v, k in sub["verdict"].astype(str).value_counts().items():
+                            rows.append({"cutoff": cname, "label": lab, "tally": "integration_only_verdict",
+                                         "value": v, "calls": int(k)})
+    return pd.DataFrame(rows)
