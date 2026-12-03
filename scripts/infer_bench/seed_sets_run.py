@@ -71,6 +71,14 @@ OPTIONS = {
         "require_labels": (), "host_targets": (), "motifs": None, "n": 20,
         "sequence_only": True,
     },
+    "autophagy": {
+        "title": "Parasite autophagy: the autophagosome core and the ATG8 machinery",
+        "require_labels": (), "host_targets": (), "motifs": None, "n": 20,
+    },
+    "plant-like-vacuole": {
+        "title": "The plant-like vacuolar compartment",
+        "require_labels": (), "host_targets": (), "motifs": None, "n": 20,
+    },
     "host-er-recruitment": {
         "title": "Toxoplasma proteins that bring host endoplasmic reticulum to the vacuole",
         "require_labels": ("host-facing",), "host_targets": (), "motifs": SS.FFAT_MOTIFS, "n": 20,

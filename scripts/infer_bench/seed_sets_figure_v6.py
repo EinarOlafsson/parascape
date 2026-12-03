@@ -46,7 +46,8 @@ from seed_sets_run import CLUSTER, OPTIONS  # noqa: E402
 SHORT = {"chaperone-like": "Chap.", "host-escrt": "ESCRT", "host-nuclear": "H.nucl",
          "myr-dependent": "MYR", "cyst-wall": "Cyst", "gra45-clients": "GRA45",
          "rhoptry-injected": "ROPinj", "rhoptry-retained": "ROPret",
-         "apicoplast-no-signal": "Apico.", "host-er-recruitment": "H.ER"}
+         "apicoplast-no-signal": "Apico.", "host-er-recruitment": "H.ER",
+         "autophagy": "Autoph.", "plant-like-vacuole": "PLVAC"}
 #: what each question is about, as a label kind and value `inference_findings` already understands,
 #: so the five call classes of the clustering figure (new, conflicting, supported, incorrect,
 #: validated) are read the same way here.
@@ -59,7 +60,11 @@ VERDICT_LABEL = {"chaperone-like": ("compartment", "dense granule"),
                  "rhoptry-injected": ("compartment", "rhoptr"),
                  "rhoptry-retained": ("compartment", "rhoptr"),
                  "apicoplast-no-signal": ("compartment", "apicoplast"),
-                 "host-er-recruitment": ("host-facing", "host-facing")}
+                 "host-er-recruitment": ("host-facing", "host-facing"),
+                 # neither of these is a compartment `annotation_verdict` knows, so both are read
+                 # as a pathway: the words of the value plus the words specific to the seeds
+                 "autophagy": ("pathway", "autophagy"),
+                 "plant-like-vacuole": ("pathway", "plant-like vacuole lysosome")}
 #: the ParaScape label call that would agree with the question: (label class, predicted value).
 #: The values are those the shipped label transfer actually predicts (`label_predictions`).
 CALL_LABEL = {"chaperone-like": ("compartment (papers)", "dense granules"),
@@ -71,7 +76,9 @@ CALL_LABEL = {"chaperone-like": ("compartment (papers)", "dense granules"),
               "rhoptry-injected": ("compartment (papers)", "rhoptries"),
               "rhoptry-retained": ("compartment (papers)", "rhoptries"),
               "apicoplast-no-signal": ("compartment (papers)", "apicoplast"),
-              "host-er-recruitment": ("host-facing (papers)", "host-facing")}
+              "host-er-recruitment": ("host-facing (papers)", "host-facing"),
+              "autophagy": ("KEGG pathway (copied by orthology)", "Lysosome biogenesis"),
+              "plant-like-vacuole": ("compartment (papers)", "endomembrane vesicles")}
 #: the questions the main figure shows, in order; the rest are in the supplement
 MAIN = ["host-escrt", "chaperone-like", "rhoptry-retained", "cyst-wall"]
 #: candidates drawn in the network, and shown in the trait matrix
@@ -264,6 +271,24 @@ def traits(name, opt, data, inputs, seeds, cands, local, measured, seed_local=No
     return T
 
 
+def label_proposals(inputs, genes, min_confidence: float = 0.5) -> pd.DataFrame:
+    """What ParaScape would call each gene, across every label class it carries a call in.
+
+    This is the answer to "what labels might we add": not a candidate list, but the value each
+    neighbour would be given and how confident the transfer is about it.
+    """
+    calls = inputs.label_calls
+    if calls is None or not len(calls):
+        return pd.DataFrame(columns=["gene_id", "label", "predicted", "confidence", "known"])
+    C = calls.rename(columns={"gene": "gene_id"}) if "gene_id" not in calls.columns else calls
+    C = C[C["gene_id"].astype(str).isin([str(g) for g in genes])].copy()
+    column = SS.confidence_column(C)
+    C = C[pd.to_numeric(C[column], errors="coerce") >= min_confidence]
+    out = C[["gene_id", "label", "predicted", column] + (["known"] if "known" in C.columns else [])]
+    out = out.rename(columns={column: "confidence"})
+    return out.sort_values(["gene_id", "confidence"], ascending=[True, False])
+
+
 # ============================================================================================ compute
 def correction(folder, log):
     """The false discovery rate audit's verdicts, read not recomputed (`fdr_audit`, 2026-12-03).
@@ -345,6 +370,10 @@ def compute(args, log):
         T = traits(name, opt, data, inputs, seeds, cands[:N_TRAITS], local, measured,
                    seed_local=seed_local)
         T["closeness"] = [close.get(g, np.nan) for g in T["gene_id"].astype(str)]
+        P = label_proposals(inputs, seeds + cands)
+        P.insert(0, "set", name)
+        P["role"] = ["seed" if str(g) in set(seeds) else "candidate" for g in P["gene_id"].astype(str)]
+        P.to_csv(os.path.join(args.out, f"{stem}_label_proposals.csv"), index=False)
         T.to_csv(os.path.join(args.out, f"{stem}_traits.csv"), index=False)
         index[name] = {"title": opt["title"], "seeds": seeds, "candidates": cands,
                        "edges": int(len(E)), "verdicts": V["verdict"].value_counts().to_dict(),

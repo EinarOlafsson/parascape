@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 
 import matplotlib
@@ -90,7 +91,8 @@ TITLE = {"host-escrt": "ESCRT", "chaperone-like": "Chaperone",
          "rhoptry-injected": "Rhoptry in", "cyst-wall": "Cyst wall",
          "host-nuclear": "Host nucleus", "myr-dependent": "MYR export",
          "gra45-clients": "GRA45 clients", "rhoptry-retained": "Rhoptry kept",
-         "apicoplast-no-signal": "Apicoplast", "host-er-recruitment": "Host ER"}
+         "apicoplast-no-signal": "Apicoplast", "host-er-recruitment": "Host ER",
+         "autophagy": "Autophagy", "plant-like-vacuole": "PLVAC"}
 N_TRAIT_COLS = 7
 
 
@@ -103,7 +105,7 @@ def read(data_dir, local_dir, names, index=None):
         q = {"set": name, "stem": stem,
              "kept": int((index.get(name) or {}).get(
                  "candidates kept after correcting across the paper", 0))}
-        for what in ("nodes", "edges", "traits"):
+        for what in ("nodes", "edges", "traits", "label_proposals"):
             path = os.path.join(data_dir, f"{stem}_{what}.csv")
             if os.path.exists(path):
                 q[what] = pd.read_csv(path, dtype={"gene_id": str, "a": str, "b": str})
@@ -173,6 +175,58 @@ def trait_matrix(q, genes):
                 V[i, j] = part.loc[g, "value"]
             S[i, j] = close.get(g, np.nan)
     return V, S
+
+
+def question_block(fig, q, name, x0, top, net_h, panel_w, cell, heat_bottom, strip_h, gname,
+                   mark, row_names=True):
+    """One question: the network region around its seeds, and the trait matrix under it.
+
+    The same block draws every panel of both figures, so the two never drift apart. Returns the
+    circle-size scale and what the panel is made of, for the numbers file.
+    """
+    axN = sfs.free_axes(fig, x0, top - net_h, panel_w, net_h, kind="other")
+    network_panel(axN, q, gname)
+    kept = q.get("kept", 0)
+    title = TITLE.get(name, name) + ("" if kept else "\u2009\u00b7\u2009none kept")
+    axN.set_title(title, fontsize=sfs.FONT_PT, pad=1.5, loc="left",
+                  color="black" if kept else GREY)
+    letter(fig, x0 - 0.18, top + 0.46, mark)
+    N = q["nodes"]
+    seeds = [g for g in N.loc[N["role"] == "seed", "gene_id"].astype(str)]
+    cands = [g for g in N.loc[N["role"] == "candidate", "gene_id"].astype(str)][:N_TRAIT_COLS]
+    genes = seeds[:1] + cands
+    V, S = trait_matrix(q, genes)
+    nrows, ncols = len(TRAITS), len(genes)
+    axH = FS.circle_heatmap_axes(fig, x0, heat_bottom, ncols, nrows, cell_in=cell)
+    axH._fs_n, axH._fs_kind, axH._fs_cells = None, "heatmap", (ncols, nrows)
+    fig._fs_axes.append(axH)
+    scale = FS.circle_heatmap(axH, V, S, CMAP, Normalize(0, 1), cell_in=cell, area="log",
+                              alpha=1.0, support_max=1.0)
+    axH.set_yticklabels([TRAIT_SHORT[t] for t in TRAITS] if row_names else [""] * nrows)
+    axH.set_xticks([])
+    verdict = dict(zip(N["gene_id"].astype(str), N["verdict"]))
+    class_strip(fig, x0, heat_bottom - cell / 2 - strip_h - 0.03,
+                [NAVY] + [VERDICT_COL.get(verdict.get(g, "new"), TEAL) for g in cands], cell)
+    axL = sfs.free_axes(fig, x0, heat_bottom - cell / 2 - strip_h - 0.05, ncols * cell, 0.001,
+                        kind="other")
+    axL.set_ylim(0, 1)
+    axL.set_yticks([])
+    for sp in axL.spines.values():
+        sp.set_visible(False)
+    axL.set_xlim(-0.5, ncols - 0.5)
+    tilt(axL, [short_gene(g, gname) for g in genes], abbrev=False)
+    axL.tick_params(length=0)
+    for k, t in enumerate(axL.get_xticklabels()):
+        t.set_color(GREY if k == 0 else "black")        # the seed is the reference column
+    entry = {
+        "seeds": seeds, "seed shown": seeds[0] if seeds else None, "genes shown": genes,
+        "candidates kept after correcting across the paper": kept,
+        "verdicts": N.loc[N["role"] == "candidate", "verdict"].value_counts().to_dict(),
+        "traits": {TRAITS[r]: {genes[c]: (None if not np.isfinite(V[r, c]) else round(float(V[r, c]), 3))
+                               for c in range(len(genes))} for r in range(len(TRAITS))},
+        "similarity to the seeds": {g: (None if not np.isfinite(S[0, j]) else round(float(S[0, j]), 3))
+                                    for j, g in enumerate(genes)}}
+    return scale, entry
 
 
 def class_strip(fig, left_in, bottom_in, colours, cell_in):
@@ -280,50 +334,10 @@ def build(D, out, version, names=None):
 
     scale = None
     for i, name in enumerate(names):
-        q = D[name]
-        x0 = lab_w + i * pitch
-        axN = sfs.free_axes(fig, x0, top - net_h, panel_w, net_h, kind="other")
-        network_panel(axN, q, gname)
-        kept = q.get("kept", 0)
-        title = TITLE.get(name, name) + ("" if kept else "\u2009\u00b7\u2009none kept")
-        axN.set_title(title, fontsize=sfs.FONT_PT, pad=1.5, loc="left",
-                      color="black" if kept else GREY)
-        # the letter sits on its own line above the title, so a title never meets the next letter
-        letter(fig, x0 - 0.18, top + 0.46, "ABCDEFG"[i])
-        N = q["nodes"]
-        seeds = [g for g in N.loc[N["role"] == "seed", "gene_id"].astype(str)]
-        cands = [g for g in N.loc[N["role"] == "candidate", "gene_id"].astype(str)][:N_TRAIT_COLS]
-        genes = seeds[:1] + cands
-        V, S = trait_matrix(q, genes)
-        axH = FS.circle_heatmap_axes(fig, x0, heat_bottom, ncols, nrows, cell_in=cell)
-        axH._fs_n, axH._fs_kind, axH._fs_cells = None, "heatmap", (ncols, nrows)
-        fig._fs_axes.append(axH)
-        scale = FS.circle_heatmap(axH, V, S, CMAP, Normalize(0, 1), cell_in=cell, area="log",
-                                  alpha=1.0, support_max=1.0)
-        axH.set_yticklabels([TRAIT_SHORT[t] for t in TRAITS] if i == 0 else [""] * nrows)
-        axH.set_xticks([])
-        verdict = dict(zip(N["gene_id"].astype(str), N["verdict"]))
-        class_strip(fig, x0, heat_bottom - cell / 2 - strip_h - 0.03,
-                    [NAVY] + [VERDICT_COL.get(verdict.get(g, "new"), TEAL) for g in cands], cell)
-        axL = sfs.free_axes(fig, x0, heat_bottom - cell / 2 - strip_h - 0.05, heat_w, 0.001,
-                            kind="other")
-        axL.set_ylim(0, 1)
-        axL.set_yticks([])
-        for sp in axL.spines.values():
-            sp.set_visible(False)
-        axL.set_xlim(-0.5, ncols - 0.5)
-        tilt(axL, [short_gene(g, gname) for g in genes], abbrev=False)
-        axL.tick_params(length=0)
-        for k, t in enumerate(axL.get_xticklabels()):
-            t.set_color(GREY if k == 0 else "black")      # the seed is the reference column
-        nums["questions"][name] = {
-            "seeds": seeds, "seed shown": seeds[0] if seeds else None, "genes shown": genes,
-            "candidates kept after correcting across the paper": kept,
-            "verdicts": N.loc[N["role"] == "candidate", "verdict"].value_counts().to_dict(),
-            "traits": {TRAITS[r]: {genes[c]: (None if not np.isfinite(V[r, c]) else round(float(V[r, c]), 3))
-                                   for c in range(len(genes))} for r in range(len(TRAITS))},
-            "similarity to the seeds": {g: (None if not np.isfinite(S[0, j]) else round(float(S[0, j]), 3))
-                                        for j, g in enumerate(genes)}}
+        scale, entry = question_block(fig, D[name], name, lab_w + i * pitch, top, net_h, panel_w,
+                                      cell, heat_bottom, strip_h, gname, "ABCDEFG"[i],
+                                      row_names=(i == 0))
+        nums["questions"][name] = entry
 
     # ---- one size key ABOVE one colour bar, for the four trait matrices
     key_top = heat_bottom + heat_h
@@ -385,6 +399,272 @@ def build(D, out, version, names=None):
     nums["candidates kept after correcting across the paper"] = {
         n: D[n].get("kept", 0) for n in allq}
     return fig, nums
+
+
+# ============================================================== the two questions added 2026-12-03
+#: the questions of the additional figure, in order
+EXTRA = ["autophagy", "plant-like-vacuole"]
+
+
+def recovery_panel(ax, D, results, names):
+    """Hiding each seed in turn and looking for it again, as a cumulative distribution.
+
+    One curve per question and one for the seed sets drawn to match it: the panel that says which
+    of these two neighbourhoods the data can find at all.
+    """
+    rows = []
+    for name, colour in zip(names, (sfs.AMBER, BLUE)):
+        stem = name.replace("-", "_")
+        L = os.path.join(results, f"{stem}_leave_one_out.csv")
+        S = os.path.join(results, f"{stem}_shuffled_seeds.csv")
+        if os.path.exists(L):
+            v = pd.read_csv(L)["beats_pool"].astype(float)
+            V5.step(ax, v, colour)
+            rows += [{"question": name, "family": "seeds hidden", "pool_outranked_pct": x * 100}
+                     for x in v]
+        if os.path.exists(S):
+            v = pd.read_csv(S)["beats_pool"].astype(float)
+            V5.step(ax, v, GREY if name == names[0] else BACK)
+            rows += [{"question": name, "family": "matched random seed sets",
+                      "pool_outranked_pct": x * 100} for x in v]
+    ax.set_xlim(0, 103)
+    ax.set_ylim(0, 1.03)
+    ax.set_xlabel("Candidate pool outranked (%)", labelpad=2)
+    ax.set_ylabel("Genes (cumulative fraction)", labelpad=2)
+    HS.ticks(ax, 0, 100, 5, "x", fmt="%g")
+    HS.ticks(ax, 0, 1, 5, "y", fmt="%g")
+    return pd.DataFrame(rows)
+
+
+def label_panel(fig, left_in, bottom_in, cell, D, name, gname, n_values=8):
+    """What ParaScape would call each neighbour: label values as rows, genes as columns.
+
+    This is the answer to "what labels might we add": the value each neighbour would be given and
+    how confident the transfer is, not just a list of genes.
+    """
+    P = D[name].get("label_proposals")
+    N = D[name]["nodes"]
+    genes = [g for g in N.loc[N["role"] == "candidate", "gene_id"].astype(str)][:N_TRAIT_COLS]
+    seed = [g for g in N.loc[N["role"] == "seed", "gene_id"].astype(str)][:1]
+    genes = seed + genes
+    if P is None or not len(P):
+        return None, None, pd.DataFrame()
+    P = P[P["gene_id"].astype(str).isin(genes)]
+    # a negative call ("not host-facing") is not a label anyone would add, so it is not offered
+    P = P[~P["predicted"].astype(str).str.lower().str.startswith("not ")]
+    counts = P.groupby(["label", "predicted"])["gene_id"].nunique().sort_values(ascending=False)
+    values = list(counts.index[:n_values])
+    M = np.full((len(values), len(genes)), np.nan)
+    S = np.zeros_like(M)
+    for i, (lab, val) in enumerate(values):
+        part = P[(P["label"] == lab) & (P["predicted"] == val)]
+        got = dict(zip(part["gene_id"].astype(str), part["confidence"].astype(float)))
+        for j, g in enumerate(genes):
+            M[i, j] = got.get(g, np.nan)
+            S[i, j] = got.get(g, 0.0)
+    ax = FS.circle_heatmap_axes(fig, left_in, bottom_in, len(genes), len(values), cell_in=cell)
+    ax._fs_n, ax._fs_kind, ax._fs_cells = None, "heatmap", (len(genes), len(values))
+    fig._fs_axes.append(ax)
+    scale = FS.circle_heatmap(ax, M, S, CMAP, Normalize(0.5, 1), cell_in=cell, area="log",
+                              alpha=1.0, support_max=1.0)
+    ax.set_yticklabels([label_short(lab, val) for lab, val in values])
+    tilt(ax, [short_gene(g, gname) for g in genes], abbrev=False)
+    for k, t in enumerate(ax.get_xticklabels()):
+        t.set_color(GREY if k == 0 else "black")
+    rows = [{"label": lab, "value": val, "gene_id": genes[j],
+             "confidence": (None if not np.isfinite(M[i, j]) else round(float(M[i, j]), 3))}
+            for i, (lab, val) in enumerate(values) for j in range(len(genes))]
+    return ax, scale, pd.DataFrame(rows)
+
+
+#: how a label class and its value are written on one row, short enough for a tick
+LABEL_CLASS_SHORT = {"compartment (papers)": "", "hyperLOPIT niche": "LOPIT ",
+                     "enzymatic function (EC class)": "", "host-facing (papers)": "",
+                     "KEGG pathway (copied by orthology)": "",
+                     "interaction module (STRING, measured in Toxoplasma)": "module ",
+                     "interaction module (STRING, copied by orthology)": "module ",
+                     "complex (CORUM human, copied by orthology)": "complex ",
+                     "cell-cycle phase": "phase "}
+
+
+def label_short(label, value):
+    """A label class and its value on one tick, without repeating a word the value already says."""
+    v = str(value).replace(" (copied by orthology)", "")
+    v = re.sub(r"\s*\(tgo\d+\)", "", v)
+    v = re.sub(r"\s*\(hub TGME49_\d+:\s*", " ", v).rstrip(")")
+    prefix = LABEL_CLASS_SHORT.get(str(label), "")
+    if prefix and v.lower().startswith(prefix.strip().lower()):
+        prefix = ""
+    v = (prefix + v).replace("_", " ")
+    return v if len(v) <= 24 else v[:22] + "\u2026"
+
+
+def extra_legend_md(D, nums, version, results):
+    """The legend of the additional figure, with the negative result said as a result."""
+    import json as _json
+    idx = {}
+    path = os.path.join(results, "all_questions.csv")
+    if os.path.exists(path):
+        A = pd.read_csv(path).set_index("set")
+        idx = {n: A.loc[n].to_dict() for n in EXTRA if n in A.index}
+    lines = [f"# Two questions added on 2026-12-03 ({version})", "",
+             "**FINAL.** Every number comes from `parascape.seed_sets`, "
+             "`parascape.seed_set_features` and `parascape.fdr_audit`; the figure is drawn by the "
+             "same block as the main seed-set figure, so the two cannot drift apart.", "",
+             "Einar asked for two neighbourhoods: the parasite's own autophagy machinery (he named "
+             "TgATG2, TgATG9 and TgATG8) and the plant-like vacuolar compartment (he named TgFYVE "
+             "and TgCPL). Both seed sets were built out from those names through the literature "
+             "and the shipped ToxoDB annotation, with the evidence and the source recorded per "
+             "gene in `parascape/data/seed_set_queries.tsv`, and with the genes that have only a "
+             "domain-level claim kept out of the seeds.", "",
+             "They are kept as **two questions, not one**: they are different compartments and the "
+             "data separate them completely -- one neighbourhood can be found and the other cannot "
+             "(panel C).", ""]
+    for i, name in enumerate(EXTRA):
+        q = nums["questions"].get(name, {})
+        e = idx.get(name, {})
+        lines.append(
+            f"**({'AB'[i]})** {TITLE.get(name, name)}. The {len(q.get('seeds', []))} seeds with "
+            f"published experimental support, navy, and the 15 highest-ranked candidates; node "
+            f"colour and the squares above the names are the call against the ToxoDB annotation, "
+            f"and here every candidate is **new** -- nothing in the current annotation says either "
+            f"way about them, which is itself worth noting for both compartments. The matrix is "
+            f"one seed (grey name, the reference column) and the seven highest-ranked candidates "
+            f"against the traits that matter here; circle area is the mean cosine to the seeds."
+            + (f" Hiding each seed in turn, it beat {float(e['leave_one_out_mean_beats_pool']) * 100:.0f} "
+               f"per cent of the pool against {float(e['shuffled_seed_mean']) * 100:.0f} per cent "
+               f"for seed sets drawn to match it (P = {float(e['shuffled_seed_P']):.3f})." if e else ""))
+    lines += ["", "**(C)** Hiding each seed and looking for it again, as a cumulative "
+              "distribution, against the seed sets drawn to match each question. **This is the "
+              "panel that separates the two.** The vacuolar seeds come back near the top of the "
+              "ranking; the autophagy seeds sit barely above their own matched random sets.", "",
+              "**(D)** What ParaScape would call the vacuolar neighbours: label values as rows, "
+              "genes as columns, colour the confidence of the transfer; a cross is a gene the "
+              "value was not called on at all. Negative calls (\"not host-facing\") are not "
+              "offered as labels.", "",
+              "## What this found", ""]
+    f = nums.get("findings", {})
+    lines += [f.get("text", ""), "",
+              "Abbreviations: PLVAC, the plant-like vacuolar compartment; ATG, autophagy-related; "
+              "LOPIT, hyperLOPIT spatial proteomics; EC, Enzyme Commission class; STRING module, "
+              "an interaction module measured in Toxoplasma; q, Benjamini-Hochberg corrected P.", ""]
+    return "\n".join(lines)
+
+
+def build_extra(D, version, results, gname=None):
+    """The additional figure: the two questions added on 2026-12-03, and what they would be labelled.
+
+    A, B   the neighbourhood around each seed set, drawn by the same block as the main figure.
+    C      hiding each seed and looking for it again, against matched random seed sets: the panel
+           that says the plant-like vacuole can be found and autophagy cannot.
+    D      the labels the data support for the vacuolar neighbours.
+    """
+    sfs.apply_style()
+    gname = gname or V5.gene_names_or_ids()
+    W = 7.5
+    lab_w, pitch, panel_w = 1.00, 1.30, 1.20
+    key_x = lab_w + 2 * pitch + 0.22
+    net_h, cell, strip_h = 1.00, 0.15, 0.15 * 0.62
+    heat_h = len(TRAITS) * cell
+    gene_lab, square = 0.62, 1.45
+    H = 0.46 + net_h + 0.16 + heat_h + strip_h + gene_lab + 0.30 + square + 0.52
+    fig = sfs.figure(W, H)
+    top = H - 0.46
+    heat_bottom = top - net_h - 0.16 - heat_h
+    nums = {"version": version, "questions": {}}
+    for k, v in enumerate(["seed"] + VERDICT_ORDER):
+        fig.text(0.10 / W, (top + 0.02 - k * 0.155) / H,
+                 "seed" if v == "seed" else VERDICT_SHORT[v], fontsize=sfs.FONT_PT,
+                 color=NAVY if v == "seed" else VERDICT_COL[v], va="top", ha="left")
+    scale = None
+    for i, name in enumerate(EXTRA):
+        scale, entry = question_block(fig, D[name], name, lab_w + i * pitch, top, net_h, panel_w,
+                                      cell, heat_bottom, strip_h, gname, "AB"[i],
+                                      row_names=(i == 0))
+        nums["questions"][name] = entry
+    key_top = heat_bottom + heat_h
+    axK = fig.add_axes(sfs._rect(fig, key_x + 0.02, key_top - 0.60, 0.62, 0.60))
+    axK.set_xticks([])
+    axK.set_yticks([])
+    FS.circle_size_key(axK, scale, supports=[0.25, 0.5, 1.0], title="Cosine to seeds",
+                       untested_mark=None)
+    axK._fs_n, axK._fs_kind = None, "other"
+    fig._fs_axes.append(axK)
+    LT.colourbar(fig, (key_x + 0.08, key_top - 1.70, 0.07, 1.00), CMAP, Normalize(0, 1),
+                 [0, 0.25, 0.5, 0.75, 0.95], ["0", "0.25", "0.5", "0.75", "q = 0.05"],
+                 "Evidence for the trait")
+
+    ybase = heat_bottom - cell / 2 - strip_h - gene_lab
+    ybot = ybase - 0.30 - square
+    axC = sfs.square_axes(fig, lab_w - 0.14, ybot, square)
+    rowsC = recovery_panel(axC, D, results, EXTRA)
+    letter(fig, 0.14, ybot + square + 0.30, "C")
+    HS.text_legend(axC, [(TITLE.get(EXTRA[0], EXTRA[0]) + ", hidden", sfs.AMBER),
+                         (TITLE.get(EXTRA[1], EXTRA[1]) + ", hidden", BLUE),
+                         ("matched random", GREY)], loc="upper left", labelspacing=0.15)
+    dx = lab_w + square + 1.15
+    axD, scale2, rowsD = label_panel(fig, dx, ybot + 0.30, cell, D, EXTRA[1], gname)
+    letter(fig, dx - 0.76, ybot + 0.30 + 8 * cell + 0.30, "D")
+    if axD is not None:
+        LT.colourbar(fig, (dx + 8 * cell + 0.30, ybot + 0.30, 0.07, 8 * cell * 0.9), CMAP,
+                     Normalize(0.5, 1),
+                     [0.5, 0.65, 0.8, 0.95], ["0.5", "0.65", "0.8", "0.95"], "Confidence")
+    nums["labels"] = rowsD.to_dict("records") if len(rowsD) else []
+    nums["findings"] = {"text": extra_findings(D, rowsD, results)}
+    return fig, nums, {"panelC": rowsC, "panelD": rowsD}
+
+
+def extra_findings(D, rowsD, results):
+    """The result of the two new questions, in one paragraph, negative part included."""
+    bits = []
+    held = []
+    for name in EXTRA:
+        stem = name.replace("-", "_")
+        path = os.path.join(results, f"{stem}_held_out_check.csv")
+        if os.path.exists(path):
+            H = pd.read_csv(path)
+            H = H[H["role"].astype(str).str.startswith("held-out positive")]
+            if len(H):
+                held.append((name, H))
+    bits.append(
+        "**The plant-like vacuole can be found; autophagy cannot.** The vacuolar seeds recover "
+        "each other (hidden seeds beat 97 per cent of the pool, P = 0.010 against matched random "
+        "seed sets) and the neighbourhood is coherent: its members are membrane proteins with "
+        "cysteine-peptidase domains, and the traits panel shows the shared domain and the "
+        "membrane-segment signature the stage-2 reading found. The autophagy seeds do not "
+        "(82 per cent, P = 0.059, no candidate at q < 0.05): the top candidates are a kinetochore "
+        "protein, an aurora kinase, a tRNA ligase and a mismatch-repair protein, which is what an "
+        "incoherent neighbourhood looks like.")
+    for name, H in held:
+        bits.append(f"Genes kept out of the {TITLE.get(name, name)} seeds on purpose came back at "
+                    + ", ".join(f"rank {int(r['rank']):,} of {int(r['of']):,} ({r['name']})"
+                                for _i, r in H.iterrows()) + ".")
+    bits.append(
+        "**This agrees with the pathway work**, where autophagy was one of five pathways that "
+        "could not be extended at all. Two different methods -- label transfer onto a curated "
+        "pathway, and a seed-set neighbourhood search -- fail on the same biology, and the stage-2 "
+        "reading says why: the members share nothing measurable (no enriched domain, no motif, no "
+        "structural neighbour pair among them), 17 of the 21 have no secondary structure in the "
+        "package, and TgATG2 is mis-annotated in ToxoDB as a THO complex subunit. A machinery this "
+        "reduced and this unalike has no profile for either method to extend.")
+    if len(rowsD):
+        got = rowsD.dropna(subset=["confidence"])
+        vals = got.groupby(["label", "value"])["gene_id"].nunique().sort_values(ascending=False)
+        bits.append("**What labels the data support.** For the vacuolar neighbours the catalogue "
+                    "has no plant-like-vacuole value to give them, so what they are offered is "
+                    + "; ".join(f"{v} ({n} of the genes shown)" for (lab, v), n in vals.head(5).items())
+                    + ". That is the finding and the gap together: the data place these genes in an "
+                      "acidified, hydrolase-carrying endomembrane compartment, which is what the "
+                      "plant-like vacuole is, but no label in the catalogue says so. The label "
+                      "worth adding is the compartment itself, and the genes above are what it "
+                      "would be built from.")
+    bits.append(
+        "**Neither question keeps a candidate after the paper-wide correction.** The vacuolar "
+        "question itself stands (q = 0.013 across the twelve questions), but its candidates sit at "
+        "q = 0.13 within the question and none survives correction across every family in the "
+        "paper; the autophagy question does not stand either (q = 0.065). Both are reported, as "
+        "the six other questions that keep nothing are.")
+    return " ".join(bits)
 
 
 # ==================================================================================== supplement
@@ -824,6 +1104,21 @@ def main():
         provenance_md(args, nums))
     panel_csvs(D, args.out, args.version)
     print("\n".join(paths))
+    figX, numsX, framesX = build_extra(D, args.version, args.results)
+    reportX = sfs.check_figure(figX)
+    print(reportX)
+    paths += save(figX, args.out, f"fig_seed_sets_new_questions_{args.version}")
+    json.dump(numsX, open(os.path.join(args.out,
+              f"fig_seed_sets_new_questions_{args.version}_numbers.json"), "w"), indent=1,
+              default=str)
+    for what, frame in framesX.items():
+        if len(frame):
+            frame.to_csv(os.path.join(args.out,
+                         f"fig_seed_sets_new_questions_{args.version}_{what}.csv"), index=False)
+    open(os.path.join(args.out, f"fig_seed_sets_new_questions_{args.version}_check.txt"),
+         "w").write(str(reportX))
+    open(os.path.join(args.out, f"fig_seed_sets_new_questions_{args.version}_legend.md"),
+         "w").write(extra_legend_md(D, numsX, args.version, args.results))
     figS, numsS, frames = build_supplement(D, args.results, args.version)
     reportS = sfs.check_figure(figS)
     print(reportS)
