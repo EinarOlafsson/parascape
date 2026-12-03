@@ -44,6 +44,7 @@ for p in ("/media/carruthers/mnt2/parascape/cluster_fig_v4", "/media/carruthers/
         sys.path.insert(0, p)
 import fig_cluster_v4 as V4  # noqa: E402
 import fig_house_v18 as HS  # noqa: E402
+import fig34_final as F34  # noqa: E402
 import lourido as L  # noqa: E402
 import metabolism_figure as V1  # noqa: E402
 
@@ -55,8 +56,13 @@ from parascape import pathway_atlas as PA  # noqa: E402
 
 SHORT = PA.PATHWAYS
 GREY, LIGHT = sfs.CONTROL, sfs.BACKGROUND
-#: known against added: DARK and LIGHT of ONE hue (hyperLOPIT Fig 3B, survey section 5)
-KNOWN, ADDED = L.KNOWN_DARK, L.PROPOSED_LIGHT
+#: Known against added: DARK and LIGHT of ONE hue (hyperLOPIT Fig 3B, survey section 5), and that hue
+#: is TEAL, not the blue of the heatmaps (Einar, round 11: "as we use blue for the heat-maps it would be
+#: better to use teal for the known nodes ... that way there is no confusion between heatmap confidence
+#: and the established network"). The placement matrices stay blue; nothing drawn as a gene is blue.
+KNOWN, ADDED = "#0D6E5C", "#9ED9CD"
+#: the network and map titles carry the same teal, for the same reason
+TITLE_COL = KNOWN
 #: the call classes keep their own colours, because they carry information the hue pair cannot
 CLASS_COL = {"validated": GREY, "likely wrong": sfs.MAGENTA, "supported": sfs.LIGHTBLUE, "new": sfs.TEAL}
 CLASS_LABEL = {"validated": "validated", "likely wrong": "conflicting", "supported": "supported",
@@ -68,6 +74,10 @@ DIRECTION = [("upstream", sfs.TEAL), ("downstream", sfs.LIGHTBLUE), ("not ordere
 RESPONSES = (("ATQ", "drug", "ETC / OXPHOS", "ATQ – ETC"),
              ("brady 48h", "stage", "glycolysis", "brady – glyco."))
 CLASSES = (("known", KNOWN, "known"), ("added", ADDED, "added"), ("other genes", LIGHT, "other"))
+#: one colour per gene shown beside a network: the node OUTLINE and the circle under its heatmap column
+#: carry the same colour, which is how a reader joins the two (round 11). The list is the figures-3-and-4
+#: implementation's, imported rather than re-chosen, so a colour means the same thing in both figures.
+NODE_COLS = F34.NODE_COLS
 #: the margin at which the placement FDR first excludes the chance rate (audit, placement_fdr.csv)
 OPERATING_MARGIN = 0.05
 AUDIT = os.environ.get("PARASCAPE_FDR_AUDIT", "/media/carruthers/mnt2/parascape/fdr_audit_2026_12_03")
@@ -106,14 +116,31 @@ def gene_name_only(D, g, n=14):
 
 
 def gene_label(D, g, with_id=False, n=18):
-    """`211040 (ApiCOX25)`, the form eLife 93877 Fig 4H uses (`TGGT1_218240 (IMC25)`)."""
+    """The gene NAME where the protein has one, otherwise THE NUMBER ALONE (Einar, round 11).
+
+    `fig34_final.gene_name` is that rule's one implementation; this only shortens an unusually long
+    name so a tilted tick label cannot widen a panel."""
+    nm = F34.gene_name(D, g)
+    return nm if len(nm) <= n else nm[:n - 1] + "\u2026"
+
+
+def gene_name_only(D, g, n=14):
+    """Just the gene name for a network node, where an identifier as well would not fit; the
+    identifier is in the matrices, the callouts and the per-panel CSVs."""
     nm = str(D["gname"].get(g, "") or "").strip()
     if nm in ("", "nan", "None"):
-        p = str(D["product"].get(g, "") or "")
-        p = p.replace(", putative", "").replace("hypothetical protein", "hyp.")
-        nm = p if len(p) <= 15 else p[:14] + "…"
-    s = (str(g) if with_id else str(g).replace("TGME49_", "")) + (f" ({nm})" if nm else "")
-    return s if len(s) <= n else s[:n - 1] + "…"
+        nm = str(g).replace("TGME49_", "")
+    return nm if len(nm) <= n else nm[:n - 1] + "\u2026"
+
+
+def gene_label(D, g, with_id=False, n=18):
+    """The gene NAME where the protein has one (LDH2, ENO1, ATP-B), and otherwise THE NUMBER ALONE
+    (211040): never the TGME49_ prefix, never the accession, never the product (Einar, round 11).
+    Prefixes and product descriptions belong in a table, and are in the per-panel CSVs."""
+    nm = str(D["gname"].get(g, "") or "").strip()
+    if nm not in ("", "nan", "None"):
+        return nm if len(nm) <= n else nm[:n - 1] + "…"
+    return str(g).replace("TGME49_", "")
 
 
 def uncharacterised(D, g):
@@ -138,7 +165,7 @@ def fdr_token(row):
 
 
 # --------------------------------------------------------------------------------- panel pieces
-def gene_map(ax, D, pathway, nodes):
+def gene_map(ax, D, pathway, nodes, title=None):
     """The gene map, the pathway's known members dark and its added members light over a grey cloud.
 
     His form for "a cluster of known biology with proposed new members" is the embedding with the
@@ -153,12 +180,17 @@ def gene_map(ax, D, pathway, nodes):
     for sp in ax.spines.values():
         sp.set_visible(False)
     ax.set_xlabel("UMAP", labelpad=1)
+    if title:
+        ax.set_title(title, fontsize=sfs.FONT_PT, pad=2, loc="left", color=TITLE_COL)
     return ax
 
 
-def named_network(ax, D, pathway, seed=1, name_all=True, max_names=None):
-    """The network of version 1, with EVERY node named (the survey's minimum if a node-link layout
-    is kept at all: his reader can always name every gene in a highlighted cluster)."""
+def colour_network(ax, D, pathway, shown, seed=1, title=None):
+    """The pathway as a network with NO TEXT ON IT (round 11): known members dark, added members light,
+    and each added member that has a column in the placement matrix outlined in its own colour, which is
+    repeated as a circle under that column. The pattern and its colours are the figures-3-and-4
+    implementation's (`fig34_final.network_heat`), not a second one.
+    """
     import networkx as nx
     N = D["nodes"][D["nodes"]["network"] == pathway]
     E = D["edges"][D["edges"]["network"] == pathway]
@@ -168,41 +200,32 @@ def named_network(ax, D, pathway, seed=1, name_all=True, max_names=None):
     G.add_nodes_from(N["gene_id"])
     for _, e in E.iterrows():
         G.add_edge(e["a"], e["b"], w=max(float(e["similarity"]), 0.05))
-    pos = nx.spring_layout(G, weight="w", seed=seed, k=4.5 / np.sqrt(max(len(N), 1)))
+    pos = nx.spring_layout(G, weight="w", seed=seed, k=1.6 / np.sqrt(max(len(N), 1)))
     for _, e in E.iterrows():
         if e["a"] in pos and e["b"] in pos:
-            ax.plot(*zip(pos[e["a"]], pos[e["b"]]), color="#D8D8D8", lw=sfs.LINE_PT, zorder=1)
-    for status, colour, size in (("known", KNOWN, 7.0), ("added", ADDED, 16.0)):
-        g = [x for x in N.loc[N["status"] == status, "gene_id"] if x in pos]
-        ax.scatter([pos[x][0] for x in g], [pos[x][1] for x in g], s=size, color=colour, lw=0,
-                   zorder=3)
-    shown = list(N["gene_id"]) if name_all else list(
-        N.sort_values("status")["gene_id"])[:max_names or len(N)]
-    seen = {}
-    for g in shown:
-        lab = gene_name_only(D, g)
-        seen[lab] = seen.get(lab, 0) + 1
-    for g in shown:
-        if g not in pos:
-            continue
-        v = N.set_index("gene_id").loc[g, "verdict"]
-        st = status_of(D, g, "known" if v == "known" else v)
-        kw = dict(fontweight="bold") if st == "known" else (
-            dict(style="italic") if st == "unknown" else {})
-        lab = gene_name_only(D, g)
-        if seen.get(lab, 0) > 1:                       # two genes may carry one name: use the id
-            lab = str(g).replace("TGME49_", "")
-        ax.text(pos[g][0], pos[g][1] + 0.030, lab, ha="center", va="bottom",
-                fontsize=sfs.FONT_PT, color=CLASS_COL.get(v, KNOWN) if v != "known" else "black",
-                **kw)
-    xs = np.array([p[0] for p in pos.values()])
-    ys = np.array([p[1] for p in pos.values()])
-    ax.set_xlim(xs.min() - 0.22, xs.max() + 0.22)
-    ax.set_ylim(ys.min() - 0.10, ys.max() + 0.16)
+            ax.plot(*zip(pos[e["a"]], pos[e["b"]]), color=GREY, lw=sfs.LINE_PT, alpha=0.55, zorder=1)
+    known = [g for g in N.loc[N["status"] == "known", "gene_id"] if g in pos]
+    ax.scatter([pos[g][0] for g in known], [pos[g][1] for g in known], s=11, color=KNOWN, lw=0,
+               zorder=3, alpha=0.95)
+    add = [g for g in N.loc[N["status"] == "added", "gene_id"] if g in pos]
+    rest = [g for g in add if g not in shown]
+    if rest:
+        ax.scatter([pos[g][0] for g in rest], [pos[g][1] for g in rest], s=20, color=ADDED, lw=0,
+                   zorder=4, alpha=0.95)
+    for g, colour in shown.items():
+        if g in pos:
+            ax.scatter(*pos[g], s=30, color=ADDED, lw=1.0, edgecolors=colour, zorder=5)
+    P = np.array(list(pos.values()))
+    px = (P[:, 0].max() - P[:, 0].min()) * 0.07 + 1e-3
+    py = (P[:, 1].max() - P[:, 1].min()) * 0.07 + 1e-3
+    ax.set_xlim(P[:, 0].min() - px, P[:, 0].max() + px)
+    ax.set_ylim(P[:, 1].min() - py, P[:, 1].max() + py)
     ax.set_xticks([])
     ax.set_yticks([])
     for sp in ax.spines.values():
         sp.set_visible(False)
+    if title:
+        ax.set_title(title, fontsize=sfs.FONT_PT, pad=2, loc="left", color=TITLE_COL)
     return N
 
 
@@ -241,7 +264,8 @@ def draw_callout(fig, x_in, y_in, entries, line_in=0.145, colour_of=None):
     return y
 
 
-def placement_matrix(fig, D, pathway, left, bottom, cell, cbar=None, cbar_gap=0.12):
+def placement_matrix(fig, D, pathway, left, bottom, cell, cbar=None, cbar_gap=0.12,
+                     colour_row=None, only=None):
     """Added members (columns, NAMED) against the parts of the cascade (rows): a FILLED SQUARE
     heatmap, which is his form for a similarity matrix. Circles are his idiom only for enrichment,
     where area carries a second per-cell variable; here the anchor count is a property of the ROW,
@@ -250,6 +274,8 @@ def placement_matrix(fig, D, pathway, left, bottom, cell, cbar=None, cbar_gap=0.
     P = D["place"][D["place"]["pathway"] == pathway].copy()
     off = P[P["part"].isna()]
     P = P[P["part"].notna()].sort_values("margin", ascending=False)
+    if only is not None:
+        P = P[P["gene_id"].isin(list(only))]
     cols = [f"similarity: {n}" for n in order]
     M = P[cols].to_numpy(float).T
     anchors = D["parts"][D["parts"]["pathway"] == pathway]["part"].value_counts()
@@ -263,8 +289,26 @@ def placement_matrix(fig, D, pathway, left, bottom, cell, cbar=None, cbar_gap=0.
         cb.ax.yaxis.set_label_position("right")
     for t, v in zip(ax.get_xticklabels(), P["verdict"]):
         t.set_color(CLASS_COL.get(v, "black"))
-        if uncharacterised(D, t.get_text().split(" ")[0]):
-            pass
+    if colour_row is not None:
+        # one circle per column in the node's colour, directly under the matrix (round 11)
+        ax.set_xticklabels([])
+        axc = fig.add_axes(sfs._rect(fig, left, bottom - cell, len(P) * cell, cell))
+        axc._fs_n, axc._fs_kind = None, "other"
+        fig._fs_axes.append(axc)
+        axc.set_xlim(-0.5, len(P) - 0.5)
+        axc.set_ylim(-0.5, 0.5)
+        hit = [(i, colour_row[g]) for i, g in enumerate(P["gene_id"]) if g in colour_row]
+        if hit:
+            axc.scatter([i for i, _c in hit], [0] * len(hit), s=26, c=[c for _i, c in hit], lw=0,
+                        zorder=3)
+        axc.set_xticks(range(len(P)))
+        axc.set_xticklabels([gene_label(D, g) for g in P["gene_id"]], rotation=90)
+        for t, v in zip(axc.get_xticklabels(), P["verdict"]):
+            t.set_color(CLASS_COL.get(v, "black"))
+        axc.set_yticks([])
+        axc.tick_params(length=0, pad=2.0)
+        for sp in axc.spines.values():
+            sp.set_visible(False)
     # the operating margin, as a named threshold line on the plotting area
     k = int((P["margin"] >= OPERATING_MARGIN).sum())
     if 0 < k < len(P):
@@ -309,7 +353,7 @@ def draw(data, fig6, out, tag="v2", swap=False):
     rng = np.random.default_rng(0)
     numbers = {}
     W = 8.27
-    H = 10.05 if not swap else 11.40
+    H = 9.55 if not swap else 7.05
     fig = sfs.figure(W, H)
     M = D["members"]
     known = M[M["status"] == "known"].groupby("pathway").size()
@@ -330,7 +374,7 @@ def draw(data, fig6, out, tag="v2", swap=False):
     a = np.array([float(n_add.get(p, 0)) for p in paths])
     axA.set_ylim(0, 1.30 * (k + a).max())
     L.known_proposed_bars(axA, [SHORT[p] for p in paths], k, a, hue_known=KNOWN,
-                          hue_proposed=ADDED, totals=True)
+                          hue_proposed=ADDED, totals=False)
     HS.tilt(axA, [SHORT[p] for p in paths])
     HS.ticks(axA, 0, 120, 4)
     axA.set_ylabel("Genes (n)", labelpad=2)
@@ -353,9 +397,6 @@ def draw(data, fig6, out, tag="v2", swap=False):
         bottom = bottom + v
     axB.set_xlim(-0.5, max(len(gained), 4) - 0.5)
     axB.set_ylim(0, 1.30 * bottom.max())
-    for i, t in enumerate(bottom):
-        axB.text(i, t + 0.02 * axB.get_ylim()[1], "%d" % t, ha="center", va="bottom",
-                 fontsize=sfs.FONT_PT)
     HS.tilt(axB, [SHORT[p] for p in gained])
     HS.ticks(axB, 0, 48, 5)
     axB.set_ylabel("Added members (n)", labelpad=2)
@@ -392,7 +433,7 @@ def draw(data, fig6, out, tag="v2", swap=False):
     xD = 0.30
     axD = sfs.free_axes(fig, xD, top2 - hD, 2.0, hD, kind="other")
     nD = D["nodes"][D["nodes"]["network"] == "ETC / OXPHOS"]
-    gene_map(axD, D, "ETC / OXPHOS", nD)
+    gene_map(axD, D, "ETC / OXPHOS", nD, title="ETC")
     HS.text_legend(axD, [("known", KNOWN), ("added", ADDED), ("all genes", "#B4B4B4")],
                    loc="lower left")
     HS.letter(fig, xD - 0.22, top2 + 0.20, "D")
@@ -404,7 +445,9 @@ def draw(data, fig6, out, tag="v2", swap=False):
     # ------------------------------------------------------------------ E glycolysis named network
     xE = xD + 4.15
     axE = sfs.free_axes(fig, xE, top2 - hD, 3.60, hD, kind="other")
-    nE = named_network(axE, D, "glycolysis", seed=5)
+    gly_net = D["nodes"][(D["nodes"]["network"] == "glycolysis") & (D["nodes"]["status"] == "added")]
+    gly_shown = {g: NODE_COLS[i % len(NODE_COLS)] for i, g in enumerate(gly_net["gene_id"])}
+    nE = colour_network(axE, D, "glycolysis", gly_shown, seed=5, title="glycolysis")
     HS.letter(fig, xE - 0.22, top2 + 0.20, "E")
     numbers["networks"] = {"ETC / OXPHOS": int(len(nD)), "glycolysis": int(len(nE))}
 
@@ -417,8 +460,9 @@ def draw(data, fig6, out, tag="v2", swap=False):
     HS.letter(fig, 0.22, top3 + 0.18, "F")
 
     # ------------------------------------------------------------------ G glycolysis placement
-    top4 = top3 - 6 * cell - 1.32
-    axG, cbG, PGm, offG = placement_matrix(fig, D, "glycolysis", xF, top4 - 4 * cell, cell)
+    top4 = top3 - 6 * cell - 0.85
+    axG, cbG, PGm, offG = placement_matrix(fig, D, "glycolysis", xF, top4 - 4 * cell, cell,
+                                          colour_row=gly_shown)
     HS.letter(fig, 0.22, top4 + 0.18, "G")
     numbers["placement"] = {p: {"placed": int(g["part"].notna().sum()), "added": int(len(g)),
                                 "at_operating_margin": int((g["margin"] >= OPERATING_MARGIN).sum()),
@@ -455,7 +499,6 @@ def draw(data, fig6, out, tag="v2", swap=False):
             v = float((g["placed"] == key).sum())
             axI.bar(i, v, sfs.BAR_FRAC, bottom=bottom, color=colour, alpha=sfs.ALPHA, lw=0)
             bottom += v
-        axI.text(i, bottom + 1.5, "%d" % bottom, ha="center", va="bottom", fontsize=sfs.FONT_PT)
         counts[f"{SHORT[p]} {s}"] = {n: int((g["placed"] == ("cannot be ordered" if n == "not ordered"
                                                              else n)).sum()) for n, _c in DIRECTION}
     axI.set_xlim(-0.5, len(groups) - 0.5)
@@ -493,8 +536,6 @@ def draw(data, fig6, out, tag="v2", swap=False):
         ax.tick_params(axis="x", pad=3)
         HS.ticks(ax, lo - pad, hi + pad, 4, fmt="%.2f" if hi - lo < 1 else "%.1f")
         ax.set_ylabel("log2 fold change", labelpad=2)
-        ax.text(0.5, 0.97, "n = %d" % len(groups_v[1]), ha="center", va="top",
-                fontsize=sfs.FONT_PT, color=ADDED, transform=ax.transAxes)
         V4.group_line(ax, 0, 2, short, 0.44, rotation=0)
         if i == 0:
             HS.letter(fig, xJ - 0.62, top5 + 0.20, "J")
@@ -508,27 +549,38 @@ def draw(data, fig6, out, tag="v2", swap=False):
 
 
 def draw_alternative(fig, D, out, tag, numbers):
-    """The same two pathways with the treatments swapped: the ETC as a named node-link network, and
-    glycolysis as a map with a named callout table. For Einar to choose between."""
+    """The other treatment of the same two pathways, for Einar to choose between: the ETC as a network
+    whose nine most confidently placed additions are joined to the matrix BY COLOUR (the standing
+    round-11 pattern), and glycolysis as a map with a named callout table."""
     W, H = fig.get_size_inches()
     top = H - 0.34
-    hA = 7.40
-    axA = sfs.free_axes(fig, 0.22, top - hA, 7.85, hA, kind="other")
-    nA = named_network(axA, D, "ETC / OXPHOS", seed=1)
+    hA = 3.40
+    axA = sfs.free_axes(fig, 0.22, top - hA, 3.40, hA, kind="other")
+    P = D["place"]
+    best = P[(P["pathway"] == "ETC / OXPHOS") & P["part"].notna()].nlargest(9, "margin")
+    shown = {g: NODE_COLS[i % len(NODE_COLS)] for i, g in enumerate(best["gene_id"])}
+    nA = colour_network(axA, D, "ETC / OXPHOS", shown, seed=1, title="ETC")
     HS.text_legend(axA, [("known", KNOWN), ("added", ADDED)], loc="lower left")
     HS.letter(fig, 0.06, top + 0.20, "A")
+    cell = 0.165
+    axH, cb, PA, offA = placement_matrix(fig, D, "ETC / OXPHOS", 4.25, top - 6 * cell, cell,
+                                         cbar="right", cbar_gap=0.18, colour_row=shown,
+                                         only=list(best["gene_id"]))
+    HS.letter(fig, 4.05, top + 0.20, "B")
     top2 = top - hA - 0.45
-    hB = 2.60
-    axB = sfs.free_axes(fig, 0.30, top2 - hB, 2.40, hB, kind="other")
-    gene_map(axB, D, "glycolysis", D["nodes"][D["nodes"]["network"] == "glycolysis"])
-    HS.text_legend(axB, [("known", KNOWN), ("added", ADDED), ("all genes", "#B4B4B4")],
+    hC = 2.60
+    axC = sfs.free_axes(fig, 0.30, top2 - hC, 2.40, hC, kind="other")
+    gene_map(axC, D, "glycolysis", D["nodes"][D["nodes"]["network"] == "glycolysis"],
+             title="glycolysis")
+    HS.text_legend(axC, [("known", KNOWN), ("added", ADDED), ("all genes", "#B4B4B4")],
                    loc="lower left")
-    HS.letter(fig, 0.10, top2 + 0.20, "B")
+    HS.letter(fig, 0.10, top2 + 0.20, "C")
     draw_callout(fig, 3.05, top2 - 0.06, callout_entries(D, "glycolysis", D["place"], D["parts"],
                                                          per_part=3),
-                 colour_of={gene_label(D, r["gene_id"], n=26): CLASS_COL.get(r["verdict"], "#333333")
+                 colour_of={gene_label(D, r["gene_id"]): CLASS_COL.get(r["verdict"], "#333333")
                             for _i, r in D["place"].iterrows()})
-    numbers["alternative"] = {"ETC network genes": int(len(nA))}
+    numbers["alternative"] = {"ETC network genes": int(len(nA)),
+                              "shown": [gene_label(D, g) for g in shown]}
     probs = sfs.check_figure(fig)
     stem = os.path.join(out, f"fig_metabolism_{tag}")
     for ext in ("png", "pdf", "svg"):
