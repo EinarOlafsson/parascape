@@ -931,11 +931,11 @@ def f3_v08(D):
     cell = 0.16
     for i, g in enumerate(exemplars(D)):
         y0 = t - i * 1.52
-        p_callout(fig, 2.70, y0, 1.40, D, g, title=group_title(D, g, 18), max_rows=5, nchar=17)
+        p_callout(fig, 2.78, y0, 1.40, D, g, title=group_title(D, g, 18), max_rows=5, nchar=17)
         genes = str(g["proposed_genes"]).split(";")[:6]
         p_confmat(fig, 5.55, y0 - 0.14 - len(genes) * cell, D, g["label"], genes, cell=cell,
                   transpose=True)
-        letter(fig, 2.46, y0 + 0.04, "DEFG"[i])
+        letter(fig, 2.52, y0 + 0.04, "DEFG"[i])
     cbar(fig, 7.22, t - 4 * 1.52 + 0.50, 0.07, 1.00, title="")
     return fig, "two dense columns, no interior gutters: all statistics left, all exemplars right"
 

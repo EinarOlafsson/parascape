@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 
 import numpy as np
@@ -45,9 +46,14 @@ NODE_COLS = ["#0A77B8", "#0A9878", "#C878A8", "#F0A830", "#7A4FA3", "#D1495B", "
 
 
 def gene_name(D, g):
-    """The GENE NAME only (round 11). An unnamed gene keeps its accession, which is its only name."""
+    """Einar, round 11: "just write the gene number nothing else. if the protein has a name like ROP18
+    write that". So: the protein name where it has one (ROP18, GRA76, UFD1AP), otherwise the NUMBER
+    alone (500257) -- no TGME49_ prefix, no accession, no product. Those belong in a table."""
     nm = str(D["gname"].get(g, "") or "").strip()
-    return nm if nm not in ("", "nan", "None") else str(g)
+    if nm not in ("", "nan", "None"):
+        return nm
+    m = re.search(r"(\d+)\s*$", str(g))
+    return m.group(1) if m else str(g)
 
 
 # ------------------------------------------------- the standing network + heatmap pattern (round 11)
@@ -158,6 +164,59 @@ def _fdr_rows(D):
 
 
 INDEP_COL = {"yes": "black", "partly": GREY, "no": "#BDBDBD"}
+
+
+def c_bars(fig, x, y, h, D, labs, short):
+    """Panel C -- the false discovery rate per label class as a PLAIN BAR GRAPH (Einar, round 11:
+    "just show the FDR as a normal bargraph").
+
+    One bar per class, in the same order as panels A and B so the three share an x axis. A class that
+    can support an estimate is a FILLED bar with its 95 % interval as a black error bar. A class that
+    cannot is an OPEN bar drawn to its upper bound, which is all the data can say about it -- still a
+    bar, no new glyph. The class NAME is black where the label and the check come from independent
+    sources, grey where only partly and pale where not: a label copied by orthology, or read from the
+    same ToxoDB fields the check uses, cannot check itself, and hyperLOPIT is the only class we can
+    really check. The corrected rate is the black reference line, the held-out rate the lesser grey one,
+    both labelled on the plot. No number sits on a bar."""
+    FC = D["fdr_class"]
+    ax = sfs.cond_axes(fig, x, y, len(labs), h)
+    rows = []
+    for i, lab in enumerate(labs):
+        if lab not in FC.index:
+            continue
+        r = FC.loc[lab]
+        est = str(r["annotation_status"]) == "estimated"
+        if est:
+            ax.bar(i, 100 * float(r["annotation_fdr"]), sfs.BAR_FRAC, color=PARA, lw=0, zorder=2)
+            ax.plot([i, i], [100 * float(r["annotation_lo"]), 100 * float(r["annotation_hi"])],
+                    color="black", lw=sfs.LINE_PT, solid_capstyle="butt", zorder=5)
+        else:
+            ax.bar(i, 100 * float(r["annotation_hi"]), sfs.BAR_FRAC, facecolor="none",
+                   edgecolor="#9A9A9A", lw=sfs.LINE_PT, zorder=2)
+        rows.append({"label": lab, "fdr": 100 * float(r["annotation_fdr"]),
+                     "lo": 100 * float(r["annotation_lo"]), "hi": 100 * float(r["annotation_hi"]),
+                     "checkable": int(r["annotation_checkable"]),
+                     "status": str(r["annotation_status"]),
+                     "independent": str(r["annotation_independent"])})
+    ax.axhline(100 * FDR_HEADLINE[0], color="black", lw=1.0, zorder=4)
+    ax.axhline(FDR_HELDOUT * 100, color=GREY, lw=sfs.LINE_PT, ls=(0, (2, 1.5)), zorder=3)
+    ax.text(len(labs) - 0.45, 100 * FDR_HEADLINE[0] + 1.4, "13.5 % corrected", ha="right",
+            va="bottom", fontsize=sfs.FONT_PT, color="black")
+    ax.text(len(labs) - 0.45, FDR_HELDOUT * 100 - 1.4, "5.4 % held out", ha="right", va="top",
+            fontsize=sfs.FONT_PT, color=GREY)
+    tilt(ax, [short[l] for l in labs])
+    for tl, lab in zip(ax.get_xticklabels(), labs):
+        if lab in FC.index:
+            ind = str(FC.loc[lab, "annotation_independent"])
+            tl.set_color(INDEP_COL.get(ind, GREY))
+    ax.tick_params(axis="x", pad=4.0)
+    # the axis runs to 70 because one class (STRING copied by orthology, 0 of 2 checkable calls) can
+    # only be bounded at 66 %; clipping it would hide that the class says nothing at all
+    ax.set_ylim(0, 70)
+    ax.set_yticks([0, 20, 40, 60])
+    ax.set_yticklabels(["0", "20", "40", "60"])
+    ax.set_ylabel("False discovery rate (%)", labelpad=2)
+    return ax, rows
 
 
 def c_forest(fig, x, y, w, D, h_row=0.20):
@@ -286,10 +345,12 @@ def c_ladder(fig, x, y, w, D, h_row=0.22):
     return ax, rows
 
 
-C_CANDIDATES = {"a": ("forest", c_forest), "b": ("power", c_power), "c": ("ladder", c_ladder)}
+#: Einar, round 11: "just show the FDR as a normal bargraph". The forest, the calls bar and the
+#: ladder were the three candidates he was shown; `bars` is what he chose instead of all of them.
+C_CANDIDATES = {"bars": ("bars", c_bars)}
 
 
-def figure3(D, c_kind="a"):
+def figure3(D, c_kind="bars"):
     """Figure 3, publication version: Einar's chosen version 01 with the round-11 rules and the new
     panel C. A how many data types reach a call alone; B what every call is against the annotation;
     C the false discovery rate; D-G four clusters of known biology holding integration-only members,
@@ -297,7 +358,7 @@ def figure3(D, c_kind="a"):
     labs, short = V._labs(D)
     W = 7.5
     hb = 1.15
-    c_h = 2.05 if c_kind == "c" else 1.55
+    c_h = 1.55
     nrow, cell, net = 8, 0.16, 1.45
     block_h = max(net + 0.30, nrow * cell + cell + 0.62)
     H = 0.22 + max(hb, c_h - 0.40) + 0.52 + 0.46 + 2 * (block_h + 0.30)
@@ -305,18 +366,13 @@ def figure3(D, c_kind="a"):
     t = H - 0.22
     ax, _ = p_dependency(fig, 0.66, t - hb, hb, D, labs, short)
     letter(fig, 0.02, H - 0.02, "A")
-    bx = 0.66 + len(labs) * sfs.SLOT_IN + 0.78
+    bx = 0.66 + len(labs) * sfs.SLOT_IN + 0.70
     axb, _ = p_classes(fig, bx, t - hb, hb, D, labs, short)
     key_in_axes(axb, [(c, NOV_COL[c]) for c in NOV_ORDER[::-1]], "upper left")
     letter(fig, bx - 0.56, H - 0.02, "B")
-    cx = bx + len(labs) * sfs.SLOT_IN + 0.86
+    cx = bx + len(labs) * sfs.SLOT_IN + 0.72
     name, fn = C_CANDIDATES[c_kind]
-    if name == "power":
-        axc, crows = fn(fig, cx, t, 1.60, D)
-    elif name == "ladder":
-        axc, crows = fn(fig, cx, t, 1.55, D, h_row=0.165)
-    else:
-        axc, crows = fn(fig, cx, t, 1.55, D, h_row=0.165)
+    axc, crows = fn(fig, cx, t - hb, hb, D, labs, short)
     letter(fig, cx - 0.56, H - 0.02, "C")
     t2 = t - max(hb, c_h - 0.40) - 0.52 - 0.46
     nums = {"C": crows, "findings": []}
@@ -470,21 +526,14 @@ def main(argv=None) -> int:
     D = V.load()
     os.makedirs(args.out, exist_ok=True)
     report = {}
-    for k, (name, _fn) in C_CANDIDATES.items():
-        fig, nums = figure3(D, c_kind=k)
-        probs = sfs.check_figure(fig)
-        print(f"fig3_final C={k} ({name}):", "clean" if not probs else probs, flush=True)
-        p = os.path.join(args.out, f"fig3_final_v1_C{k}.png")
-        fig.savefig(p, dpi=300, bbox_inches="tight", pad_inches=0.02)
-        fig.savefig(p.replace(".png", ".pdf"), bbox_inches="tight", pad_inches=0.02)
-        if k == "a":
-            fig.savefig(os.path.join(args.out, "fig3_final_v1.png"), dpi=300, bbox_inches="tight",
-                        pad_inches=0.02)
-            fig.savefig(os.path.join(args.out, "fig3_final_v1.pdf"), bbox_inches="tight",
-                        pad_inches=0.02)
-        report[f"fig3_final_v1_C{k}"] = name
-        report["fig3_numbers"] = nums
-        plt.close(fig)
+    fig, nums = figure3(D)
+    probs = sfs.check_figure(fig)
+    print("fig3_final_v2:", "clean" if not probs else probs, flush=True)
+    p = os.path.join(args.out, "fig3_final_v2.png")
+    fig.savefig(p, dpi=300, bbox_inches="tight", pad_inches=0.02)
+    fig.savefig(p.replace(".png", ".pdf"), bbox_inches="tight", pad_inches=0.02)
+    report["fig3_numbers"] = nums
+    plt.close(fig)
     fig, nums = figure_s_host(D)
     probs = sfs.check_figure(fig)
     print("figS_host_facing_v1:", "clean" if not probs else probs, flush=True)
