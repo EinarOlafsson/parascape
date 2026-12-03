@@ -330,3 +330,22 @@ def test_a_table_with_neither_number_is_refused_rather_than_guessed():
     inp.label_calls = inp.label_calls.drop(columns=["confidence"])
     with pytest.raises(KeyError, match="needs one of"):
         SS.label_pool(inp, ("host-facing",))
+
+
+def test_the_control_keeps_every_hidden_gene_not_only_the_draw_means():
+    """A cumulative distribution of the control is drawn over genes, so the genes must survive."""
+    inp = toy()
+    r = SS.rank_candidates(["G000", "G001", "G002"], "corner", inp, draws=20, control_draws=12)
+    s = r.shuffled_seeds
+    g = s["gene_values"]
+    assert len(g) == 3 * s["draws"]                     # three hidden genes per draw
+    assert ((g >= 0) & (g <= 1)).all()
+    assert abs(float(g.mean()) - s["mean"]) < 1e-9      # the means are the means of these
+
+
+def test_write_puts_the_control_genes_in_their_own_file(tmp_path):
+    inp = toy()
+    r = SS.rank_candidates(["G000", "G001", "G002"], "corner", inp, draws=10, control_draws=8)
+    out = SS.write(r, str(tmp_path))
+    assert "shuffled_seeds" in out
+    assert len(pd.read_csv(out["shuffled_seeds"])) == len(r.shuffled_seeds["gene_values"])

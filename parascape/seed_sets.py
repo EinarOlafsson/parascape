@@ -825,8 +825,10 @@ def shuffled_seeds(inputs: Inputs, seed_idx, evidence, host_targets, motifs, poo
                    log=None) -> dict:
     """The leave-one-out check on matched random seed sets: what it looks like when seeds mean nothing.
 
-    :returns: {"draws", "mean", "sd", "q95", "observed", "P", "values"} -- P is the share of random
-        seed sets reaching the observed mean or better (empirical, one-sided).
+    :returns: {"draws", "mean", "sd", "q95", "observed", "P", "values", "gene_values"}. P is the
+        share of random seed sets reaching the observed mean or better (empirical, one-sided);
+        "values" is the mean per draw and "gene_values" every single hidden gene behind them, which
+        is what a cumulative distribution of the control is drawn from.
     """
     log = log or (lambda *_a: None)
     seed_idx = np.asarray(seed_idx, int)
@@ -834,7 +836,7 @@ def shuffled_seeds(inputs: Inputs, seed_idx, evidence, host_targets, motifs, poo
         return {"draws": 0, "mean": np.nan, "sd": np.nan, "q95": np.nan, "observed": observed,
                 "P": np.nan, "values": np.array([])}
     sets = matched_draws(covariates, seed_idx, pool, draws=draws, seed=seed)
-    values = []
+    values, per_gene = [], []
     for k, d in enumerate(sets):
         d = np.unique(d)
         if len(d) < 2:
@@ -842,16 +844,17 @@ def shuffled_seeds(inputs: Inputs, seed_idx, evidence, host_targets, motifs, poo
         L = leave_one_out(inputs, d, evidence, host_targets, motifs, pool, weights)
         if len(L):
             values.append(float(L["beats_pool"].mean()))
+            per_gene.extend(L["beats_pool"].astype(float).tolist())
         if log and (k + 1) % 25 == 0:
             log(f"shuffled-seed control {k + 1}/{len(sets)}")
     v = np.asarray(values, float)
     if not len(v):
         return {"draws": 0, "mean": np.nan, "sd": np.nan, "q95": np.nan, "observed": observed,
-                "P": np.nan, "values": v}
+                "P": np.nan, "values": v, "gene_values": np.array([])}
     return {"draws": int(len(v)), "mean": float(v.mean()), "sd": float(v.std(ddof=1)) if len(v) > 1 else 0.0,
             "q95": float(np.quantile(v, 0.95)), "observed": observed,
             "P": float(((v >= observed).sum() + 1) / (len(v) + 1)) if np.isfinite(observed) else np.nan,
-            "values": v}
+            "values": v, "gene_values": np.asarray(per_gene, float)}
 
 
 # ================================================================================ writing it out
@@ -860,8 +863,10 @@ def write(result: Result, folder: str, stem: str | None = None) -> dict:
     os.makedirs(folder, exist_ok=True)
     stem = stem or re.sub(r"[^a-z0-9]+", "_", result.name.lower()).strip("_")
     out = {}
+    control = pd.DataFrame({"beats_pool": result.shuffled_seeds.get("gene_values", [])})
     for what, frame in (("candidates", result.candidates), ("all_scores", result.all_scores),
-                        ("leave_one_out", result.leave_one_out), ("motifs", result.motif_table)):
+                        ("leave_one_out", result.leave_one_out), ("motifs", result.motif_table),
+                        ("shuffled_seeds", control)):
         if frame is None or not len(frame):
             continue
         path = os.path.join(folder, f"{stem}_{what}.csv")
