@@ -753,6 +753,48 @@ def cluster_members(cluster_result: str, cluster: int) -> tuple:
 
 
 # ================================================================================ writing it out
+def level_summary(explanation: Explanation) -> pd.DataFrame:
+    """One row per level: how many members the level could be read on, and what it found.
+
+    A level is not equally well measured for every set -- a gene with no InterPro entry cannot
+    support a domain test, and a gene with no model cannot support a fold test -- so "nothing found"
+    and "nothing to look at" are different answers. `members tested` separates them, and it is what
+    a reader needs beside the enrichment itself.
+    """
+    e = explanation
+    n = len(e.members)
+    no_model = len(e.structure.get("no_structure") or [])
+    secondary_missing = len(e.structure.get("secondary_missing") or [])
+    tested = {
+        "sequence": n,
+        "domains": int(e.domains["genes"].str.split(", ").explode().nunique())
+        if len(e.domains) and "genes" in e.domains else 0,
+        "motifs": int(e.motifs["of members"].max()) if len(e.motifs) and "of members" in e.motifs
+        else n,
+        "secondary structure": n - secondary_missing if e.structure.get("secondary") is not None
+        or secondary_missing else 0,
+        "fold": n - no_model,
+    }
+    found = {"sequence": e.sequence, "domains": e.domains, "motifs": e.motifs,
+             "secondary structure": e.structure.get("secondary")}
+    rows = []
+    for level, members in tested.items():
+        if level == "fold":
+            within = e.structure.get("within") or {}
+            p = within.get("P", np.nan)
+            rows.append({"level": level, "members tested": members, "of members": n,
+                         "features at q < 0.05": int(np.isfinite(p) and p < 0.05),
+                         "strongest q": p if np.isfinite(p) else np.nan})
+            continue
+        T = found.get(level)
+        sig = T[T["q"] < 0.05] if T is not None and len(T) and "q" in T else None
+        rows.append({"level": level, "members tested": members, "of members": n,
+                     "features at q < 0.05": int(len(sig)) if sig is not None else 0,
+                     "strongest q": float(sig["q"].min()) if sig is not None and len(sig)
+                     else np.nan})
+    return pd.DataFrame(rows)
+
+
 def write(explanation: Explanation, folder: str, stem: str) -> dict:
     """Write every level and the note into `folder`. Returns {what: path}."""
     os.makedirs(folder, exist_ok=True)
@@ -768,7 +810,7 @@ def write(explanation: Explanation, folder: str, stem: str) -> dict:
                               "3Di likeness": (e.structure.get("3di") or {}).get("mean likeness", np.nan),
                               "3Di likeness, background": (e.structure.get("3di") or {}).get("background mean", np.nan),
                               "3Di P": (e.structure.get("3di") or {}).get("P", np.nan)}])
-    tables = {"structure_summary": summary,
+    tables = {"structure_summary": summary, "levels": level_summary(e),
               "sequence": e.sequence, "domains": e.domains, "added_only_domains": e.added_only_domains,
               "motifs": e.motifs, "order": e.order,
               "structure_pairs": e.structure.get("pairs"),

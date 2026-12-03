@@ -263,3 +263,39 @@ def test_stage_two_runs_on_an_existing_cluster(tmp_path):
     assert genes == ["G003", "G004", "G005", "G006"]
     assert set(status.values()) == {"established"}
     assert SF.cluster_members(str(tmp_path / "c.pkl"), 2)[0] == ["G009"]
+
+
+def test_the_level_summary_separates_nothing_found_from_nothing_to_look_at():
+    """A circle's size says how many members a level could be read on; "no enrichment" and "no
+    data" must not be the same answer."""
+    data = toy()
+    members, status = members_and_status()
+    e = SF.explain(members, "toy set", data, status=status, draws=20, seed=0)
+    T = SF.level_summary(e).set_index("level")
+    assert list(T.index) == ["sequence", "domains", "motifs", "secondary structure", "fold"]
+    assert (T["of members"] == len(members)).all()
+    assert T.loc["sequence", "members tested"] == len(members)
+    assert T.loc["domains", "members tested"] == 8          # every member carries a domain here
+    assert T.loc["fold", "members tested"] == len(members)  # every member has a 3Di string
+    assert T.loc["domains", "features at q < 0.05"] >= 1
+    assert T.loc["domains", "strongest q"] < 0.05
+
+
+def test_a_level_with_no_data_is_zero_members_tested_not_zero_enrichment():
+    data = toy()
+    data.three_di = None
+    data.nodes = data.nodes.assign(mean_plddt=np.nan)
+    members, status = members_and_status()
+    e = SF.explain(members, "toy", data, status=status, draws=10, seed=0)
+    T = SF.level_summary(e).set_index("level")
+    assert T.loc["fold", "members tested"] == 0             # nothing to look at
+    assert T.loc["fold", "features at q < 0.05"] == 0
+
+
+def test_write_puts_the_level_summary_in_its_own_file(tmp_path):
+    data = toy()
+    members, status = members_and_status()
+    e = SF.explain(members, "toy", data, status=status, draws=10, seed=0)
+    out = SF.write(e, str(tmp_path), "toy")
+    assert "levels" in out
+    assert len(pd.read_csv(out["levels"])) == 5
