@@ -381,3 +381,33 @@ def test_average_precision_ci_beats_chance_and_brackets_the_estimate():
     assert abs(out["chance"] - y.mean()) < 1e-9
     assert out["average_precision"] > out["chance"]
     assert out["lo"] <= out["average_precision"] <= out["hi"]
+
+
+def test_novelty_layers():
+    """The four checks beyond the gene's own ToxoDB annotation, and the layer they put a call in."""
+    # orthology: a paralogue or orthologue of the same family already carries the value
+    assert IF.orthology_support("complex", "respiratory chain complex IV",
+                                [("orthogroup", "respiratory chain complex IV")]).startswith("orthogroup")
+    assert IF.orthology_support("compartment", "mitochondrion - membranes",
+                                [("ortholopit", "mitochondrion - soluble")])
+    assert not IF.orthology_support("compartment", "dense granules", [("ortholopit", "apicoplast")])
+    assert IF.orthology_support("compartment", "mitochondrion - membranes", (),
+                                [("Plasmodium name", "cytochrome c oxidase subunit 3")])
+    # domains: the description names the value, or the domain is shared with known members
+    assert IF.domain_support("compartment", "mitochondrion - membranes",
+                             [("InterPro", "Cytochrome c oxidase subunit 4")])
+    assert IF.domain_support("complex", "26S proteasome", shared_members=3) == \
+        "a domain shared with 3 known members"
+    assert not IF.domain_support("complex", "26S proteasome", shared_members=1)
+    # other databases, and the literature
+    assert IF.database_support("pathway", "Oxidative phosphorylation (tgo00190)",
+                               [("KEGG", "Oxidative phosphorylation (tgo00190)")])
+    assert IF.literature_support("compartment", "dense granules", [("papers", "dense granule")])
+    # the layers, in order
+    assert IF.novelty_layer("supported")[0] == "annotated in ToxoDB"
+    assert IF.novelty_layer("new", orthology="orthogroup: x", domains="d")[0] == "inferable by orthology"
+    assert IF.novelty_layer("new", domains="InterPro: x")[0] == "implied by domains"
+    assert IF.novelty_layer("new", database="KEGG: x")[0] == "in another database"
+    assert IF.novelty_layer("new", literature="papers: x")[0] == "in the literature only"
+    assert IF.novelty_layer("new") == ("not found anywhere", "")
+    assert set(IF.NOVELTY_LAYERS) >= {"not found anywhere", "inferable by orthology"}

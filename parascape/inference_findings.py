@@ -50,6 +50,12 @@ same numbers (Einar 2026-12-01: figure data are the output of a ParaScape module
   annotation_verdict    validated / likely wrong / supported / questioned / new against the ToxoDB annotation
   compartment_groups    compartments a piece of annotation text names
   novelty_class         experimentally known / computationally predicted / new, from ToxoDB annotation
+  novelty_layer         the layered novelty class of a call: annotated in ToxoDB / inferable by orthology /
+                        implied by domains / in another database / in the literature only / not found anywhere
+  orthology_support     whether an annotated orthologue or paralogue already carries the call
+  domain_support        whether the protein's own InterPro/Pfam domains imply it
+  database_support      whether KEGG, an EC number or a UniProt/InterPro GO term already carries it
+  literature_support    whether a paper says it although the annotation does not
   texel_motif           the RRL export (TEXEL) motif after the signal peptide
   permuted_labels       known labels permuted among labelled genes (the size-preserving null)
   size_matched_p        permutation P of a call's score against the same value's null scores
@@ -800,6 +806,132 @@ def annotation_verdict(kind: str, value, products=(), gene_name=None, go=(), com
         if key in found:
             return verdict, key[0], found[key]
     return "new", "", ""
+# ---------------------------------------------------------------------------------------- novelty layers
+# Einar, 2026-12-03: "and all these new nodes are new annotations not found anywhere else?" `annotation_verdict`
+# answers a narrower question: "new" there means the ToxoDB annotation of THIS gene says neither yes nor no.
+# A call can still be recoverable by anyone with an orthologue table, a domain scan, another database or the
+# literature, and such a call is not new biology. These functions take the four checks one at a time, so each
+# one's cost can be reported, and `novelty_layer` puts a call in the first class that explains it.
+#: the layered novelty classes, most recoverable first (the last one is a call nothing outside our data reaches)
+NOVELTY_LAYERS = ("annotated in ToxoDB", "inferable by orthology", "implied by domains",
+                  "in another database", "in the literature only", "not found anywhere")
+
+
+def _head(value) -> str:
+    """A label value without its parenthesised suffix, lower case ("RNA polymerase (tgo03020)" -> the name)."""
+    return re.sub(r"\(.*", "", str(value)).strip().lower()
+
+
+def value_agrees(kind: str, value, other) -> bool:
+    """Whether `other`, a value of the SAME label kind read somewhere else (an orthologue's niche, a
+    complex copied by orthology, a KEGG pathway), says the same thing as the called `value`.
+    Compartments agree when their compartment groups are compatible (`_compatible`); every other kind
+    when the names match once a parenthesised identifier is dropped."""
+    if other is None or (isinstance(other, float) and other != other) or str(other).strip() in ("", "nan", "N/A"):
+        return False
+    if kind in ("compartment", "host-facing"):
+        a, b = _group_of(value) or compartment_groups(value), compartment_groups(other)
+        if a and b:
+            return _compatible(a, b)
+    return _head(value) == _head(other)
+
+
+def text_implies(kind: str, value, text, member_words=()) -> bool:
+    """Whether a piece of free text (a domain description, an orthologue's product name, a sentence from a
+    paper) already names the called value, by the same word rules `novelty_class` uses."""
+    terms = label_terms(kind, value, member_words)
+    if any(_has(text, t) for t in terms):
+        return True
+    if kind == "compartment":
+        g, called = compartment_groups(text), _group_of(value)
+        return bool(g and called and _compatible(g, called))
+    return False
+
+
+def orthology_support(kind: str, value, ortho_values=(), ortho_texts=(), member_words=()) -> str:
+    """Whether the call follows from an annotated orthologue or paralogue, and how (""  when it does not).
+
+    :param ortho_values: values of the same label kind carried elsewhere in the gene's family: the known
+        label of another gene of its OrthoMCL orthogroup, a niche transferred from orthologues
+        (`ortholopit_label`), a complex or module copied by orthology, an EC number from OrthoMCL.
+        Pass (source, value) pairs to have the source named in the reason.
+    :param ortho_texts: free text of the orthologues themselves, e.g. the Plasmodium orthologue's product
+        name or its spatial-proteome location, as (source, text) pairs or plain strings.
+    """
+    for src, v in _pairs_of(ortho_values):
+        if value_agrees(kind, value, v):
+            return f"{src}: {v}"
+    for src, t in _pairs_of(ortho_texts):
+        if text_implies(kind, value, t, member_words):
+            return f"{src}: {t}"
+    return ""
+
+
+def _pairs_of(items):
+    """(source, value) pairs from either pairs or plain values (an unnamed source is called "elsewhere")."""
+    out = []
+    for it in items or ():
+        if isinstance(it, (tuple, list)) and len(it) == 2:
+            out.append((str(it[0]), it[1]))
+        else:
+            out.append(("elsewhere", it))
+    return out
+
+
+def domain_support(kind: str, value, domain_texts=(), shared_members: int = 0, min_shared: int = 2,
+                   member_words=()) -> str:
+    """Whether the call follows from the protein's own domain content: an InterPro or Pfam description that
+    names the called value, or a domain shared with at least `min_shared` known members of that value
+    (`shared_members` counts those members). Returns the reason, or "" when the domains say nothing."""
+    for src, t in _pairs_of(domain_texts):
+        if text_implies(kind, value, t, member_words):
+            return f"{src}: {t}"
+    if shared_members >= min_shared:
+        return f"a domain shared with {shared_members} known members"
+    return ""
+
+
+def database_support(kind: str, value, db_values=(), db_texts=(), member_words=()) -> str:
+    """Whether another database already carries the call: a KEGG orthology pathway assignment, an EC number,
+    or a GO term imported from UniProt or InterPro. Same arguments as `orthology_support`."""
+    for src, v in _pairs_of(db_values):
+        if value_agrees(kind, value, v):
+            return f"{src}: {v}"
+    for src, t in _pairs_of(db_texts):
+        if text_implies(kind, value, t, member_words):
+            return f"{src}: {t}"
+    return ""
+
+
+def literature_support(kind: str, value, lit_values=(), lit_texts=(), member_words=()) -> str:
+    """Whether a paper already says it, even though the annotation does not: a compartment or host-facing
+    verdict curated from papers, or a sentence extracted from one that names the called value."""
+    for src, v in _pairs_of(lit_values):
+        if value_agrees(kind, value, v):
+            return f"{src}: {v}"
+    for src, t in _pairs_of(lit_texts):
+        if text_implies(kind, value, t, member_words):
+            return f"{src}: {t}"
+    return ""
+
+
+def novelty_layer(verdict: str, orthology: str = "", domains: str = "", database: str = "",
+                  literature: str = "") -> tuple:
+    """The layered novelty class of one call: the first of `NOVELTY_LAYERS` that explains it, with its reason.
+
+    `verdict` is `annotation_verdict`'s verdict; anything but "new" means the gene's own ToxoDB annotation
+    already speaks to the call. The other four arguments are the reasons returned by the four checks above
+    (empty when that check found nothing). "not found anywhere" means all four found nothing, which is as
+    far as these sources can go: it is not a claim that no paper anywhere says it.
+    """
+    if str(verdict) != "new":
+        return "annotated in ToxoDB", f"annotation_verdict: {verdict}"
+    for layer, reason in (("inferable by orthology", orthology), ("implied by domains", domains),
+                          ("in another database", database), ("in the literature only", literature)):
+        if reason:
+            return layer, reason
+    return "not found anywhere", ""
+
 
 
 # ---------------------------------------------------------------------------------------- certainty of a call
