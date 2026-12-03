@@ -118,9 +118,19 @@ def read(data_dir, local_dir, names, index=None):
 
 
 def short_gene(g, names):
-    """The name a biologist uses, or the numeric part of the gene id."""
-    n = names.get(str(g))
-    return n if n else str(g).replace("TGME49_", "")
+    """How a gene is written on a figure (Einar, 2026-12-03, round 11).
+
+    The rule is "just write the gene number, nothing else; if the protein has a name like ROP18
+    write that". So: the protein's name when ToxoDB records one (ROP18, GRA14, CPL, CAX), and
+    otherwise the NUMBER ALONE -- no TGME49 prefix, no accession, no product. Anything that still
+    looks like an accession rather than a name is dropped back to the number, so a later release
+    cannot put a prefix back on a figure. Prefixes belong in the tables beside the figure.
+    """
+    bare = re.sub(r"^TG[A-Z]+\d*_", "", str(g))
+    n = str(names.get(str(g)) or "").strip()
+    if not n or re.match(r"^TG[A-Z]+\d*_?\d", n) or n.lower() in ("nan", "n/a"):
+        return bare
+    return re.sub(r"^TG[A-Z]+\d*_", "", n)
 
 
 # ======================================================================================== panels
