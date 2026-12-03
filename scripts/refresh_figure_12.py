@@ -44,7 +44,8 @@ ROOT = os.path.dirname(HERE)
 BRADY = "/media/carruthers/mnt3/claude/brady_metabolic_classes"
 PAPER = "/media/carruthers/mnt3/claude/parascape-paper"
 FIG = os.path.join(PAPER, "main_figures", "figure_12")
-MODULE_TABLE = "/media/carruthers/mnt2/parascape/brady_sc_2026_12_03/drug_by_cluster_module.tsv"
+BRADY_SC = "/media/carruthers/mnt2/parascape/brady_sc_2026_12_03"
+MODULE_TABLE = f"{BRADY_SC}/drug_by_cluster_module.tsv"
 RES = f"{BRADY}/results_v150f"
 
 sys.path.insert(0, ROOT)
@@ -119,6 +120,67 @@ def mark_refused(ax, mask: pd.DataFrame):
 
 
 # ------------------------------------------------------------------------------------ panel C
+def agreement_stats() -> pd.DataFrame:
+    """What panel C claims, which until 2026-12-03 was a chi-square.
+
+    `panel_c/stats.csv` carried a contingency chi-square of 25,818 on 45 degrees of freedom over
+    15,177 cells, p = 0. A chi-square that size is guaranteed significant by the cell count alone
+    and says nothing about how far the two groupings agree -- it is not a measure of agreement,
+    and it was the panel's only statistic. It is replaced by the agreement measures, each with the
+    shuffled control the module computes beside it (cluster labels permuted over the cells, the
+    cluster sizes kept), and by the adjusted Rand index between the two clusterings, which is
+    symmetric and has chance at 0.
+
+    Nothing here is recomputed: the agreement rows are read from
+    `brady_sc_2026_12_03/agreement.tsv`, written by
+    `parascape.cluster_validation.partition_label_agreement` through one function for both
+    clusterings, so neither side is scored by a kinder rule. The adjusted Rand index is computed
+    here, from the per-cell table of the same run, by `cluster_validation.adjusted_rand`.
+    """
+    import sys as _sys
+    _sys.path.insert(0, ROOT)
+    from parascape import cluster_validation as CV
+    A = pd.read_csv(os.path.join(BRADY_SC, "agreement.tsv"), sep="\t")
+    A = A[A["cells"] == "all cells"]
+    rows = []
+    for _, r in A.iterrows():
+        who = f"{r['clustering']} clustering vs {r['reference']}"
+        for key, name in (("pair_precision", "pair precision"), ("pair_recall", "pair recall"),
+                          ("pair_f1", "pair F1"), ("class_precision", "group precision"),
+                          ("class_recall", "group recall"), ("class_f1", "group F1")):
+            rows.append({"statistic": f"{who}: {name}", "value": float(r[key]),
+                         "note": f"shuffled {float(r[key + '_shuffled']):.3f} "
+                                 f"+/- {float(r[key + '_shuffled_sd']):.3f} "
+                                 f"over {int(r['shuffles'])} permutations of the cluster "
+                                 f"labels; {int(r['n_labelled'])} labelled cells"})
+        rows.append({"statistic": f"{who}: clusters / largest share / smallest cluster",
+                     "value": f"{int(r['clusters'])} / {float(r['largest_share']):.3f} / "
+                              f"{int(r['smallest_cluster'])}",
+                     "note": "the two ways a recall-style score is won without finding anything"})
+    cells = pd.read_csv(os.path.join(BRADY_SC, "map_cells.tsv"), sep="\t")
+    ari = CV.adjusted_rand(cells["paper"].to_numpy(object),
+                           cells["parascape"].to_numpy(object))
+    rows += [
+        {"statistic": "adjusted Rand index, the two clusterings", "value": round(float(ari), 4),
+         "note": "chance 0 and identity 1; the ParaScape clustering merges four pairs of the "
+                 "published regions: M5+M8 / M3+M7 / M2+M6 / M1+G10"},
+        {"statistic": "withdrawn statistic",
+         "value": "chi-square 25818 on 45 d.f. over 15177 cells, p = 0",
+         "note": "withdrawn 2026-12-03: a contingency chi-square over fifteen thousand cells is "
+                 "significant whatever the table holds, and is not a measure of agreement"},
+        {"statistic": "which score is circular",
+         "value": "reproducing the five published groups",
+         "note": "the score the ParaScape clustering wins (pair F1 0.785 against 0.588) is the "
+                 "score its clustering was selected by; against the independent marker groups it "
+                 "is worse on both scores that punish over-merging (pair precision 0.750 against "
+                 "0.880, group F1 0.490 against 0.659)"},
+        {"statistic": "release", "value": "the deposited v150f analysis, not a ParaScape release",
+         "note": "the cells, the embedding and the published groups come from the bradyzoite "
+                 "single-cell analysis; the agreement measures come from a ParaScape module"},
+    ]
+    return pd.DataFrame(rows)
+
+
 def panel_c(obs) -> tuple:
     """Share of each region's LABELLED cells per published subtype, with the denominator shown."""
     t = pd.crosstab(obs["cluster"].astype(str), obs["published_subtype"].astype(str))
@@ -296,27 +358,17 @@ def write_panel(letter: str, fig, data: pd.DataFrame, stats: pd.DataFrame, sourc
 
 
 def compose() -> None:
-    """The composed figure, each panel PDF placed where the layout says, letters stamped."""
-    import pymupdf as fitz
-    pt = 72.0 / 25.4
-    lay = json.load(open(os.path.join(FIG, "figure_12_layout.json")))
-    doc = fitz.open()
-    page = doc.new_page(width=lay["width_mm"] * pt, height=lay["height_mm"] * pt)
-    bold = os.path.expanduser("~/.local/share/fonts/OpenSans-Bold.ttf")
-    for p in lay["panels"]:
-        letter = p["letter"]
-        rect = fitz.Rect(p["x_mm"] * pt, p["top_mm"] * pt,
-                         (p["x_mm"] + p["w_mm"]) * pt, (p["top_mm"] + p["h_mm"]) * pt)
-        src = fitz.open(os.path.join(FIG, f"panel_{letter}", f"panel_{letter}.pdf"))
-        page.show_pdf_page(rect, src, 0, keep_proportion=True)
-        src.close()
-        page.insert_text(fitz.Point(p["x_mm"] * pt, p["letter_top_mm"] * pt + 10.0 * 0.9),
-                         letter.upper(), fontsize=10.0, fontname="osb", fontfile=bold,
-                         color=(0, 0, 0))
-    doc.save(os.path.join(FIG, "figure_12.pdf"), garbage=4, deflate=True)
-    page.get_pixmap(dpi=600).save(os.path.join(FIG, "figure_12.png"))
-    doc.close()
-    print("  composed figure_12.pdf and .png")
+    """The composed figure, from the panel PDFs at the places the layout records.
+
+    This was PyMuPDF, which is NOT installed in any environment on this machine (checked
+    2026-12-03), so the 2026-12-03 refresh wrote its three panels and left `figure_12.pdf` as it
+    was. `scripts/paper_refresh.compose` does the same work with `pypdf`, which is installed, and
+    is shared with the five other corrections of this pass.
+    """
+    import sys as _sys
+    _sys.path.insert(0, HERE)
+    import paper_refresh as PR
+    PR.compose_elsewhere(12)
 
 
 def main() -> None:
@@ -334,13 +386,25 @@ def main() -> None:
 
     H5AD_NOTE = (f"{BRADY}/data/processed/v150f_clustered.h5ad\n"
                  "  on disk at the path above (workstation 'carruthers');")
+    AGREE_NOTE = (f"{BRADY_SC}/agreement.tsv and map_cells.tsv\n"
+                  "  agreement.tsv copied beside this note; both written by\n"
+                  "  scripts/brady_singlecell/brady_singlecell_run.py through\n"
+                  "  parascape.cluster_validation.partition_label_agreement, one function for\n"
+                  "  both clusterings;")
     MODULE_NOTE = (f"{MODULE_TABLE}\n"
                    "  written by scripts/brady_singlecell/brady_singlecell_run.py, which computes it\n"
                    "  through parascape.cluster_axis.test_clusters_against_axis;")
 
     fig, data, full = panel_c(obs)
-    stats = full.reset_index().rename(columns={"index": "cluster"})
-    write_panel("c", fig, data, stats, [H5AD_NOTE])
+    # The counts the panel draws its shares from stay with the panel, as source data; stats.csv
+    # carries what the panel CLAIMS, which is no longer a chi-square (see agreement_stats).
+    folder = os.path.join(FIG, "panel_c", "source_data")
+    os.makedirs(folder, exist_ok=True)
+    full.rename_axis("cluster").to_csv(os.path.join(folder, "cluster_by_subtype_counts.tsv"),
+                                       sep="\t")
+    shutil.copyfile(os.path.join(BRADY_SC, "agreement.tsv"),
+                    os.path.join(folder, "agreement.tsv"))
+    write_panel("c", fig, data, agreement_stats(), [H5AD_NOTE, AGREE_NOTE])
 
     fig, t = panel_d(table)
     write_panel("d", fig, t.set_index(["cluster", "treatment"]), t, [MODULE_NOTE])

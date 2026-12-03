@@ -155,3 +155,20 @@ def test_mismatched_lengths_are_refused():
     import pytest
     with pytest.raises(ValueError, match="cluster labels for"):
         CV.partition_label_agreement(np.zeros(5, int), np.array(["A"] * 6, dtype=object))
+
+
+def test_adjusted_rand_is_one_for_a_relabelling_and_zero_at_chance():
+    a = np.repeat(["x", "y", "z"], 40)
+    assert np.isclose(CV.adjusted_rand(a, np.repeat([2, 0, 1], 40)), 1.0)
+    rng = np.random.default_rng(0)
+    draws = [CV.adjusted_rand(a, rng.permutation(a)) for _ in range(20)]
+    assert abs(float(np.mean(draws))) < 0.05
+
+
+def test_adjusted_rand_leaves_out_items_either_side_does_not_place():
+    a = np.array(["x"] * 20 + ["y"] * 20, dtype=object)
+    b = np.array(["x"] * 20 + ["y"] * 19 + [None], dtype=object)
+    assert np.isclose(CV.adjusted_rand(a, b), 1.0)
+    import pytest
+    with pytest.raises(ValueError, match="cluster labels against"):
+        CV.adjusted_rand(np.zeros(5, int), np.zeros(6, int))

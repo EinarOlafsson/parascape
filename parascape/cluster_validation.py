@@ -409,3 +409,39 @@ def partition_label_agreement(partition, labels, *, shuffles: int = PAIR_SHUFFLE
     out["per_class_f1"] = {str(c): per[c][2] for c in classes}
     out["shuffles"] = int(shuffles)
     return out
+
+
+def adjusted_rand(a, b) -> float:
+    """The adjusted Rand index between two clusterings of the same items.
+
+    `partition_label_agreement` scores a clustering against a REFERENCE LABELLING, which is the
+    question "does this clustering reproduce what is known". Two clusterings of the same cells ask
+    a different question -- "how far do these two partitions say the same thing" -- and neither is
+    a reference for the other, so the measure has to be symmetric. The adjusted Rand index is: it
+    counts the pairs the two agree about, and subtracts what two partitions of those sizes would
+    agree about by chance, so 0 is chance and 1 is identity.
+
+    It is computed from the contingency table, as the pair scores are: fifteen thousand cells is a
+    hundred million pairs, and listing them does not finish.
+
+    :param a: one cluster per item.
+    :param b: one cluster per item, the same length; items where either is NaN or None are left
+        out of the comparison.
+    :returns: the adjusted Rand index, 0 at chance.
+    :raises ValueError: when the two arrays are of different lengths.
+    """
+    a, b = np.asarray(a, dtype=object), np.asarray(b, dtype=object)
+    if len(a) != len(b):
+        raise ValueError(f"{len(a)} cluster labels against {len(b)}")
+    ok = pd.notna(a) & pd.notna(b)
+    T = pd.crosstab(pd.Series(a[ok]), pd.Series(b[ok])).to_numpy(float)
+    n = T.sum()
+    if n < 2:
+        return float("nan")
+    pairs = lambda x: (x * (x - 1) / 2.0).sum()          # noqa: E731
+    index = pairs(T)
+    ra, rb = pairs(T.sum(1)), pairs(T.sum(0))
+    total = n * (n - 1) / 2.0
+    expected = ra * rb / total
+    maximum = (ra + rb) / 2.0
+    return float((index - expected) / (maximum - expected)) if maximum != expected else float("nan")
