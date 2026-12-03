@@ -4,7 +4,7 @@
 Per gene and histone mark: mean promoter log2 CPM + 1 (log2 IP over input when the study has an input)
 
     level / kind : DNA / ChIPseq
-    provides     : histone_h3k14ac_prjna386277, histone_h3k4me3_prjna386277, histone_h3k9me3_prjna386277, histone_h4k31ac_prjna386277, histone_h4k31me1_prjna386277, histone_h4k31me1_prjna561145, histone_h4k5ack8ack12ack16ac_prjna561145
+    provides     : histone_h3k14ac_prjna386277, histone_h3k4me3_prjna386277, histone_h3k9me3_prjna386277, histone_h4k31ac_prjna386277, histone_h4k31me1_prjna386277, histone_h3k4me3_prjna416926, histone_h4k31me1_prjna561145, histone_h4k5ack8ack12ack16ac_prjna561145
     coverage     : ~8,100 genes per column
     accession    : ENA/SRA BioProjects listed in parascape/data/chromatin_genes/chromatin_columns.tsv
     url          : https://www.ebi.ac.uk/ena/portal/api/filereport?result=read_run&accession=<study>
