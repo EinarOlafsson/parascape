@@ -44,6 +44,8 @@ QUESTIONS = [
 #: the stage-2 levels, in the order they are read
 LEVELS = [("why_sequence", "sequence"), ("why_domains", "domains"), ("why_motifs", "motifs"),
           ("why_secondary_structure", "secondary structure"), ("why_structure_summary", "fold")]
+#: the colour scale of panel E stops here: -log10 q saturates on its floor otherwise
+TOP_Q = 4.0
 PLOT_H = 1.57                       # 40 mm plot height, shared by every panel row
 A4_W = 8.27                         # 210 mm
 
@@ -100,7 +102,8 @@ def panel_a(fig, left, bottom, data) -> tuple:
     ax.set_ylim(0, 105)
     sfs.cond_plot(ax, groups, colors=colors, kind="bar")
     for i in missing:
-        ax.text(i, 3, "n/s", ha="center", va="bottom", color=sfs.CONTROL, fontsize=sfs.SMALL_PT)
+        ax.text(i, 4, "n/s", ha="center", va="bottom", rotation=90, color=sfs.CONTROL,
+                fontsize=sfs.SMALL_PT)
     ax.set_xticks([2 * j + 0.5 for j in range(len(keys))])
     ax.set_xticklabels([data[k]["short"] for k in keys], rotation=45, ha="right")
     ax.set_ylabel("Candidate pool outranked (%)", labelpad=2)
@@ -144,7 +147,8 @@ def panel_b(fig, left, bottom, data) -> tuple:
     sfs.cond_plot(ax, groups, colors=[sfs.TEAL] * len(groups), kind="bar")
     ax.axhline(50, **sfs.REFLINE)
     for i in missing:
-        ax.text(i, 3, "none", ha="center", va="bottom", color=sfs.CONTROL, fontsize=sfs.SMALL_PT)
+        ax.text(i, 4, "none", ha="center", va="bottom", rotation=90, color=sfs.CONTROL,
+                fontsize=sfs.SMALL_PT)
     ax.set_xticks(range(len(groups)))
     ax.set_xticklabels(labels, rotation=45, ha="right")
     ax.set_ylabel("Candidate pool outranked (%)", labelpad=2)
@@ -222,8 +226,10 @@ def panel_e(fig, left, bottom, data) -> tuple:
                 M[i, j] = -np.log10(max(float(sig["q"].min()), 1e-6))
     ax = sfs.heatmap_axes(fig, left, bottom, len(LEVELS), len(keys), cell_in=0.30)
     ax.set_frame_on(False)
-    im = ax.imshow(M, cmap="YlGnBu", vmin=0, vmax=np.nanmax(M) if np.isfinite(M).any() else 1,
-                   aspect="equal", interpolation="nearest")
+    # -log10 q runs into the 1e-6 floor wherever a level is overwhelming, which saturates a whole
+    # column and makes the levels that differ look alike. The scale stops at TOP_Q and says so.
+    im = ax.imshow(np.minimum(M, TOP_Q), cmap="YlGnBu", vmin=0, vmax=TOP_Q, aspect="equal",
+                   interpolation="nearest")
     ax.set_xticks(range(len(LEVELS)))
     ax.set_xticklabels([n for _w, n in LEVELS], rotation=45, ha="right")
     ax.set_yticks(range(len(keys)))
@@ -321,7 +327,11 @@ def legend(data, frames) -> str:
           "C and D share their value axis.", ""]
     L += ["**(E)** What the members share, read against background gene sets matched for length, "
           "hydrophobicity and low-complexity share. The cell is the strongest enrichment at that "
-          "level; a cross marks a level with nothing at a false-discovery rate below 5 %.", ""]
+          "level, as -log\u2081\u2080 of its false-discovery rate; the scale stops at "
+          f"{TOP_Q:g} so that the levels which differ stay apart. A cross marks a level with "
+          "nothing at a false-discovery rate below 5 %. The fold column is one test: whether the "
+          "members are structural neighbours of each other more than a matched background set is "
+          "(`*_why_structure_summary.csv`).", ""]
     L += ["**(F)** Pairs of members whose AlphaFold models align at a template-modelling score of "
           "0.7 or more (Foldseek, shipped with the package).", ""]
     for stem, short in QUESTIONS:
