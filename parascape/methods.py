@@ -560,8 +560,8 @@ E15_VIEW_WEIGHTS = {"transcript": 2.0, "translation": 2.0, "interaction": 2.0, "
                     "protein_abundance": 0.0, "fitness": 0.0}
 BENCH_VIEW_WEIGHTS = None
 _VIEW_ORDER = ("transcript", "translation", "chromatin", "protein_abundance", "modification", "fitness", "place",
-               "interaction", "sequence", "structure_computed", "conservation", "domain", "host_response",
-               "phenotype")
+               "interaction", "sequence", "structure_computed", "conservation", "strain_variation",
+               "lineage", "domain", "host_response", "phenotype")
 
 
 def view_scale(names, weights=None) -> np.ndarray:

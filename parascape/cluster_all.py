@@ -43,7 +43,7 @@ import pandas as pd
 #: categories joins the first of these it carries (the rule `methods.view_scale` uses).
 VIEW_ORDER = ("transcript", "translation", "chromatin", "protein_abundance", "modification", "fitness",
               "place", "interaction", "sequence", "structure_computed", "structure_measured",
-              "conservation", "domain", "host_response", "phenotype")
+              "conservation", "strain_variation", "lineage", "domain", "host_response", "phenotype")
 #: Views that are not columns of the gene table.
 EXTRA_VIEWS = ("esm", "secondary_structure", "3di")
 #: Categories that never make a cluster: names, study effort, and the functional annotations that
@@ -58,7 +58,8 @@ VIEW_NAMES = {
     "protein_abundance": "protein amounts", "modification": "modifications", "fitness": "fitness screens",
     "place": "location", "interaction": "partners", "sequence": "sequence features",
     "structure_computed": "predicted structure", "structure_measured": "measured structure",
-    "conservation": "conservation", "domain": "domains", "host_response": "host response",
+    "conservation": "conservation", "strain_variation": "between-strain variation",
+    "lineage": "lineage breadth", "domain": "domains", "host_response": "host response",
     "phenotype": "phenotypes", "esm": "protein language model", "secondary_structure": "secondary structure",
     "3di": "fold alphabet (3Di)", "rna_samples": "RNA-seq runs", "rna_conditions": "RNA-seq conditions",
     "rna_centred": "RNA-seq, centred within each study", "rna_contrasts": "RNA-seq, against controls",

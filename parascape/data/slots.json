@@ -6454,6 +6454,98 @@
   },
   {
     "organism": "Tg",
+    "name": "between-strain sequence variance",
+    "axis": "sequence",
+    "context": "ToxoDB ME49 / GT1 / VEG",
+    "unit": "gene",
+    "patterns": [
+      "strain_aa_",
+      "strain_pn",
+      "strain_ps",
+      "strain_pn_ps",
+      "strain_nt_diff_per_kb",
+      "strain_nonsyn_diffs",
+      "strain_syn_diffs",
+      "strain_n_strains",
+      "strain_pairs_",
+      "strain_codon_pairs",
+      "strain_ambiguous_synteny"
+    ],
+    "policy": "one",
+    "candidates": [
+      [
+        "",
+        "ToxoDB release 71",
+        "type I, II and III reference strains compared to each other"
+      ]
+    ],
+    "evidence_path": [
+      "intrinsic and reference",
+      "sequence and evolution",
+      "gene attributes",
+      "stage-unspecified"
+    ],
+    "biology_path": [
+      "intrinsic properties",
+      "sequence structure and evolution",
+      "stage-unspecified",
+      "unperturbed"
+    ],
+    "context_path": [
+      "in vitro or assay-defined",
+      "no host",
+      "tissue-unspecified",
+      "stage-unspecified",
+      "sequence"
+    ],
+    "target_family": "between_strain_sequence_variance",
+    "target_columns": [],
+    "role": "feature"
+  },
+  {
+    "organism": "Tg",
+    "name": "lineage breadth",
+    "axis": "sequence",
+    "context": "OrthoMCL OG6",
+    "unit": "gene",
+    "patterns": [
+      "lineage_depth",
+      "lineage_in_",
+      "lineage_n_"
+    ],
+    "policy": "one",
+    "candidates": [
+      [
+        "",
+        "ToxoDB orthologs + OrthoMCL organism tables",
+        "in which lineages an orthologue exists, as a depth and a presence profile"
+      ]
+    ],
+    "evidence_path": [
+      "intrinsic and reference",
+      "sequence and evolution",
+      "gene attributes",
+      "stage-unspecified"
+    ],
+    "biology_path": [
+      "intrinsic properties",
+      "sequence structure and evolution",
+      "stage-unspecified",
+      "unperturbed"
+    ],
+    "context_path": [
+      "reference or computational",
+      "no host",
+      "tissue-unspecified",
+      "stage-unspecified",
+      "sequence"
+    ],
+    "target_family": "lineage_breadth",
+    "target_columns": [],
+    "role": "feature"
+  },
+  {
+    "organism": "Tg",
     "name": "protein abundance · pre-sexual reprogramming",
     "axis": "protein abundance",
     "context": "AP2XII-1 conditional depletion, pre-sexual",

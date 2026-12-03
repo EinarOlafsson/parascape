@@ -1,0 +1,17 @@
+{
+ "beyond_coccidia": "OrthoMCL OG6 per-organism tables in the dataset tree, joined on `orthogroup`",
+ "codon_genes": 7474,
+ "divergence_genes": 7495,
+ "orthologue_rule": "ToxoDB syntenic ortholog; most identical protein where several",
+ "release": "71",
+ "release_date": "20 August 2026 00:00",
+ "retrieved": "2026-12-03",
+ "source": "ToxoDB (toxodb.org) WDK service, logged-in session",
+ "strains": {
+  "GT1": "type I",
+  "ME49": "type II",
+  "VEG": "type III"
+ },
+ "three_strain_genes": 7284,
+ "unresolved": "no alveolate outside Apicomplexa is in the layer, so the step between Apicomplexa and eukaryotes broadly is not resolved"
+}

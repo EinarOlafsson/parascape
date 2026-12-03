@@ -304,6 +304,52 @@ REGISTRY = [
                  "measurement here, not a gap: 690 genes carry no SNP in any sequenced strain.", pmid="37953350",
             citation="Alvarez-Jarreta J et al., VEuPathDB: the eukaryotic pathogen, vector and host bioinformatics resource center in 2023. Nucleic Acids Res 2024",
             organism=organisms.TOXOPLASMA),
+    Dataset("toxodb_strain_divergence", "Between-strain sequence variance (COMPUTED)", "reference",
+            "variation",
+            "How far a gene's sequence differs between the type I, II and III reference strains",
+            ("strain_aa_identity_mean", "strain_aa_identity_min", "strain_aa_diff_per_kaa",
+             "strain_aa_polymorphic_sites", "strain_aa_polymorphic_per_kaa", "strain_pn", "strain_ps",
+             "strain_pn_ps", "strain_nt_diff_per_kb", "strain_n_strains", "strain_pairs_compared"),
+            "see parascape/data/toxodb_strain_lineage_provenance.json", accession="ToxoDB ME49 / GT1 / VEG",
+            url="https://toxodb.org/toxo/service/record-types/transcript/searches/GenesByTaxon"
+                "/reports/attributesTabular",
+            path="parascape/data/toxodb_strain_divergence.tsv",
+            note="Protein and coding sequences of ME49 (type II), GT1 (type I) and VEG (type III), "
+                 "each gene against its SYNTENIC counterpart, compared by "
+                 "scripts/build_strain_lineage_features.py (banded global alignment, Nei-Gojobori "
+                 "1986 for the per-site rates). Since release 71 the public Current_Release download "
+                 "paths answer 404 and the service answers 401 anonymously, so the sequences come "
+                 "through the WDK service with a logged-in session; the release and date are in "
+                 "toxodb_strain_lineage_provenance.json. Verified against known biology: "
+                 "amino-acid differences per 1000 residues come out at 38 for the SRS/SAG surface "
+                 "antigens and the ROP16/ROP18/ROP5/GRA15 virulence loci, 7.5 for ribosomal "
+                 "proteins and 6.6 for a random 150 genes. Distinct from toxodb_strain_snps, which "
+                 "is read-level SNP counts over dozens of isolates with no length normalisation.",
+            pmid="37953350",
+            citation="Alvarez-Jarreta J et al., VEuPathDB: the eukaryotic pathogen, vector and host bioinformatics resource center in 2023. Nucleic Acids Res 2024",
+            organism=organisms.TOXOPLASMA),
+    Dataset("toxodb_lineage_breadth", "Lineage breadth (COMPUTED)", "reference", "orthology",
+            "In which lineages an orthologue exists, as a depth and as the raw presence profile",
+            ("lineage_depth", "lineage_in_sarcocystidae", "lineage_in_eimeriidae",
+             "lineage_in_apicomplexa_other", "lineage_in_eukaryote_outgroup",
+             "lineage_n_sarcocystidae_genomes", "lineage_n_eimeriidae_genomes",
+             "lineage_n_coccidia_genomes", "lineage_n_lineages"),
+            "8,140 genes (100%)", accession="ToxoDB ME49",
+            url="https://toxodb.org/toxo/service/record-types/gene/searches/GenesByTaxonGene"
+                "/reports/tableTabular",
+            path="parascape/data/toxodb_lineage_breadth.tsv",
+            derived_from=("orthogroup",),
+            note="One orthology layer, the OrthoMCL OG6 assignment the map already carries in "
+                 "`orthogroup`: inside Coccidia read from ToxoDB's ortholog table (38 coccidian "
+                 "genomes), beyond it from the OrthoMCL per-organism tables of the dataset tree "
+                 "(Plasmodium falciparum 3D7, Cryptosporidium parvum Iowa II, Trypanosoma brucei "
+                 "TREU927). No alveolate outside Apicomplexa is in that layer, so the step between "
+                 "Apicomplexa and eukaryotes broadly rests on one outgroup and is not resolved. "
+                 "Read with the caveat in parascape/lineage_breadth.py: a lineage-restricted gene "
+                 "is also, on average, a shorter and less measured gene.",
+            pmid="37953350",
+            citation="Alvarez-Jarreta J et al., VEuPathDB: the eukaryotic pathogen, vector and host bioinformatics resource center in 2023. Nucleic Acids Res 2024",
+            organism=organisms.TOXOPLASMA),
     Dataset("toxodb_codon_usage", "Codon usage bias (COMPUTED)", "reference", "sequence",
             "Effective number of codons, GC3, and codon adaptation index",
             ("codon_enc", "codon_gc3", "codon_cai_ribosomal"), "8,140 genes (100%)",

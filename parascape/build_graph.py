@@ -30,7 +30,7 @@ from . import (cellcycle, chromatin, codons, corpus, expression, identity, inter
                deposits, iedb, interactions, palmitome, small_tables,
                literature,
                proteomics,
-               localization, screens, variation)
+               lineage_breadth, localization, screens, strain_divergence, variation)
 
 from . import paths
 
@@ -142,6 +142,11 @@ def load_nodes() -> pd.DataFrame:
         n[c] = ms[c].to_numpy()
 
     for table in (variation.strain_snps(BASE, resolve=resolve, log=log),
+                  # Between-strain sequence variance and lineage breadth (Einar, 2026-12-03): two
+                  # features of the dataset, joined here like every other per-gene table so every
+                  # label, module and figure sees them without a special case.
+                  strain_divergence.strain_divergence(BASE, resolve=resolve, log=log),
+                  lineage_breadth.lineage_breadth(BASE, resolve=resolve, log=log),
                   codons.codon_usage(BASE, resolve=resolve, log=log),
                   chromatin.chromatin_signals(BASE, resolve=resolve, log=log),
                   palmitome.palmitome(BASE, resolve=resolve, log=log),

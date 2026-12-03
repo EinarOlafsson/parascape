@@ -39,6 +39,8 @@ ORDER = (
     ("structure_measured", "Measured evidence about its shape"),
     ("domain", "Its domains"),
     ("conservation", "Across species and strains"),
+    ("strain_variation", "How it differs between Toxoplasma lineages"),
+    ("lineage", "How far back it can be traced"),
     ("host_response", "What it does to the host"),
     ("chromatin", "Its locus"),
     ("sequence", "Its sequence"),

@@ -46,6 +46,8 @@ TYPES = {
     "chromatin": (("chromatin",), (), ()),
     "CRISPR fitness screens": (("fitness", "phenotype"), (), ()),
     "conservation": (("conservation",), (), ()),
+    "between-strain variation": (("strain_variation",), (), ()),
+    "lineage breadth": (("lineage",), (), ()),
     "sequence / structure": (("sequence", "structure_computed", "structure_measured", "domain"), (),
                              ("esm", "secondary_structure", "3di")),
 }

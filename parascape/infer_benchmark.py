@@ -45,7 +45,7 @@ K = 15
 MIN_COVER = 0.2
 VIEW_CATS = ["transcript", "translation", "chromatin", "protein_abundance", "modification",
              "fitness", "place", "interaction", "sequence", "structure_computed", "conservation",
-             "domain", "host_response", "phenotype"]
+             "strain_variation", "lineage", "domain", "host_response", "phenotype"]
 #: the held-out genes: this share of gene families, drawn once with this seed (E7)
 FINAL_SEED = 2026
 FINAL_SHARE = 0.20
@@ -76,6 +76,11 @@ DATA_TYPES = {
     "sequence / structure": (("sequence", "structure_computed", "structure_measured", "domain"), (),
                              ("esm", "secondary_structure", "3di")),
     "conservation": (("conservation",), (), ()),
+    # 2026-12-03: the two features added as features in their own right. This dict and
+    # `label_benchmark.TYPES` must stay in step -- a type present in one and missing from the other
+    # is how the crosslinks stayed out of the benchmark for months.
+    "between-strain variation": (("strain_variation",), (), ()),
+    "lineage breadth": (("lineage",), (), ()),
 }
 
 

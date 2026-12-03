@@ -76,6 +76,18 @@ CATEGORIES = {
                           "agree or disagree with a model. Measured on protein that existed.",
     "domain": "Which known families and domains the protein contains.",
     "conservation": "How the gene is distributed and constrained across species and strains.",
+    # Added 2026-12-03 at Einar's instruction, as two features of their own rather than analyses.
+    # They are split off `conservation` because they answer two different questions -- how variable
+    # the gene is WITHIN the species, and how far outside it the gene is found -- and because a
+    # single bar labelled "conservation" let a polymorphism rate and a phyletic reach cancel out.
+    # The existing conservation columns (the ToxoDB SNP counts, has_pf_ortholog, lineage_specific)
+    # were deliberately NOT moved: they are the inputs of figures already drawn, and a downstream
+    # choice must not change the universe underneath them.
+    "strain_variation": "How much the gene's own SEQUENCE differs between Toxoplasma lineages -- "
+                        "polymorphism within the species, from the type I, II and III reference "
+                        "strains. Not expression between strains, which is `transcript`.",
+    "lineage": "How far outside Toxoplasma an orthologue of the gene can be traced -- the phyletic "
+               "profile and the depth it reaches, from the orthogroups the map already holds.",
     "chromatin": "The state of the locus itself: accessibility, histone marks, factor occupancy.",
     "phenotype": "What is observed when the gene is perturbed -- imaging, drug sensitivity, differentiation.",
     "function": "What the protein is held to DO: GO terms, EC numbers, coarse functional class.",
@@ -88,6 +100,16 @@ CATEGORIES = {
 #: accession is not evidence, and a gene name that contains "rhoptry" is the answer written into the
 #: question. `identity` is the only one: everything else is excluded per question, not globally.
 NEVER_A_FEATURE = ("identity",)
+
+#: Categories whose columns are declared (`COLUMN_CATEGORIES`, `DATASET_CATEGORIES`) but do not yet
+#: appear in the SHIPPED node table, because the data release has not been rebuilt since they were
+#: added. `tests/test_information_categories.py` allows exactly these and asserts that none of them
+#: has a shipped column, so the entry has to be removed in the same change that ships the columns:
+#: a stale line here fails the test rather than hiding a category nothing uses.
+#: 2026-12-03: between-strain sequence variance and lineage breadth (Einar), built into
+#: `parascape/data/toxodb_strain_divergence.tsv` and `toxodb_lineage_breadth.tsv` and joined by
+#: `build_graph`, so they arrive in the node table at the next release build.
+AWAITING_RELEASE = ("strain_variation", "lineage")
 
 # --------------------------------------------------------------------------- rule 4: level and kind
 #: The primary rule: `(level, kind)` from `datasets.provenance` -> categories. The on-disk level
@@ -163,6 +185,15 @@ LEVEL_KIND_CATEGORIES = {
 #: that bundle several kinds of knowledge (`post_translation/proteomics`) are resolved one deposit at
 #: a time. Every entry is `key -> (categories, why)`.
 DATASET_CATEGORIES = {
+    # --- 2026-12-03. Both share a level/kind with the existing conservation datasets, which would
+    # put them in the same view and let a polymorphism rate and a phyletic reach cancel out. Einar
+    # asked for them as features of their own, so each dataset is declared from what it measures.
+    "toxodb_strain_divergence": (("strain_variation",),
+                                 "ME49 / GT1 / VEG sequences compared to each other: how "
+                                 "polymorphic the gene is WITHIN the species"),
+    "toxodb_lineage_breadth": (("lineage",),
+                               "in which lineages an orthologue exists and how far back the gene "
+                               "can be traced: reach OUTSIDE the species"),
     # --- 2026-11-09 (instruction 73). These three share level/kind `post_translation/proteomics`
     # with eighteen other datasets that mean different things, so the pair cannot decide them and
     # each is judged from what it measures.
@@ -295,6 +326,39 @@ COLUMN_CATEGORIES = {
     "has_pf_ortholog": (("conservation",), "whether a Plasmodium falciparum ortholog exists"),
     "has_cp_ortholog": (("conservation",), "whether a Cryptosporidium ortholog exists"),
     "lineage_specific": (("conservation",), "no ortholog outside the lineage"),
+    # Between-strain sequence variance (`parascape/strain_divergence.py`, 2026-12-03). ME49 / GT1 /
+    # VEG compared to each other; the counts of what was compared are declared too, because a
+    # reader must be able to tell "identical in three lineages" from "only one lineage had it".
+    "strain_aa_identity_mean": (("strain_variation",), "mean amino-acid identity between the lineages"),
+    "strain_aa_identity_min": (("strain_variation",), "identity of the least similar lineage pair"),
+    "strain_aa_diff_per_kaa": (("strain_variation",), "differing residues per 1000, between lineages"),
+    "strain_aa_polymorphic_sites": (("strain_variation",), "ME49 residues that differ in another lineage"),
+    "strain_aa_polymorphic_per_kaa": (("strain_variation",), "polymorphic residues per 1000"),
+    "strain_pn": (("strain_variation",), "nonsynonymous differences per nonsynonymous site"),
+    "strain_ps": (("strain_variation",), "synonymous differences per synonymous site"),
+    "strain_pn_ps": (("strain_variation",), "pN/pS between the lineages: diversifying over purifying"),
+    "strain_nt_diff_per_kb": (("strain_variation",), "coding differences per 1000 bases"),
+    "strain_nonsyn_diffs": (("strain_variation",), "nonsynonymous differences per lineage pair"),
+    "strain_syn_diffs": (("strain_variation",), "synonymous differences per lineage pair"),
+    "strain_n_strains": (("strain_variation",), "how many of the three lineages had a sequence"),
+    "strain_pairs_compared": (("strain_variation",), "lineage pairs actually compared"),
+    "strain_pairs_length_mismatch": (("strain_variation",), "pairs too different in length to compare"),
+    "strain_codon_pairs": (("strain_variation",), "lineage pairs compared codon by codon"),
+    "strain_ambiguous_synteny": (("strain_variation",), "the syntenic counterpart was not unique"),
+    "strain_aa_lineages_vs_me49": (("strain_variation",), "lineages compared against ME49"),
+    "strain_me49_length": (("sequence",), "length of the ME49 protein: a sequence property"),
+    "strain_strains": (("identity",), "which lineages had a sequence, by name: never a feature"),
+    # Lineage breadth (`parascape/lineage_breadth.py`, 2026-12-03).
+    "lineage_depth": (("lineage",), "how far back an orthologue can be traced, 0 (Toxoplasma only) to 4"),
+    "lineage_in_sarcocystidae": (("lineage",), "an orthologue in a sarcocystid other than Toxoplasma"),
+    "lineage_in_eimeriidae": (("lineage",), "an orthologue in Eimeria or Cyclospora"),
+    "lineage_in_apicomplexa_other": (("lineage",), "an orthologue in Plasmodium or Cryptosporidium"),
+    "lineage_in_eukaryote_outgroup": (("lineage",), "an orthologue outside Apicomplexa (Trypanosoma)"),
+    "lineage_n_sarcocystidae_genomes": (("lineage",), "sarcocystid genomes carrying an orthologue"),
+    "lineage_n_eimeriidae_genomes": (("lineage",), "eimeriid genomes carrying an orthologue"),
+    "lineage_n_coccidia_genomes": (("lineage",), "coccidian genomes carrying an orthologue"),
+    "lineage_n_lineages": (("lineage",), "how many of the four lineage levels are reached"),
+    "lineage_depth_name": (("identity",), "the lineage depth in words: never a feature"),
     "has_structure": (("structure_computed",), "whether a MODEL of the fold exists at all"),
     "ortholopit_label": (("place",),
                          "hyperLOPIT niche transferred from an ortholog. TAGM-derived, so `place`: "

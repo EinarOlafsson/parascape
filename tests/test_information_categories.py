@@ -85,7 +85,20 @@ def test_unannotated_is_empty_for_the_shipped_tables():
 def test_every_category_is_used_and_every_column_only_uses_the_vocabulary():
     used = {c for column in C.SHIPPED_COLUMNS for c in C.categories_of(column)}
     assert used <= set(C.CATEGORIES)
-    assert used == set(C.CATEGORIES), f"categories with no column: {sorted(set(C.CATEGORIES) - used)}"
+    missing = set(C.CATEGORIES) - used
+    assert missing <= set(C.AWAITING_RELEASE), f"categories with no column: {sorted(missing)}"
+
+
+def test_a_category_awaiting_a_release_really_has_no_shipped_column():
+    """Self-clearing: once the rebuilt release ships the columns, this fails until the entry goes.
+
+    Otherwise `AWAITING_RELEASE` becomes a permanent excuse and a category nothing uses stays in the
+    vocabulary unnoticed, which is exactly what the test above exists to catch.
+    """
+    used = {c for column in C.SHIPPED_COLUMNS for c in C.categories_of(column)}
+    still_waiting = sorted(set(C.AWAITING_RELEASE) & used)
+    assert not still_waiting, (f"{still_waiting} now have shipped columns: remove them from "
+                               "information_categories.AWAITING_RELEASE")
 
 
 def test_the_review_table_says_how_every_column_was_derived():

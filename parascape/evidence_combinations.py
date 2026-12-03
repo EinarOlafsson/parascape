@@ -33,7 +33,8 @@ from . import label_benchmark as LB
 #: as in the pairwise one below, where crosslinks say who binds whom. It is appended rather than
 #: inserted so that every configuration name built from the first eight types is unchanged.
 PER_GENE = ("RNA-seq", "MS abundance", "ribosome profiling", "chromatin", "CRISPR fitness screens", "conservation",
-            "sequence / structure", "PTM", "crosslinks")
+            "sequence / structure", "PTM", "between-strain variation", "lineage breadth",
+            "crosslinks")
 #: the RNA-seq representation ParaScape uses (label_benchmark.PARA_CFG)
 RNA_KEY = "c"
 ALL_PER_GENE = "all per-gene types"

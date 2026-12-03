@@ -444,7 +444,11 @@ DATA_TYPES = {"RNA-seq": ("rna_centred", "rna_contrasts", "transcript"),
               "interaction partners": ("interaction",),
               "sequence and structure": ("sequence", "structure_computed", "structure_measured", "domain", "esm",
                                          "secondary_structure", "3di"),
-              "conservation": ("conservation",)}
+              "conservation": ("conservation",),
+              # Added 2026-12-03 (Einar): two features of their own, so a model can be asked what
+              # each one is worth on its own and the benchmark cannot quietly miss them.
+              "between-strain variation": ("strain_variation",),
+              "lineage breadth": ("lineage",)}
 
 
 def type_blocks(blocks: dict, types: dict | None = None) -> dict:

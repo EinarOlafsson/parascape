@@ -1170,6 +1170,21 @@ NEW_PLASMODIUM = [
 
 #: Toxoplasma-specific slots, for the same reason in the other direction.
 NEW_TOXOPLASMA = _host_slots(HOST_CONTEXTS_TG) + [
+    # Einar, 2026-12-03: between-strain sequence variance and lineage specificity as FEATURES of the
+    # dataset. Two slots of their own rather than more patterns on `strain variation` and
+    # `conservation breadth`, because they are different measurements: the three reference lineages'
+    # own sequences, and phyletic reach. Toxoplasma only -- the lineages compared are Toxoplasma
+    # reference strains and the ladder is read outwards from Toxoplasma, so mirroring either onto
+    # another species would name a source that species does not have.
+    ("between-strain sequence variance", "sequence", "ToxoDB ME49 / GT1 / VEG", "gene",
+     ["strain_aa_", "strain_pn", "strain_ps", "strain_pn_ps", "strain_nt_diff_per_kb",
+      "strain_nonsyn_diffs", "strain_syn_diffs", "strain_n_strains", "strain_pairs_",
+      "strain_codon_pairs", "strain_ambiguous_synteny"], "one",
+     [("", "ToxoDB release 71", "type I, II and III reference strains compared to each other")]),
+    ("lineage breadth", "sequence", "OrthoMCL OG6", "gene",
+     ["lineage_depth", "lineage_in_", "lineage_n_"], "one",
+     [("", "ToxoDB orthologs + OrthoMCL organism tables",
+       "in which lineages an orthologue exists, as a depth and a presence profile")]),
     # The AP2XII-1/AP2XI-2 depletion proteome (PXD039400), which `protein abundance · tachyzoite`
     # used to swallow whole. TWO slots, because an abundance and a log2 fold change are different
     # quantities: one slot holding both would reproduce the defect these exist to remove. Both are
@@ -2362,6 +2377,20 @@ from parascape.source_refusals import REFUSED_CANDIDATES
 BLOCKED = {
     # --- Built, registered and joined by build_graph, but the committed node table is rewritten
     # only at a data release: frozen functional benchmarks are bound to its bytes (2026-11-25).
+    "Tg_between-strain sequence variance": (
+        "unreachable",
+        "The columns (`strain_*`, 19 over 7,495 of 8,140 genes) are built by "
+        "scripts/build_strain_lineage_features.py from the ME49, GT1 and VEG sequences of ToxoDB "
+        "release 71 and are joined by build_graph; they reach the shipped node table at the next "
+        "data release, when the frozen benchmarks bound to its bytes are re-frozen.",
+        "The next data release, whose node table carries the committed strain-divergence table."),
+    "Tg_lineage breadth": (
+        "unreachable",
+        "The columns (`lineage_depth`, `lineage_in_*`, `lineage_n_*`, 9 over all 8,140 genes) are "
+        "built by scripts/build_strain_lineage_features.py from ToxoDB's ortholog table and the "
+        "OrthoMCL organism tables, on the orthogroup the node table already carries, and are joined "
+        "by build_graph; they reach the shipped node table at the next data release.",
+        "The next data release, whose node table carries the committed lineage-breadth table."),
     "Tg_literature findings": (
         "unreachable",
         "The columns are built by parascape/literature_findings.py from 2,508 findings in 1,058 "

@@ -183,6 +183,8 @@ Slots are the leaves of three independent trees. A single tree would create fals
         - Tg_paralogy
         - Tg_sequence_basics
         - Tg_strain_variation
+        - Tg_between_strain_sequence_variance
+        - Tg_lineage_breadth
         - Tg_local_af3_fold_confidence_and_geometry
   - orthology-derived
     - localization transfer
@@ -446,6 +448,8 @@ Slots are the leaves of three independent trees. A single tree would create fals
         - Tg_paralogy
         - Tg_sequence_basics
         - Tg_strain_variation
+        - Tg_between_strain_sequence_variance
+        - Tg_lineage_breadth
         - Tg_local_af3_fold_confidence_and_geometry
 - molecular relationships
   - parasite-parasite
@@ -627,6 +631,7 @@ Slots are the leaves of three independent trees. A single tree would create fals
         - sequence
           - Tg_5_utr_architecture
           - Tg_strain_variation
+          - Tg_between_strain_sequence_variance
         - relation
           - Tg_co_transcription
           - Tg_co_translation
@@ -817,6 +822,7 @@ Slots are the leaves of three independent trees. A single tree would create fals
           - Tg_conservation_breadth
           - Tg_paralogy
           - Tg_sequence_basics
+          - Tg_lineage_breadth
           - Tg_local_af3_fold_confidence_and_geometry
         - translation
           - Tg_codon_usage_translation_efficiency
