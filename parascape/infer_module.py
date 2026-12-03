@@ -177,6 +177,10 @@ class InferModule(QtCore.QObject):
         # Predict labels (Einar 2026-12-01): every kind of label for your genes, with how far to trust it.
         from .label_predict_panel import install as install_label_predict
         install_label_predict(self)
+        # More genes like these (Einar 2026-12-02): a few genes you trust -> the genes that look
+        # like them, with the labels you require as a filter on who may be a candidate.
+        from .seed_sets_panel import install as install_seed_sets
+        install_seed_sets(self)
 
         # What follows an answer (instruction 98, WP11, found by rendering the two side by
         # side). Infer and Predict are the two halves of one thing -- a question whose holdout
@@ -210,6 +214,7 @@ class InferModule(QtCore.QObject):
                              "data.")
         self.cluster_all.add_actions()
         self.label_predict.add_actions()
+        self.seed_sets.add_actions()
         shell.borrow("Console and AI chat", [("Console", getattr(window, "console_dock", None)),
                                              ("AI chat", getattr(window, "chat_dock", None))],
                      folded=True)

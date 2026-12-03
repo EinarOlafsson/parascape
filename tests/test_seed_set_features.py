@@ -1,0 +1,250 @@
+"""Why these genes: every level on small made-up data, with the matched background doing its job."""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from parascape import seed_set_features as SF
+
+
+def toy(n=140):
+    """Members 0-7 are short, signal-peptide, PTAP-carrying proteins; the rest are long and not.
+
+    Without a matched background the word "AAA" would look enriched in the members too, because the
+    background proteins are longer; the composition-matched background is what must take it away.
+    """
+    rng = np.random.default_rng(0)
+    ids = [f"G{i:03}" for i in range(n)]
+    seqs, rows, domains = {}, [], []
+    for i, g in enumerate(ids):
+        member = i < 8
+        size = 180 + i * 4 if member else 180 + i * 4          # a graded range, so a short member
+        body = "".join(rng.choice(list("ACDEFGHIKLMNPQRSTVWY"), size))   # has genes of its own length
+        seqs[g] = ("M" * 20 + "PTAP" + body) if member else body
+        rows.append({"gene_id": g, "sequence": seqs[g], "product": "kinase" if i in (0, 1) else "protein",
+                     "length": len(seqs[g]), "has_signal_peptide": 1 if member else 0,
+                     "n_tm": 1 if member else 0, "is_tm": 1 if member else 0,
+                     "mean_plddt": 80.0 if i % 3 else np.nan,
+                     "n_crosslink_partners": 5.0 if i in (0, 1) else 0.0,
+                     "n_ipms_partners": 0.0})
+        if member:
+            domains.append({"gene_id": g, "domain": "IPR000001", "source": "InterPro",
+                            "name": "late domain binder"})
+        if i in (6, 7):
+            domains.append({"gene_id": g, "domain": "IPR000009", "source": "InterPro",
+                            "name": "only the added have this"})
+        if i in (0, 1):
+            domains.append({"gene_id": g, "domain": "IPR000719", "source": "InterPro",
+                            "name": "Protein kinase domain"})
+    nodes = pd.DataFrame(rows).set_index(pd.Index(ids))
+    pairs = pd.DataFrame({"gene_a": ["G000", "G000"], "gene_b": ["G007", "G100"],
+                          "tm": [0.9, 0.8]})
+    tdi = {g: "DDDDVVVVLLLL" * 10 if i < 8 else "AAAAPPPPWWWW" * 10 for i, g in enumerate(ids)}
+    ss = {g: ("H" * 100 if i < 8 else "C" * 100) for i, g in enumerate(ids)}
+    return SF.FeatureData(ids=ids, sequences=seqs, nodes=nodes,
+                          domains=pd.DataFrame(domains), structure_pairs=pairs, three_di=tdi,
+                          secondary=ss)
+
+
+def members_and_status():
+    established = [f"G{i:03}" for i in range(6)]
+    added = ["G006", "G007"]
+    return established + added, {**{g: "established" for g in established},
+                                 **{g: "added" for g in added}}
+
+
+# ------------------------------------------------------------------------------- sequence level
+def test_composition_reads_charge_hydrophobicity_and_groups():
+    c = SF.composition("KKKK")
+    assert c["net charge at pH 7"] == 100.0 and c["share of basic (K, R) (%)"] == 100.0
+    assert SF.composition("IIII")["hydrophobicity (mean Kyte-Doolittle)"] == 4.5
+    assert SF.composition("")== {}
+
+
+def test_low_complexity_sees_a_repeat_and_not_a_mixed_protein():
+    rng = np.random.default_rng(0)
+    mixed = "".join(rng.choice(list("ACDEFGHIKLMNPQRSTVWY"), 200))
+    assert SF.low_complexity("Q" * 200) == 1.0
+    assert SF.low_complexity(mixed) < 0.1
+    assert SF.low_complexity("ACDEF") == 0.0            # shorter than the window
+
+
+def test_sequence_level_finds_what_separates_the_members():
+    data = toy()
+    members, _status = members_and_status()
+    back = [g for g in data.ids if g not in members]
+    frame = SF.sequence_frame(data, list(data.ids))
+    T = SF.compare_numeric(frame, members, back)
+    assert "length" in set(T["feature"]) and "has a signal peptide" in set(T["feature"])
+    sig = T[T["q"] < 0.05]
+    assert "has a signal peptide" in set(sig["feature"])
+    row = T[T["feature"] == "length"].iloc[0]
+    assert row["member median"] < row["background median"]   # the members are shorter
+    assert (T["q"] >= T["P"]).all()
+
+
+def test_a_feature_measured_for_too_few_members_is_not_tested():
+    data = toy()
+    frame = SF.sequence_frame(data, list(data.ids))
+    T = SF.compare_numeric(frame, ["G000", "G001"], [g for g in data.ids[8:]])
+    assert not len(T)
+
+
+# ------------------------------------------------------------------------------- domain level
+def test_domain_enrichment_and_the_added_only_disagreement():
+    data = toy()
+    members, status = members_and_status()
+    back = [g for g in data.ids if g not in members]
+    T = SF.compare_domains(data, members, back, status)
+    top = T.iloc[0]
+    assert top["domain"] == "IPR000001" and top["members"] == 8 and top["background"] == 0
+    assert top["P"] < 0.001 and top["fold"] > 1
+    only = SF.domains_only_the_added_have(T)
+    assert list(only["domain"]) == ["IPR000009"]
+    assert only.iloc[0]["added carrying"] == 2 and only.iloc[0]["established carrying"] == 0
+
+
+def test_a_domain_one_member_carries_is_not_tested():
+    data = toy()
+    members, status = members_and_status()
+    T = SF.compare_domains(data, members, list(data.ids[8:]), status, min_members=3)
+    assert "IPR000009" not in set(T["domain"])          # only two members carry it
+
+
+def test_no_domain_table_gives_an_empty_result_not_a_failure():
+    data = toy()
+    data.domains = None
+    assert not len(SF.compare_domains(data, ["G000"], ["G100"]))
+
+
+# ------------------------------------------------------------------------------- motif level
+def test_the_matched_background_is_matched_on_length_and_composition():
+    data = toy()
+    members, _s = members_and_status()
+    sets = SF.composition_matched_background(data, members, list(data.ids), draws=30, seed=0)
+    assert sets.shape == (30, len(members))
+    drawn = {str(g) for d in sets for g in d}
+    assert not (drawn & set(members))
+    lengths = np.array([len(data.sequences[str(g)]) for d in sets for g in d], float)
+    mine = np.array([len(data.sequences[g]) for g in members], float)
+    assert abs(lengths.mean() - mine.mean()) < 0.25 * mine.mean()   # matched, not the pool at large
+    assert lengths.mean() < np.array([len(v) for v in data.sequences.values()]).mean()
+
+
+def test_a_named_motif_the_members_carry_is_enriched_and_a_common_word_is_not():
+    data = toy()
+    members, _s = members_and_status()
+    sets = SF.composition_matched_background(data, members, list(data.ids), draws=60, seed=0)
+    T = SF.motif_enrichment(data, members, sets, named={"PTAP late domain": "P[TS]AP"},
+                            widths=(3,), min_share=1.1)
+    row = T[T["motif"] == "PTAP late domain"].iloc[0]
+    assert row["members"] == 8 and row["P"] < 0.05 and row["kind"] == "named"
+    assert 0 <= row["median position along the protein"] <= 1
+
+
+def test_the_de_novo_scan_only_takes_words_most_members_carry():
+    data = toy()
+    members, _s = members_and_status()
+    sets = SF.composition_matched_background(data, members, list(data.ids), draws=20, seed=0)
+    T = SF.motif_enrichment(data, members, sets, widths=(4,), min_share=1.0)
+    assert len(T) and (T["members"] >= 8).all()        # every word is in all eight
+    assert set(T["kind"]) == {"de novo"}
+    assert (T["q"] >= T["P"]).all()
+
+
+# ------------------------------------------------------------------------------- structure level
+def test_structure_reads_pairs_shared_neighbours_and_the_fold_not_sequence_case():
+    data = toy()
+    members, status = members_and_status()
+    sets = SF.composition_matched_background(data, members, list(data.ids), draws=20, seed=0)
+    out = SF.structure_reading(data, members, sets, status)
+    assert out["within"]["pairs"] == 1                  # G000-G007 is inside the set
+    assert out["within"]["P"] <= 1.0
+    fns = out["fold_not_sequence"]
+    assert list(fns["added"]) == ["G007"] and list(fns["established"]) == ["G000"]
+    assert fns.iloc[0]["3-mer identity"] < SF.LOW_IDENTITY
+    assert out["3di"]["genes"] == 8 and out["3di"]["mean likeness"] > 0.9
+
+
+def test_members_with_no_model_are_named_not_dropped():
+    data = toy()
+    members, status = members_and_status()
+    data.three_di = None
+    data.nodes = data.nodes.assign(mean_plddt=np.nan)
+    sets = SF.composition_matched_background(data, members, list(data.ids), draws=5, seed=0)
+    out = SF.structure_reading(data, members, sets, status)
+    assert out["no_structure"] == sorted(members)
+
+
+def test_kmer_identity_separates_related_from_unrelated():
+    assert SF.kmer_identity("ACDEFGHIKL", "ACDEFGHIKL") == 1.0
+    assert SF.kmer_identity("ACDEFGHIKL", "WWWWWWWWWW") == 0.0
+
+
+# ------------------------------------------------------------------------------- the ordering
+def test_the_route_is_ordered_where_the_data_order_it_and_says_so_where_not():
+    data = toy()
+    members, status = members_and_status()
+    T = SF.order_members(data, members, status)
+    assert set(T["placed"]) <= {"upstream", "downstream", "cannot be ordered"}
+    kin = T[T["gene_id"].isin(["G000", "G001"])]
+    assert (kin["placed"] == "upstream").all()          # a kinase acts on something, and is a hub
+    assert "carries a domain that acts on something" in kin.iloc[0]["why"]
+    rest = T[~T["gene_id"].isin(["G000", "G001"])]
+    assert (rest["placed"] == "downstream").all()
+
+
+def test_nothing_to_order_is_an_answer():
+    data = toy()
+    data.domains = pd.DataFrame(columns=["gene_id", "domain", "source", "name"])
+    data.nodes = data.nodes.assign(n_crosslink_partners=0.0, n_ipms_partners=0.0, product="protein")
+    T = SF.order_members(data, [f"G{i:03}" for i in range(6)])
+    assert (T["placed"] == "cannot be ordered").all()
+    assert (T["confidence"] == "none").all()
+    assert (T["why"] == "nothing in the data orders this gene").all()
+
+
+def test_timing_orders_when_it_is_given():
+    data = toy()
+    members, status = members_and_status()
+    timing = pd.Series({g: float(i) for i, g in enumerate(members)})
+    T = SF.order_members(data, members, status, timing)
+    assert T["readings"].iloc[0] == 3
+    assert "peaks earlier than most" in " ".join(T["why"])
+
+
+# ------------------------------------------------------------------------------- all together
+def test_explain_reads_every_level_and_names_what_it_could_not_do(tmp_path):
+    data = toy()
+    members, status = members_and_status()
+    e = SF.explain(members, "toy set", data, status=status,
+                   named_motifs={"PTAP late domain": "P[TS]AP"}, draws=40, seed=0)
+    assert e.members == members and e.background == 40
+    assert len(e.sequence) and len(e.domains) and len(e.motifs)
+    assert len(e.added_only_domains) == 1
+    assert "per-residue domain coordinates" in " ".join(e.gaps)
+    text = e.summary()
+    assert "Sequence:" in text and "Domains:" in text and "Motifs:" in text and "Structure:" in text
+    out = SF.write(e, str(tmp_path), "toy")
+    assert "note" in out and "domains" in out and "added_only_domains" in out
+    note = open(out["note"]).read()
+    assert "# Why these genes: toy set" in note
+    assert "Domains only the added members carry" in note
+    assert "Where each member sits in the route" in note
+    assert "No folding was run" in note
+
+
+def test_explain_names_genes_it_has_no_sequence_for():
+    data = toy()
+    members, status = members_and_status()
+    e = SF.explain(members + ["NOT_A_GENE"], "toy", data, status=status, draws=10)
+    assert "NOT_A_GENE" not in e.members
+    assert any("NOT_A_GENE" in g for g in e.gaps)
+
+
+def test_missing_secondary_structure_is_recorded_as_a_gap():
+    data = toy()
+    data.secondary = None
+    members, status = members_and_status()
+    e = SF.explain(members, "toy", data, status=status, draws=10)
+    assert any("secondary structure" in g.lower() for g in e.gaps)

@@ -1,0 +1,105 @@
+set	gene_id	name	role	evidence	source
+chaperone-like	TGME49_316250	GRA45	seed	Dgra45 retains or mislocalises several GRAs and abolishes effector export; the alpha-crystallin domain and I/VxI/V motifs are required (structure-guided mutagenesis of a small-HSP-like domain)	Wang et al. 2020 Nat Commun 11:5258, doi 10.1038/s41467-020-18991-8
+chaperone-like	TGME49_211680	TgPDI8	seed	conditional knockdown blocked plaque formation, invasion and intracellular growth and disturbed secretory-protein processing; ER-localised, interactome enriched for secretory clients	Liu et al. 2024 mBio 15:e02051-24, PMID 39162526
+chaperone-like	TGME49_238040	TgPDI6	seed	knockdown gave a distinct and milder phenotype than TgPDI8 in the same study	Liu et al. 2024 mBio 15:e02051-24, PMID 39162526
+chaperone-like	TGME49_218520	MIC6	seed	transmembrane escorter: its cytoplasmic tail carries the microneme-targeting information and is needed to target the soluble MIC1 and MIC4 to the micronemes	Reiss et al. 2001 J Cell Biol 152:563, PMID 11157983
+chaperone-like	TGME49_214940	M2AP	seed	in the M2AP knockout MIC2 is retained in the Golgi region and cannot be mobilised to the surface; the cleavable propeptide is required for the complex to leave the early endosome	Huynh et al. 2003 EMBO J 22:2082, PMID 12727875; Harper et al. 2006 Mol Biol Cell 17:4551
+chaperone-like	TGME49_290160	TgSORTLR	seed	conditional ablation destroyed rhoptry and microneme biogenesis and blocked invasion; the luminal domain binds rhoptry and microneme cargo	Sloves et al. 2012 Cell Host Microbe 11:515, PMID 22607804
+chaperone-like	TGME49_236870	GRA42	second tier	Dgra42 retains GRA35 in the vacuole lumen and mislocalises GRA17 and GRA23 in over 80 per cent of vacuoles -- the same assay as the GRA45 paper, but no chaperone domain claim	Wang et al. 2019 mBio 10:e02388-18, PMID 30622189
+chaperone-like	TGME49_237015	GRA43	second tier	same GRA35 and GRA17/GRA23 mislocalisation phenotype as GRA42	Wang et al. 2019 mBio 10:e02388-18, PMID 30622189
+chaperone-like	TGME49_217680	GRA57	second tier	knockout cut survival in interferon-gamma activated fibroblasts by 39 per cent; co-precipitates with GRA70, GRA71 and GRA32	Lockyer et al. 2023 PLoS Biol 21:e3002202, PMID 37459303
+chaperone-like	TGME49_249990	GRA70	second tier	secreted into the vacuole, complexes with GRA57 and GRA71, knockout reduces survival in activated fibroblasts	Lockyer et al. 2023 PLoS Biol 21:e3002202, PMID 37459303
+chaperone-like	TGME49_309600	GRA71	second tier	as GRA70	Lockyer et al. 2023 PLoS Biol 21:e3002202, PMID 37459303
+chaperone-like	TGME49_272460	GRA72	second tier	synthetically sick with GRA17; knockout gives bubble vacuoles and mislocalises GRA17 and GRA23	Paredes-Santos et al. 2023 PLoS Pathog 19:e1011543, PMID 37498952
+chaperone-like	TGME49_286450	GRA5	held-out positive	a larger fraction stays in the vacuole lumen instead of the vacuole membrane in Dgra45	Wang et al. 2020 Nat Commun 11:5258, figure 4c
+chaperone-like	TGME49_203310	GRA7	held-out positive	a larger fraction stays in the vacuole lumen in Dgra45; less total GRA7 by imaging	Wang et al. 2020 Nat Commun 11:5258, figure 4d
+chaperone-like	TGME49_279100	MAF1	held-out positive	vacuole-membrane localisation abolished at 4 h and still reduced at 24 h in Dgra45 (locus-level: the MAF1 locus is tandemly expanded)	Wang et al. 2020 Nat Commun 11:5258, figure 4e,f
+chaperone-like	TGME49_297880	GRA23	held-out positive	mislocalised to the vacuole lumen in Dgra45, and normal in Dmyr1, so not a general export defect	Wang et al. 2020 Nat Commun 11:5258, figure 4g
+chaperone-like	TGME49_228170	GRA44	held-out positive	retained inside the parasite instead of being secreted into the vacuole in Dgra45 -- the most upstream defect of the set	Wang et al. 2020 Nat Commun 11:5258, figure 4h
+chaperone-like	TGME49_208830	GRA16	held-out positive (export)	no longer exported beyond the vacuole membrane in Dgra45; reproduced independently	Wang et al. 2020 Nat Commun 11:5258, figure 4i; Cygan et al. 2020 mSphere; Blakely et al. 2020 mSphere
+chaperone-like	TGME49_230180	GRA24	held-out positive (export)	no longer exported beyond the vacuole membrane in Dgra45	Wang et al. 2020 Nat Commun 11:5258, figure 4j
+chaperone-like	TGME49_227620	GRA2	not a positive	only a detergent-solubility change in Dgra45; no localisation change was reported	Wang et al. 2020 Nat Commun 11:5258, figure 4a
+chaperone-like	TGME49_254470	MYR1	not a positive	only a detergent-solubility change in Dgra45; it is the translocon, not a client	Wang et al. 2020 Nat Commun 11:5258, supplementary figure 8d,e
+host-escrt	TGME49_239740	GRA14	seed	binds host TSG101 and ALIX; affinity purification with SAINT recovers host PDCD6, CHMP4B and PEF1	curated host_interactions table; AP-MS SAINT (unpublished, GRA14)
+host-escrt	TGME49_225160	EAF1	seed	affinity purification recovers host PDCD6, VPS37A, PDCD6IP, TSG101 and CHMP4B	PRIDE PXD080696 (DIA) and AP-MS SAINT, EAF1 manuscript
+host-escrt	TGME49_254720	GRA8	seed	given by Einar as a member of the host ESCRT-interacting set	Einar, 2026-12-02
+host-escrt	TGME49_202620	GRA64	seed	TurboID and immunoprecipitation recover host TSG101, PDCD6IP, PDCD6, VPS37A, VPS28, PEF1, CHMP4A/4B, CHMP1A and VPS4A	PMC9426488 (GRA64 TurboID, fibroblast, tachyzoite and bradyzoite)
+host-nuclear	TGME49_240060	TgIST	seed	host-nuclear imaging, co-precipitates STAT1 and the Mi-2/NuRD complex, ChIP at STAT1-bound interferon-stimulated promoters	Gay et al. 2016 J Exp Med 213:1779; Olias et al. 2016 Cell Host Microbe 20:72
+host-nuclear	TGME49_235140	TgNSM	seed	host-nuclear imaging, co-precipitates the host NCoR/SMRT repressor, silences interferon-regulated death genes	Rosenberg and Sibley 2021 Cell Host Microbe 29:1186
+host-nuclear	TGME49_239010	TEEGR / HCE1	seed	host-nuclear imaging from 6 h; purified from host nuclear extracts with E2F3, E2F4 and DP-1/2; ChIP at the host EZH2 promoter	Braun et al. 2019 Nat Microbiol 4:1208; Panas et al. 2019 mBio 10:e00674-19
+host-nuclear	TGME49_208830	GRA16	seed	host-nuclear imaging; co-precipitates host PP2A-B55 and HAUSP; host p53 and cell-cycle response	Bougdour et al. 2013 Cell Host Microbe 13:489
+host-nuclear	TGME49_230180	GRA24	seed	host-nuclear imaging; direct complex with host p38 alpha; sustained p38 phosphorylation	Braun et al. 2013 J Exp Med 210:2071
+host-nuclear	TGME49_231960	GRA28	seed	host-nuclear imaging; precipitated from nuclear extracts of infected fibroblasts; host chromatin opens at CCL22	Rudzki et al. 2021 mBio 12:e02256-21; ten Hoeve et al. 2022 Cell Host Microbe 30:1570
+host-nuclear	TGME49_294970	GRA84	held-out positive	host-nuclear imaging lost in a MYR1 knockout while the protein stays in the vacuole (gene identifier is medium confidence)	Mol Biol Cell 2025 doi 10.1091/mbc.E24-07-0322
+host-nuclear	TGME49_288840	GRA18	negative control	reaches the host CYTOSOL and complexes with beta-catenin, GSK3 and PP2A-B56; its own paper places it outside the nucleus	He et al. 2018 eLife 7:e39887
+host-nuclear	TGME49_279100	MAF1a1	negative control	vacuole-membrane anchored on the host-cytosolic face, tethers host mitochondria through TOM70; never nuclear	Pernas et al. 2014 PLoS Biol 12:e1001845
+host-nuclear	TGME49_275470	GRA15	negative control	stays on the vacuole membrane and activates host NF-kB from there; does not cross	Rosowski et al. 2011 J Exp Med 208:195
+host-nuclear	TGME49_275440	GRA6	negative control	vacuole-membrane anchored with the C terminus on the host-cytosolic face; activates NFAT4 through CAMLG	Ma et al. 2014 J Exp Med 211:2013
+host-nuclear	TGME49_205250	ROP18	negative control	injected, sits on the host-cytosolic face of the vacuole membrane; not nuclear	Fentress et al. 2010 Cell Host Microbe 8:484
+myr-dependent	TGME49_208830	GRA16	seed	host-nuclear signal and host c-Myc induction lost in MYR1, MYR2, MYR3, MYR4, GRA44, GRA45, ROP17 and ASP5 knockouts	Franco et al. 2016 mBio 7:e02231-15; Marino et al. 2018 PLoS Pathog 14:e1006828; Cygan et al. 2020 mSphere 5:e00858-19
+myr-dependent	TGME49_230180	GRA24	seed	host-nuclear signal and sustained host p38 phosphorylation lost without MYR1	Franco et al. 2016 mBio 7:e02231-15
+myr-dependent	TGME49_240060	TgIST	seed	host-nuclear signal lost without MYR1; the host interferon-gamma response is restored	Gay et al. 2016 J Exp Med 213:1779; Naor et al. 2018 mBio 9:e02401-17
+myr-dependent	TGME49_239010	TEEGR / HCE1	seed	host-nuclear signal and host cyclin E1 induction lost without MYR1 or ASP5	Panas et al. 2019 mBio 10:e00674-19; Cygan et al. 2020 mSphere 5:e00858-19
+myr-dependent	TGME49_231960	GRA28	seed	host CCL22 transcription and the host-nuclear signal lost without MYR1	Rudzki et al. 2021 mBio 12:e02256-21
+myr-dependent	TGME49_235140	TgNSM	seed	repression of interferon-regulated death genes lost without MYR1	Rosenberg and Sibley 2021 Cell Host Microbe 29:1186
+myr-dependent	TGME49_294970	GRA84	held-out positive	host-nuclear signal lost in a MYR1 knockout (gene identifier is medium confidence)	Mol Biol Cell 2025 doi 10.1091/mbc.E24-07-0322
+myr-dependent	TGME49_288840	GRA18	held-out positive	host-cytosolic delivery and host Ccl17/Ccl22 induction lost without MYR1 (medium confidence: the knockout panel was not read directly)	He et al. 2018 eLife 7:e39887
+myr-dependent	TGME49_262730	ROP16	negative control	injected from the rhoptries at invasion, reaches the host nucleus in a MYR1 knockout; nuclear but MYR-independent	Saeij et al. 2007 Science 314:1780; Naor et al. 2018 mBio 9:e02401-17
+myr-dependent	TGME49_275470	GRA15	negative control	host NF-kB activation intact without MYR1	Rosowski et al. 2011 J Exp Med 208:195; Naor et al. 2018 mBio
+myr-dependent	TGME49_203310	GRA7	negative control	tested in the MYR1 interactome screen: no effect on GRA16 export, c-Myc or cyclin E1	Cygan et al. 2020 mSphere 5:e00858-19
+myr-dependent	TGME49_204340	GRA54	negative control	same screen, no export effect	Cygan et al. 2020 mSphere 5:e00858-19
+cyst-wall	TGME49_264660	CST1 (SRS44)	seed	the lectin-reactive cyst wall protein; truncation and knockout give fragile, distorted brain cysts and fewer of them	Tomita et al. 2013 PLoS Pathog 9:e1003823
+cyst-wall	TGME49_253330	BPK1	seed	imaging at the cyst wall; proximity-labelling bait	Tu et al. 2019 mBio 10:e00469-19; Tu et al. 2020 mBio 11:e02699-19
+cyst-wall	TGME49_208730	MCP4	seed	imaging at the cyst wall; proximity-labelling bait, recovered by CST1, CST4 and MCP3	Tu et al. 2019 mBio; Tu et al. 2020 mBio
+cyst-wall	TGME49_208740	MCP3	seed	proximity-labelling bait, immuno-electron microscopy at the cyst wall; the knockout gives smaller cysts in mice	Tu et al. 2020 mBio 11:e02699-19
+cyst-wall	TGME49_203600	CST2 (GRA50)	seed	cyst wall proteome, imaging, proximity-labelling bait; the knockout is strongly attenuated with no detectable cyst burden	Tu et al. 2019 mBio; Tu et al. 2020 mBio
+cyst-wall	TGME49_230705	CST3 (GRA51)	seed	cyst wall proteome and imaging	Tu et al. 2019 mBio 10:e00469-19
+cyst-wall	TGME49_319340	CST5 (GRA52)	seed	cyst wall proteome and imaging	Tu et al. 2019 mBio 10:e00469-19
+cyst-wall	TGME49_260520	CST6 (GRA53)	seed	cyst wall proteome and imaging	Tu et al. 2019 mBio 10:e00469-19
+cyst-wall	TGME49_258870	CST7	seed	imaging at the cyst wall in bradyzoites, together with CST1	Tu et al. 2019 mBio; Tu et al. 2020 mBio
+cyst-wall	TGME49_310790	CST9	seed	imaging and immuno-electron microscopy at the cyst wall; knockout has no cyst phenotype	Tu et al. 2020 mBio 11:e02699-19
+cyst-wall	TGME49_312330	CST10	seed	vacuole lumen in tachyzoites, cyst wall in bradyzoites; immuno-electron microscopy	Tu et al. 2020 mBio 11:e02699-19
+cyst-wall	TGME49_270240	MAG1	seed	imaging at the cyst wall; proximity-labelling bait, recovered by CST1 and MCP4	Tu et al. 2019 mBio; Tu et al. 2020 mBio
+cyst-wall	TGME49_286450	GRA5	held-out positive	imaging at the cyst membrane and wall; the knockout has a cyst wall maturation defect	Tomita et al. 2021, vacuole-membrane dense granule proteins and cyst wall maturation
+cyst-wall	TGME49_203310	GRA7	held-out positive	imaging across the cyst wall and membrane; maturation defect in the knockout	Tomita et al. 2021
+cyst-wall	TGME49_254720	GRA8	held-out positive	in the cyst wall proteome; maturation defect in the knockout	Tomita et al. 2021
+cyst-wall	TGME49_239740	GRA14	held-out positive	in the cyst wall proteome; maturation defect in the knockout	Tomita et al. 2021
+cyst-wall	TGME49_227280	GRA3	held-out positive	in the cyst wall proteome; the knockout slows lectin accumulation at the cyst periphery	Tomita et al. 2021
+gra45-clients	TGME49_286450	GRA5	seed	more of it stays in the vacuole lumen instead of the vacuole membrane without GRA45	Wang et al. 2020 Nat Commun 11:5258 figure 4c
+gra45-clients	TGME49_203310	GRA7	seed	more of it stays in the vacuole lumen without GRA45	Wang et al. 2020 Nat Commun 11:5258 figure 4d
+gra45-clients	TGME49_279100	MAF1a1	seed	vacuole-membrane localisation abolished at 4 h without GRA45 (measured at the locus, which is tandemly expanded)	Wang et al. 2020 Nat Commun 11:5258 figure 4e,f
+gra45-clients	TGME49_297880	GRA23	seed	mislocalised to the vacuole lumen without GRA45, and normal without MYR1	Wang et al. 2020 Nat Commun 11:5258 figure 4g
+gra45-clients	TGME49_228170	GRA44	seed	retained inside the parasite instead of being secreted without GRA45	Wang et al. 2020 Nat Commun 11:5258 figure 4h
+gra45-clients	TGME49_208830	GRA16	held-out positive (export)	no longer exported beyond the vacuole membrane without GRA45	Wang et al. 2020 Nat Commun 11:5258 figure 4i
+gra45-clients	TGME49_230180	GRA24	held-out positive (export)	no longer exported beyond the vacuole membrane without GRA45	Wang et al. 2020 Nat Commun 11:5258 figure 4j
+gra45-clients	TGME49_316250	GRA45	not a positive	the chaperone itself, not a client	Wang et al. 2020 Nat Commun 11:5258
+gra45-clients	TGME49_227620	GRA2	negative control	only a detergent-solubility change without GRA45; no localisation change	Wang et al. 2020 Nat Commun 11:5258 figure 4a
+gra45-clients	TGME49_254470	MYR1	negative control	only a detergent-solubility change without GRA45	Wang et al. 2020 Nat Commun 11:5258 supplementary figure 8d,e
+rhoptry-injected	TGME49_262730	ROP16	seed	reaches the host nucleus within minutes of invasion and phosphorylates host STAT3 and STAT6	Saeij et al. 2007 Nature 445:324; Yamamoto et al. 2009 J Exp Med
+rhoptry-injected	TGME49_270320	PP2C-hn / PPM3C	seed	the first Toxoplasma protein shown to reach the host nucleus; still does so when invasion is blocked, so discharge alone suffices (the name equation with PPM3C is inferred)	Gilbert et al. 2007 Eukaryot Cell 6:73
+rhoptry-injected	TGME49_261740	ROP47	seed	secreted into the host cell and reaches the host nucleus	Camejo et al. 2014 Int J Parasitol
+rhoptry-injected	TGME49_214080	toxofilin	seed	discharged into the host cytosol, binds and sequesters host actin; found in evacuoles	Poupel et al. 2000; Delorme-Walker et al. 2012 J Cell Sci
+rhoptry-injected	TGME49_205250	ROP18	second tier	discharged at invasion but anchored on the host-cytosolic face of the vacuole membrane, not free in the cytosol	Taylor et al. 2006 Science 314:1776; Fentress et al. 2010 Cell Host Microbe
+rhoptry-injected	TGME49_258580	ROP17	second tier	injected, host-cytosolic face of the vacuole membrane	Etheridge et al. 2014 Cell Host Microbe 15:537
+rhoptry-injected	TGME49_308090	ROP5	second tier	injected pseudokinase, vacuole-membrane associated; the dominant virulence locus	Behnke et al. 2011 PNAS 108:9631; Reese et al. 2011 PNAS 108:9625
+rhoptry-retained	TGME49_215785	ROP2 / ROP2A	seed	vacuole-membrane integral; the cytosolic domain mediates host organelle association; stays with the vacuole	Sinai and Joiner 2001 J Cell Biol 154:95
+rhoptry-retained	TGME49_295125	ROP4	seed	ROP2-family vacuole-membrane protein, phosphorylated on the membrane; no host-cytosol pool reported	Carey et al. 2004; El Hajj et al. 2007
+rhoptry-retained	TGME49_295110	ROP7	seed	ROP2-family vacuole-membrane protein	El Hajj et al. 2006
+rhoptry-retained	TGME49_215775	ROP8	seed	ROP2-family, rhoptry and vacuole membrane; no injection or host-nuclear evidence	Beckers et al. 1997
+rhoptry-retained	TGME49_300100	RON2	seed	moving-junction complex, inserted into the host plasma membrane as the receptor for parasite AMA1	Lamarque et al. 2011 PLoS Pathog 7:e1001276
+rhoptry-retained	TGME49_229010	RON4	seed	ring at the moving junction during invasion; stays at the junction and vacuole membrane	Lebrun et al. 2005 Cell Microbiol 7:1823
+rhoptry-retained	TGME49_311470	RON5	seed	moving-junction complex; discharged into the host cell but confined to the junction	Straub et al. 2011 Mol Microbiol 79:590
+rhoptry-retained	TGME49_306060	RON8	seed	moving-junction complex on the host-cytosolic side, anchored at the junction	Straub et al. 2009 Mol Microbiol 72:1655
+rhoptry-retained	TGME49_223920	RON3	seed	rhoptry neck, retained in the parasite and vacuole	Nadipuram et al. 2020
+apicoplast-no-signal	TGME49_261070	APT1	seed	tagged at the native promoter, imaging and immuno-electron microscopy on apicoplast membranes; no N-terminal targeting sequence, targeting needs a cytosolic tyrosine motif	Karnataki et al. 2007 Mol Microbiol 63:1653; DeRocher et al. 2012 Traffic 13:694
+apicoplast-no-signal	TGME49_259260	FtsH1	seed	tagged protein colocalises with APT1, immuno-electron microscopy on plastid membranes; lacks a bipartite targeting sequence, targeting needs two internal regions	Karnataki et al. 2007 Traffic 8:1543
+apicoplast-no-signal	TGME49_312110	ATrx1	seed	imaging around the plastid and immuno-electron microscopy in the intermembrane spaces; a signal anchor rather than a cleavable signal peptide, with no transit-peptide-like region	DeRocher et al. 2008 Eukaryot Cell 7:1518; Parsons et al. 2009 J Eukaryot Microbiol 56:214
+apicoplast-no-signal	TGME49_223970	EFG	seed	tagged protein at the apicoplast; no predicted signal peptide and no bipartite leader (gene identifier inferred from an older numbering)	Payne, Payne and Knoll 2011 Mol Microbiol 82:1204
+apicoplast-no-signal	TGME49_264080	ACP	negative control	the canonical case: a cleavable signal peptide plus a transit peptide, which alone route a reporter into the apicoplast lumen	Waller et al. 1998 PNAS 95:12352; Foth et al. 2003 Science 299:705
+apicoplast-no-signal	TGME49_255370	TIC20	negative control	innermost-membrane protein with a predicted signal peptide; its leader confers luminal targeting	van Dooren et al. 2008 PNAS 105:13574
+apicoplast-no-signal	TGME49_286050	TIC22	negative control	predicted signal peptide	Glaser et al. 2012 J Biol Chem 287:39505
+host-er-recruitment	TGME49_309590	ROP1	seed	a split-reporter contact-site screen: the knockout loses host endoplasmic reticulum contacts with the vacuole membrane by imaging and electron microscopy; co-precipitates host VAPA and VAPB; a single point mutation in its FFAT-like motif localises normally but no longer enriches VAPA	Mehra et al. 2025 Nat Microbiol doi 10.1038/s41564-025-02193-3
+host-er-recruitment	TGME49_233220	TgVIP1	seed	vacuole-membrane protein with two FFAT-like motifs that binds host VAPA and VAPB; host cells lacking VAPA, VAPB and MOSPD2 fail to recruit endoplasmic reticulum; the knockout has smaller vacuoles and takes up far less lipid	Nat Microbiol 2025 doi 10.1038/s41564-025-02144-y
+host-er-recruitment	TGME49_227280	GRA3	second tier	a vacuole-membrane protein with a host endoplasmic-reticulum retrieval motif that binds host CAMLG; interaction evidence only, with no recruitment knockout test	Henriquez et al. 2005 Parasitology; Kim et al. 2008
+host-er-recruitment	TGME49_279100	MAF1a1	negative control	the parallel organelle case: it tethers host MITOCHONDRIA through TOM70, not endoplasmic reticulum, and type II parasites do not express the tethering form	Pernas et al. 2014 PLoS Biol 12:e1001845; Adomako-Ankomah et al. 2016 Genetics 203:283
+host-er-recruitment	TGME49_316250	GRA45	negative control	without GRA45 host mitochondria no longer contact the vacuole but host endoplasmic reticulum contacts are unaffected -- a specificity control	Mehra et al. 2025 Nat Microbiol
