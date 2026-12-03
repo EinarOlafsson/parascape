@@ -43,10 +43,14 @@ PLACEMENTS = "/media/carruthers/mnt2/parascape/paper_figs_v18/fig_metabolism_v1_
 MEMBERS = "/media/carruthers/mnt2/parascape/paper_figs_v16/fig6_table_S1_pathway_members.csv"
 SEQUENCES = "/media/carruthers/mnt2/parascape/structure_seqs/secondary_structure.parquet"
 
-#: jackhmmer address-space ceiling, in GiB. A healthy MSA uses a few GB; the hazard is unbounded.
-MSA_CAP_GB = 48
 #: declared RAM for the MSA scope, and the thread count the data pipeline is given
 MSA_RAM_GB, MSA_THREADS = 24, 8
+#: jackhmmer address-space ceiling, in GiB. A healthy MSA uses a few GB, so this is generous; it
+#: is held equal to the declared RAM on purpose, because a job allowed to grow past what it
+#: reserved in the scheduler is exactly the runaway the reservation exists to prevent. The ceiling
+#: kills the MSA; a breach of the ledger would instead have the kernel kill whatever is largest,
+#: which has been someone else's work.
+MSA_CAP_GB = MSA_RAM_GB
 
 
 def log(msg: str, directory: str = OUT_DIR) -> None:
