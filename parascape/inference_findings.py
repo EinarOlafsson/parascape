@@ -33,6 +33,7 @@ same numbers (Einar 2026-12-01: figure data are the output of a ParaScape module
   showcase              the strongest findings to show, one per label kind, uncharacterised genes first
   shuffled_values       the same calls with their predicted values permuted (the null for the support)
   pr_curve              precision-recall curve of a score against known positives
+  average_precision_ci  average precision with a bootstrap interval, and the chance rate
   rate_with_ci          a share with its Wilson 95 % interval
   kegg_category         the KEGG top category of a pathway name ("... (tgo00620)" -> "metabolism")
   group_rates           share of genes with a flag per group, with Wilson 95 % intervals
@@ -40,6 +41,7 @@ same numbers (Einar 2026-12-01: figure data are the output of a ParaScape module
   type_measurements     per gene and data type, how many values were actually measured
   value_confidence      calibrated chance that a gene carries a given value, from any label model
   integration_only      confident integrated calls that no single data type supports
+  types_reaching        per call, how many single data types reach the called value on their own
   proposal_groups       clusters of known biology holding proposed new members (clustering and labels agree)
   group_edges           network edges of a gene group: profile neighbours and known pairs
   pick_groups           the groups to show, one per label class
@@ -347,6 +349,29 @@ def pr_curve(score, positive) -> pd.DataFrame:
     return pd.DataFrame({"threshold": s[last], "recall": tp[last] / max(y.sum(), 1), "precision": tp[last] / k[last]})
 
 
+def average_precision_ci(score, positive, n_boot: int = 500, seed: int = 0) -> dict:
+    """Average precision (the area under the precision-recall curve) of `score` against the known
+    positives, with a percentile bootstrap interval over the scored genes, and the chance rate a random
+    ranking would reach (the share of positives). A single average precision hides how few positives it
+    rests on; the interval is what a reader needs to judge it.
+    """
+    from sklearn.metrics import average_precision_score
+    y = np.asarray(positive, bool)
+    x = np.asarray(score, float)
+    ok = np.isfinite(x)
+    x, y = x[ok], y[ok]
+    ap = float(average_precision_score(y, x)) if y.any() and not y.all() else float("nan")
+    rng = np.random.default_rng(seed)
+    draws = []
+    for _ in range(int(n_boot)):
+        i = rng.integers(0, len(x), len(x))
+        if y[i].any() and not y[i].all():
+            draws.append(average_precision_score(y[i], x[i]))
+    lo, hi = (float(np.percentile(draws, 2.5)), float(np.percentile(draws, 97.5))) if draws else (np.nan, np.nan)
+    return {"average_precision": ap, "lo": lo, "hi": hi, "chance": float(y.mean()),
+            "genes": int(len(x)), "positives": int(y.sum()), "boot": len(draws)}
+
+
 def rate_with_ci(k: int, n: int) -> tuple:
     """A share k/n with its Wilson 95 % interval (NaN for n = 0)."""
     if n <= 0:
@@ -490,6 +515,18 @@ def integration_only(all_conf, single_conf: pd.DataFrame, min_all: float = 0.8, 
     a = np.asarray(all_conf, float)
     best = np.nanmax(np.where(np.isnan(single_conf.to_numpy(float)), -1.0, single_conf.to_numpy(float)), axis=1)
     return (a >= min_all) & (best < max_single)
+
+
+def types_reaching(single_conf: pd.DataFrame, min_conf: float = 0.5) -> np.ndarray:
+    """Per call, how many single data types reach the called value on their own (confidence at least
+    `min_conf`; NaN counts as not reaching it).
+
+    This is the redundancy of a call across the data: 0 means no single type sees it and only the
+    integrated profile does (`integration_only`), 1 means one type would have been enough, and a high
+    count means many types agree and nothing had to be merged to find it.
+    """
+    X = single_conf.to_numpy(float)
+    return (np.where(np.isnan(X), -1.0, X) >= min_conf).sum(axis=1)
 
 
 def proposal_groups(partition, labels, proposals: pd.DataFrame, min_known: int = 3) -> pd.DataFrame:

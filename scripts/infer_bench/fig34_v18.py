@@ -39,6 +39,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
 import fig34 as F15  # noqa: E402
+import fig_house_v18 as HS  # noqa: E402
+from fig_house_v18 import letter, tilt  # noqa: E402
 from parascape import figstyle as FS  # noqa: E402
 from parascape import inference_findings as IF  # noqa: E402
 
@@ -83,8 +85,9 @@ def short_gene(g):
 
 MAG, AMBER = F15.MAG, F15.AMBER
 NOV_COL = {"new": TEAL, "supported": LBLUE, "questioned": AMBER, "validated": GREY, "likely wrong": MAG}
-NOV_SHORT = {"new": "new", "supported": "annotation supported", "questioned": "annotation questioned",
-             "validated": "validated", "likely wrong": "likely wrong"}
+#: Einar's names for the five classes a call can take against the ToxoDB annotation (round 7, 2026-12-03)
+NOV_SHORT = {"new": "new", "supported": "supported", "questioned": "conflicting",
+             "validated": "validated", "likely wrong": "incorrect"}
 NOV_ORDER = ["validated", "likely wrong", "supported", "questioned", "new"]
 
 
@@ -93,9 +96,14 @@ def novelty_of(D, label):
     return dict(zip(c["gene_id"], c["verdict"]))
 
 
-def group_network(ax, D, gid, max_known=30):
-    """Known members (navy) and proposed members (coloured by novelty class) of a group; grey lines join each
-    gene to its closest group members in the integrated profile, black lines are measured pairs."""
+def group_network(ax, D, gid, max_known=30, fade=False, node_s=(12, 30), lw=(0.4, 0.8)):
+    """Known members (navy) and proposed members (coloured by the same classes as panel B) of a group; grey
+    lines join each gene to its closest group members in the integrated profile, black lines are measured
+    pairs.
+
+    `fade`: a dense network is not fixed by shrinking it (round 7). Everything is faded progressively with
+    its distance from the centre of the layout, so the informative middle reads while the periphery stays
+    visible as context, in the same footprint."""
     import networkx as nx
     g = D["groups"].set_index("group").loc[gid]
     known = str(g["known_genes"]).split(";")
@@ -113,14 +121,24 @@ def group_network(ax, D, gid, max_known=30):
     for _, e in E.iterrows():
         G.add_edge(e["a"], e["b"], w=max(e["weight"], 0.05))
     pos = nx.spring_layout(G, weight="w", seed=1, k=1.6 / np.sqrt(max(len(nodes), 1)))
+    P = np.array(list(pos.values()))
+    mid = P.mean(axis=0)
+    far = {n: float(np.hypot(*(np.asarray(p) - mid))) for n, p in pos.items()}
+    rmax = max(far.values()) or 1.0
+
+    def a_of(n, floor=0.18, top=1.0):
+        return top - (top - floor) * (far[n] / rmax) ** 1.3 if fade else (top if top < 1 else 0.9)
     for _, e in E[E["kind"] == "profile"].iterrows():
-        ax.plot(*zip(pos[e["a"]], pos[e["b"]]), color=GREY, lw=0.4, alpha=sfs.ALPHA, zorder=1)
+        al = min(a_of(e["a"], 0.10, 0.65), a_of(e["b"], 0.10, 0.65)) if fade else sfs.ALPHA
+        ax.plot(*zip(pos[e["a"]], pos[e["b"]]), color=GREY, lw=lw[0], alpha=al, zorder=1)
     for _, e in E[E["kind"] != "profile"].iterrows():
-        ax.plot(*zip(pos[e["a"]], pos[e["b"]]), color="black", lw=0.8, zorder=2)
+        al = min(a_of(e["a"], 0.15, 1.0), a_of(e["b"], 0.15, 1.0)) if fade else 1.0
+        ax.plot(*zip(pos[e["a"]], pos[e["b"]]), color="black", lw=lw[1], alpha=al, zorder=2)
     for n in known:
-        ax.scatter(*pos[n], s=12, color=NAVY, alpha=sfs.ALPHA, lw=0, zorder=3)
+        ax.scatter(*pos[n], s=node_s[0], color=NAVY, alpha=a_of(n) if fade else sfs.ALPHA, lw=0, zorder=3)
     for n in prop:
-        ax.scatter(*pos[n], s=30, color=NOV_COL.get(nov.get(n), TEAL), alpha=0.9, lw=0, zorder=4)
+        ax.scatter(*pos[n], s=node_s[1], color=NOV_COL.get(nov.get(n), TEAL),
+                   alpha=a_of(n) if fade else 0.9, lw=0, zorder=4)
     xs = np.array([p[0] for p in pos.values()])
     ys = np.array([p[1] for p in pos.values()])
     px, py = (xs.max() - xs.min()) * 0.08 + 1e-3, (ys.max() - ys.min()) * 0.08 + 1e-3
@@ -158,6 +176,10 @@ def circle_axes(fig, left, bottom, ncols, nrows, cell):
 def size_key(fig, left, bottom, width, height, scale, title, **kw):
     """`figstyle.circle_size_key` on its own axes, beside a colour bar."""
     ax = fig.add_axes(sfs._rect(fig, left, bottom, width, height))
+    # set_axis_off() stops the ticks being DRAWN but leaves their Text objects, which check_figure then
+    # measures as phantom labels; clear them so the key really has no axis
+    ax.set_xticks([])
+    ax.set_yticks([])
     FS.circle_size_key(ax, scale, title=title, **kw)
     ax._fs_n, ax._fs_kind = None, "other"
     fig._fs_axes.append(ax)
@@ -191,14 +213,6 @@ def type_heat(ax, D, label, genes, cell=HEAT_CELL):
 def colourbar(fig, rect):
     cb = V5.colourbar(fig, rect, CMAP, Normalize(0, 1), [0, 0.5, 0.8, 1], ["0", "0.5", "0.8", "1"], "Confidence")
     cb.ax.yaxis.set_label_position("right")
-    fade(cb)
-    return cb
-
-
-def fade(cb):
-    """The circles are drawn at the house 60 % opacity, so the colour bar has to be too, or a reader
-    cannot match a circle to a value on it."""
-    cb.solids.set_alpha(sfs.ALPHA)
     return cb
 
 
@@ -230,152 +244,144 @@ def novelty_bars(ax, D, kinds, mask=None):
 
 
 # =============================================================================================== figure 3
+#: every label class that holds new calls, with a short name (<= 6 characters, round 7)
+LABELS8 = [("hyperLOPIT niche", "LOPIT"), ("compartment (papers)", "Comp"),
+           ("complex (CORUM human, copied by orthology)", "Cplx"),
+           ("KEGG pathway (copied by orthology)", "Path"),
+           ("interaction module (STRING, measured in Toxoplasma)", "STR-Tg"),
+           ("interaction module (STRING, copied by orthology)", "STR-or"),
+           ("enzymatic function (EC class)", "EC"), ("host-facing (papers)", "Host")]
+#: how many single data types reach the called value on their own
+DEP_BINS = [(-1, 0, "0"), (0, 1, "1"), (1, 2, "2"), (2, 4, "3-4"), (4, 99, ">4")]
+DEP_COL = [NAVY, PARA, LBLUE, TEAL, AMBER]
+
+
 def figure3(nums):
     import parascape.inference_findings as IF
     D = read()
-    C, NU = D["calls"], D["null"]
+    C = D["calls"]
     newc = C[C["new_call"]].copy()
-    newc["kind"] = newc["label"].map(KIND)
-    kinds = [k for k in KIND_COL if (newc["kind"] == k).any()]
+    labs = [l for l, _s in LABELS8 if (newc["label"] == l).any()]
+    short = dict(LABELS8)
     W = 7.5
-    sA, hB = 1.70, 1.35
-    row1 = sA + 0.45
-    nN = 1.50
-    block = nN + 0.70
-    H = 0.25 + row1 + 0.30 + 1.20 + 0.65 + 2 * block + 0.30 + 0.30 + 0.70
+    hB, labh, legh = 1.15, 0.45, 0.56
+    nN, cellh = 1.30, 0.150
+    block = nN + 0.72
+    H = 0.22 + hB + labh + legh + 0.34 + 2 * block + 0.62
     fig = sfs.figure(W, H)
-    t = H - 0.25
+    t = H - 0.22
+    legy = t - hB - labh - legh                      # top of the three legend lines
+    gap = 0.78
 
-    # A integration gain, coloured by novelty class
-    axA = sfs.square_axes(fig, 0.50, t - sA, sA)
-    x, y = newc["best_single"].to_numpy(float), newc["conf_all"].to_numpy(float)
+    # ---- A how many data types reach each new call on its own
+    tcols = [f"conf {x}" for x in TYPES]
+    newc["types_reaching"] = IF.types_reaching(newc[tcols])
+    ax = sfs.cond_axes(fig, 0.66, t - hB, len(labs), hB)
+    T = pd.DataFrame({name: [((newc["label"] == l) &
+                              (newc["types_reaching"] > lo) & (newc["types_reaching"] <= hi)).sum()
+                             for l in labs] for lo, hi, name in DEP_BINS}, index=labs)
+    P = 100 * T.div(T.sum(axis=1).clip(lower=1), axis=0)
+    bot = np.zeros(len(labs))
+    for (col, name) in zip(DEP_COL, [b[2] for b in DEP_BINS]):
+        ax.bar(range(len(labs)), P[name], sfs.BAR_FRAC, bottom=bot, color=col, lw=0)
+        bot += P[name].to_numpy()
+    tilt(ax, [short[l] for l in labs])
+    ax.set_ylim(0, 100)
+    HS.ticks(ax, 0, 100, 5)
+    ax.set_ylabel("New calls (%)", labelpad=2)
+    ax.tick_params(axis="x", pad=4.0)
+    letter(fig, 0.02, H - 0.02, "A")
+    HS.legend_line(fig, 0.12, (legy + 0.38), list(zip(DEP_COL, [b[2] for b in DEP_BINS])),
+                "Data types that reach the call alone:")
+    nums["A"] = {"counts": T.to_dict("index"), "percent": P.round(1).to_dict("index")}
+
+    # ---- B class of every new call against the ToxoDB annotation, as counts
+    bx = 0.66 + len(labs) * sfs.SLOT_IN + gap
+    axB = sfs.cond_axes(fig, bx, t - hB, len(labs), hB)
+    T2 = (newc.groupby(["label", "verdict"]).size().unstack(fill_value=0)
+          .reindex(index=labs, columns=NOV_ORDER, fill_value=0))
+    bot = np.zeros(len(labs))
     for c in NOV_ORDER:
-        m = (newc["verdict"] == c).to_numpy()
-        axA.scatter(x[m], y[m], s=2.5, color=NOV_COL[c], alpha=sfs.ALPHA, lw=0, rasterized=True, zorder=2)
-    axA.axvline(0.5, color="black", lw=0.6, ls=(0, (3, 2)), alpha=sfs.ALPHA)
-    axA.axhline(0.8, color="black", lw=0.6, ls=(0, (3, 2)), alpha=sfs.ALPHA)
-    axA.set_xlim(-0.02, 1.02)
-    axA.set_ylim(0.745, 1.01)
-    axA.set_xticks([0, 0.5, 1])
-    axA.set_yticks([0.8, 0.9, 1.0])
-    axA.set_xticklabels(["0", "0.5", "1"])
-    axA.set_xlabel("Best single data type", labelpad=2)
-    axA.set_ylabel("All data combined", labelpad=2)
-    V4.letter(fig, 0.02, H - 0.04, "A")
-    io = newc["integration_only"]
-    nums["A"] = {"new_calls": int(len(newc)), "integration_only": int(io.sum()),
-                 "by_class": newc["verdict"].value_counts().to_dict(),
-                 "integration_only_by_class": newc[io]["verdict"].value_counts().to_dict()}
+        axB.bar(range(len(labs)), T2[c], sfs.BAR_FRAC, bottom=bot, color=NOV_COL[c], lw=0)
+        bot += T2[c].to_numpy()
+    tilt(axB, [short[l] for l in labs])
+    axB.set_ylim(0, 3000)
+    HS.ticks(axB, 0, 3000)
+    axB.set_ylabel("New calls (n)", labelpad=2)
+    axB.tick_params(axis="x", pad=4.0)
+    letter(fig, bx - 0.56, H - 0.02, "B")
+    HS.legend_line(fig, 0.12, (legy + 0.19), [(NOV_COL[c], NOV_SHORT[c]) for c in NOV_ORDER[::-1]],
+                "Call against the ToxoDB annotation:")
+    nums["B"] = T2.to_dict("index")
 
-    # B independent support vs shuffled labels (the same genes)
-    bx = 2.70
-    axB = sfs.cond_axes(fig, bx, t - hB, 2 * len(kinds), hB)
-    rows = []
-    for i, k in enumerate(kinds):
-        labs = [l for l, kk in KIND.items() if kk == k]
-        real, nul = newc[newc["label"].isin(labs)], NU[NU["label"].isin(labs)]
-        rs, ns = (real["lines_supporting"] > 0).mean(), (nul["lines_supporting"] > 0).mean()
-        axB.bar(2 * i, 100 * ns, sfs.BAR_FRAC, color=GREY, alpha=sfs.ALPHA, lw=0)
-        axB.bar(2 * i + 1, 100 * rs, sfs.BAR_FRAC, color=PARA if k in ("compartment", "enzyme class") else LBLUE,
-                alpha=sfs.ALPHA, lw=0)
-        V4.group_line(axB, 2 * i, 2 * i + 1, KIND_SHORT[k], 0.05)
-        rows.append({"kind": k, "supported_pct": round(100 * rs, 1), "supported_shuffled_pct": round(100 * ns, 1)})
-    axB.set_xticks([])
-    axB.set_ylim(0, 60)
-    axB.set_ylabel("Independently\nsupported (%)", labelpad=2)
-    axB.legend(handles=[Patch(color=GREY, alpha=sfs.ALPHA, lw=0, label="shuffled (ref.)"),
-                        Patch(color=PARA, alpha=sfs.ALPHA, lw=0, label="above shuffled"),
-                        Patch(color=LBLUE, alpha=sfs.ALPHA, lw=0, label="not above")],
-               loc="upper right", frameon=False, handlelength=0.9, borderaxespad=0.1, labelspacing=0.25)
-    V4.letter(fig, bx - 0.60, H - 0.04, "B")
-    nums["B"] = rows
-
-    # C novelty class of the integration-only calls per label kind (100 % stacked)
-    cx = bx + 2 * len(kinds) * sfs.SLOT_IN + 0.62
-    axC = sfs.cond_axes(fig, cx, t - hB, len(kinds), hB)
-    T2 = novelty_bars(axC, D, kinds, C["integration_only"])
-    for i, k in enumerate(T2.index):
-        if T2.loc[k].sum() == 0:
-            axC.text(i, 3, "none", rotation=90, ha="center", va="bottom", fontsize=sfs.SMALL_PT, color=GREY)
-    plt.setp(axC.get_xticklabels(), rotation=90)
-    axC.set_ylabel("Integration-only\ncalls (%)", labelpad=2)
-    V4.letter(fig, cx - 0.62, H - 0.04, "C")
-    T1 = newc.groupby(["kind", "verdict"]).size().unstack(fill_value=0)
-    nums["C"] = {"all_calls": T1.to_dict("index"), "integration_only": T2.to_dict("index")}
-    fig.legend(handles=[Patch(color=NOV_COL[c], alpha=sfs.ALPHA, lw=0, label=NOV_SHORT[c]) for c in NOV_ORDER[::-1]],
-               loc="upper left", bbox_to_anchor=(5.05 / W, (t - row1 - 0.40) / H), ncol=1, frameon=False,
-               handlelength=0.9, labelspacing=0.3, title="Call against ToxoDB annotation", title_fontsize=sfs.FONT_PT,
-               alignment="left")
-
-    # D accuracy: calls that contradict an experimental annotation, against the held-out error at this confidence
-    hD = 1.20
-    dtop = t - row1 - 0.30
-    akinds = [("hyperLOPIT niche", "LOPIT"), ("compartment (papers)", "Papers"), ("host-facing (papers)", "Host")]
-    axD = sfs.cond_axes(fig, 0.60, dtop - hD, 2 * len(akinds), hD)
-    VC = pd.read_csv(os.path.join(DATA, "verdict_counts.csv")).set_index("label")
+    # ---- C how often a call contradicts an experimental annotation, against the held-out error
+    cx = bx + len(labs) * sfs.SLOT_IN + gap
+    axC = sfs.cond_axes(fig, cx, t - hB, len(labs), hB)
     HP = pd.read_csv(os.path.join(DATA, "held_out_precision_by_label.csv"))
-    acc = []
-    for i, (lab, short) in enumerate(akinds):
-        hp = HP[(HP["label"] == lab) & (HP["band"] == "0.8-1.0")]
-        ref = 100 * (1 - float(hp["precision"].iloc[0])) if len(hp) else np.nan
-        w, v = int(VC.loc[lab, "likely wrong"]), int(VC.loc[lab, "validated"])
-        obs = 100 * w / max(w + v, 1)
-        axD.bar(2 * i, ref, sfs.BAR_FRAC, color=GREY, alpha=sfs.ALPHA, lw=0)
-        axD.bar(2 * i + 1, obs, sfs.BAR_FRAC, color=MAG, alpha=sfs.ALPHA, lw=0)
-        for x_, v_ in ((2 * i, ref), (2 * i + 1, obs)):
-            if v_ == 0:
-                axD.text(x_, 0.6, "none", rotation=90, ha="center", va="bottom", fontsize=sfs.SMALL_PT, color=GREY)
-        V4.group_line(axD, 2 * i, 2 * i + 1, short, 0.05)
-        acc.append({"label": lab, "likely_wrong": w, "validated": v, "error_pct": round(obs, 1),
-                    "held_out_error_pct": round(ref, 1)})
-    axD.set_xticks([])
-    axD.set_ylim(0, 20)
-    axD.set_ylabel("Error (%)", labelpad=2)
-    axD.legend(handles=[Patch(color=GREY, alpha=sfs.ALPHA, lw=0, label="held-out genes (ref.)"),
-                        Patch(color=MAG, alpha=sfs.ALPHA, lw=0, label="vs experimental annotation")],
-               loc="upper left", bbox_to_anchor=(1.02, 1.0), frameon=False, handlelength=0.9, borderaxespad=0)
-    V4.letter(fig, 0.02, dtop + 0.22, "D")
-    nums["D"] = acc
+    rows = []
+    for i, l in enumerate(labs):
+        sub = C[(C["label"] == l) & C["new_call"]]
+        w = int((sub["verdict"] == "likely wrong").sum())
+        v = int((sub["verdict"] == "validated").sum())
+        p, lo, hi = IF.rate_with_ci(w, w + v)
+        axC.bar(i, 100 * p, sfs.BAR_FRAC, color=MAG, lw=0)
+        axC.plot([i, i], [100 * lo, 100 * hi], color="black", lw=0.5, solid_capstyle="butt")
+        h = HP[(HP["label"] == l) & (HP["band"] == "0.8-1.0")]
+        ref = 100 * (1 - float(h["precision"].iloc[0])) if len(h) else np.nan
+        if np.isfinite(ref):
+            axC.plot([i - sfs.BAR_FRAC / 2, i + sfs.BAR_FRAC / 2], [ref, ref], color=GREY, lw=1.2,
+                     solid_capstyle="butt", zorder=4)
+        rows.append({"label": l, "incorrect": w, "validated": v, "error_pct": round(100 * p, 1),
+                     "ci_lo_pct": round(100 * lo, 1), "ci_hi_pct": round(100 * hi, 1),
+                     "held_out_error_pct": round(ref, 1) if np.isfinite(ref) else None})
+    tilt(axC, [short[l] for l in labs])
+    axC.set_ylim(0, 40)
+    HS.ticks(axC, 0, 40, 5)
+    axC.set_ylabel("Error (%)", labelpad=2)
+    axC.tick_params(axis="x", pad=4.0)
+    letter(fig, cx - 0.56, H - 0.02, "C")
+    HS.legend_line(fig, 0.12, legy,
+                [(MAG, "contradicts an experimental annotation, 95 % interval"),
+                 (GREY, "same model on held-out known genes (ref.)")], "Error:")
+    nums["C"] = rows
 
-    # D-G integration-only groups: novelty class "new" first (one per label), then "computationally predicted"
+    # ---- D-G integration-only groups
     G = D["groups"]
-    g3 = IF.pick_groups(G[G["scope"] == "new|integration_only"], n=3, min_enrichment=5, by="proposed_poorly_annotated")
+    g3 = IF.pick_groups(G[G["scope"] == "new|integration_only"], n=3, min_enrichment=5,
+                        by="proposed_poorly_annotated")
     g2 = IF.pick_groups(G[(G["scope"] == "supported|integration_only") & ~G["label"].isin(g3["label"])], n=1,
                         min_enrichment=5, by="proposed_poorly_annotated")
     picks = list(g3["group"]) + list(g2["group"])
-    t2 = t - row1 - 0.30 - 1.20 - 0.60
+    t2 = legy - 0.34
     nums["findings"] = []
     for i, gid in enumerate(picks[:4]):
         col, rw = i % 2, i // 2
-        x0 = 0.15 + col * 3.70
-        y0 = t2 - rw * (block + 0.30)
+        x0 = 0.32 + col * 3.53
+        y0 = t2 - rw * block
         axN = sfs.free_axes(fig, x0, y0 - nN, nN, nN, kind="other")
         known, prop, g = group_network(axN, D, gid)
-        axN.set_title(group_title(D, g), fontsize=sfs.FONT_PT, pad=1)
+        axN.set_title(group_title(D, g), fontsize=sfs.FONT_PT, pad=1, loc="left")
         genes = prop[:9]
-        cell = HEAT_CELL
-        axH = circle_axes(fig, x0 + nN + 0.50, y0 - cell * 8, len(genes), 8, cell)
-        M = type_heat(axH, D, g["label"], genes, cell)
-        V4.letter(fig, x0 - 0.12, y0 + 0.25, "EFGH"[i])
+        axH = circle_axes(fig, x0 + nN + 0.40, y0 - cellh * 8, len(genes), 8, cellh)
+        M = type_heat(axH, D, g["label"], genes, cellh)
+        letter(fig, x0 - 0.26, y0 + 0.22, "DEFG"[i])
         calls = C[(C["label"] == g["label"]) & C["gene_id"].isin(prop)].set_index("gene_id")
         nums["findings"].append({
-            "panel": "EFGH"[i], "scope": g.get("scope", ""), "label": g["label"], "value": g["value"],
+            "panel": "DEFG"[i], "scope": g.get("scope", ""), "label": g["label"], "value": g["value"],
             "cluster": int(g["cluster"]), "known_in_cluster": int(g["known"]), "proposed": int(g["proposed"]),
             "enrichment": round(float(g["enrichment"]), 2),
             "genes": [{"gene": p, "toxodb_product": calls.loc[p, "toxodb_product"] if p in calls.index else None,
                        "verdict": calls.loc[p, "verdict"] if p in calls.index else None,
                        "conf_all": round(float(M.loc[p, "All"]), 3) if p in M.index else None,
-                       "best_single": round(float(M.loc[p].drop("All").max()), 3) if p in M.index else None,
-                       "independent_support_q": float(calls.loc[p, "q"]) if p in calls.index and np.isfinite(calls.loc[p, "q"]) else None}
+                       "best_single": round(float(M.loc[p].drop("All").max()), 3) if p in M.index else None}
                       for p in prop]})
-    colourbar(fig, (W - 0.62, 0.50, 0.08, 0.85))
-    size_key(fig, W - 2.00, 0.50, 1.00, 0.85, axH._fs_scale, "Measurements", supports=TM_KEY)
-    fig.legend(handles=[Line2D([], [], ls="", marker="o", ms=4, color=NAVY, alpha=sfs.ALPHA, label="known member"),
-                        Line2D([], [], ls="", marker="o", ms=5, color=TEAL, alpha=0.9, label="proposed, new"),
-                        Line2D([], [], ls="", marker="o", ms=5, color=LBLUE, alpha=0.9, label="proposed, supported"),
-                        Line2D([], [], color=GREY, lw=0.6, alpha=sfs.ALPHA, label="closest in profile"),
-                        Line2D([], [], color="black", lw=0.8, label="crosslink or STRING")],
-               loc="lower center", bbox_to_anchor=(0.41, 0.0), ncol=5, frameon=False, handlelength=1.2, columnspacing=1.0)
+    cby = 0.50
+    colourbar(fig, (W - 0.62, cby, 0.07, 0.95))
+    size_key(fig, W - 1.52, cby, 0.72, 0.95, axH._fs_scale, "Measurements", supports=TM_KEY)
+    HS.legend_line(fig, 0.12, 0.12,
+                [(NAVY, "known member")] + [(NOV_COL[c], "proposed " + NOV_SHORT[c]) for c in
+                                            ("new", "supported", "validated")] +
+                [(GREY, "- closest in profile"), ("black", "- crosslink or STRING")], "Networks:")
     return fig
 
 
@@ -384,206 +390,151 @@ def figure4(nums):
     import parascape.inference_findings as IF
     D = read()
     C, allc, G = D["calls"], D["all"], D["groups"]
-    W, H = 7.5, 8.15
+    W = 7.5
+    hB, labh, legh = 1.15, 0.52, 0.20
+    nN, cellh = 1.30, 0.150
+    row2n = 1.65
+    H = (0.22 + hB + labh + legh + 0.34 + max(row2n, hB + labh + 0.30) + 0.34
+         + 8 * cellh + 0.58 + 0.28)
     fig = sfs.figure(W, H)
-    t = H - 0.25
-    Gn = D["genes"]
-    names = D["names"]["unique_name"].to_dict()
+    t = H - 0.22
 
-    # A which metabolic sets form clusters
+    # ---- A every metabolic set: its members in its best cluster, against its OWN shuffled clusters
     S = pd.read_csv(os.path.join(DATA, "metabolic_set_best_share.csv"))
     S["kind"] = S["set"].str.split("|").str[0]
     S["value"] = S["set"].str.split("|", n=1).str[1]
     S["category"] = [IF.kegg_category(v) if k == "pathway" else "metabolism" for k, v in zip(S["kind"], S["value"])]
     Sm = S[S["category"] == "metabolism"].copy().sort_values(["kind", "observed"], ascending=[False, False])
     Sm["coherent"] = Sm["observed"] > Sm["random_hi"]
-    labs = {"pathway": "KEGG pathway (copied by orthology)", "EC": "enzymatic function (EC class)"}
-    sets = list(Sm["set"])
-    share, count = {}, {}
-    for s_ in sets:
-        kind, v = s_.split("|", 1)
-        c = Gn.reindex(F15.members_of(allc, labs[kind], v))["cluster"]
-        c = c[c >= 0]
-        count[s_] = c.value_counts()
-        share[s_] = c.value_counts() / max(len(c), 1)
-    Mx = pd.DataFrame(share).fillna(0.0)
-    Cx = pd.DataFrame(count).fillna(0.0)
-    Mx = Mx.loc[sorted({int(Mx[s_].idxmax()) for s_ in sets})]
-    Mx = Mx.loc[Mx.idxmax(axis=1).map({s_: i for i, s_ in enumerate(sets)}).sort_values().index]
-    cell = 0.15
-    hx = 1.30
-    axA = circle_axes(fig, hx, t - cell * len(Mx), len(sets), len(Mx), cell)
-    Cx = Cx.reindex(index=Mx.index, columns=Mx.columns).fillna(0.0)
-    # every (cluster, set) pair was read, so there is no untested cell here: a set with no member in a
-    # cluster is a result, drawn as the smallest pale circle, not as a blank
-    a_scale = FS.circle_heatmap(axA, Mx.to_numpy(float), Cx.to_numpy(float), CMAP, Normalize(0, 0.6),
-                                cell_in=cell, area=TM_AREA, support_max=float(Cx.to_numpy().max()))
-    axA.set_xticklabels([SET_SHORT.get(F15.set_name(s_), F15.set_name(s_)) for s_ in sets], rotation=90)
-    rn = []
-    for k in Mx.index:
-        nm = names.get(int(k), f"cluster {k}")
-        m = re.match(r"(.*), (\d+) genes$", nm)
-        rn.append((f"{m.group(1)} ({m.group(2)})" if m else nm).replace("hypothetical module", "hyp. module")
-                  .replace("mitochondrion", "mito.").replace("exonuclease module", "exonucl. mod."))
-    axA.set_yticklabels(rn)
-    cb = V5.colourbar(fig, (hx + cell * len(sets) + 0.08, t - cell * len(Mx), 0.07, cell * len(Mx)), CMAP,
-                      Normalize(0, 0.6), [0, 0.3, 0.6], ["0", "0.3", "≥0.6"], "Members\n(fraction)")
-    cb.ax.yaxis.set_label_position("right")
-    fade(cb)
-    size_key(fig, hx + cell * len(sets) + 0.02, t - cell * len(Mx) - 0.85, 0.68, 0.56,
-             a_scale, "Members (count)", supports=(1, 10, 77), untested_mark=None)
-    V4.letter(fig, 0.02, H - 0.04, "A")
-    nums["A"] = {"sets": [F15.set_name(s_) for s_ in sets], "clusters": rn, "matrix": Mx.round(3).to_dict(),
-                 "members": Cx.astype(int).to_dict()}
+    names = [SET_SHORT.get(F15.set_name(x), F15.set_name(x)) for x in Sm["set"]]
+    axA = sfs.cond_axes(fig, 0.72, t - hB, len(Sm), hB)
+    for i, (_, r) in enumerate(Sm.iterrows()):
+        axA.bar(i, r["observed"], sfs.BAR_FRAC, color=PARA if r["coherent"] else LBLUE, lw=0)
+        axA.plot([i - sfs.BAR_FRAC / 2, i + sfs.BAR_FRAC / 2], [r["random_mean"]] * 2, color=GREY, lw=1.2,
+                 solid_capstyle="butt", zorder=4)
+        axA.plot([i, i], [r["random_lo"], r["random_hi"]], color=GREY, lw=0.5, solid_capstyle="butt", zorder=3)
+    tilt(axA, names)
+    axA.tick_params(axis="x", pad=4.0)
+    axA.set_ylim(0, 1.0)
+    HS.ticks(axA, 0, 1.0, 5)
+    axA.set_ylabel("Members in best\ncluster (fraction)", labelpad=2)
+    axA.yaxis.set_label_coords(-0.09, 0.5)
+    letter(fig, 0.02, H - 0.02, "A")
+    legy = t - hB - labh - legh
+    HS.legend_line(fig, 0.12, (legy + 0.02),
+                [(PARA, "above its own shuffle"), (LBLUE, "not above it"),
+                 (GREY, "shuffled clusters, mean and 95 % range (ref.)")], "Known metabolic set:")
+    nums["A"] = Sm[["set", "members", "observed", "random_mean", "random_lo", "random_hi", "coherent"]] \
+        .round(3).to_dict("records")
 
-    # B recovery vs shuffled clusters
-    hB = 1.30
-    bx = hx + cell * len(sets) + 1.40
-    axB = sfs.cond_axes(fig, bx, t - hB, 4, hB)
-    data, cols = [], []
-    for kind in ("pathway", "EC"):
-        d = Sm[Sm["kind"] == kind]
-        data += [d["random_mean"].to_numpy(), d["observed"].to_numpy()]
-        cols += [GREY, PARA]
-    axB.set_ylim(0, 1.05)
-    # house rule: a violin only above 20 values; these groups hold 10 pathways and 6 enzyme classes, so
-    # each is a bar (the mean) with every set drawn on it
-    kinds_used = sfs.cond_plot(axB, data, colors=cols, kind="auto", many="violin",
-                               rng=np.random.default_rng(0))
-    V4.group_line(axB, 0, 1, "Path", 0.05)
-    V4.group_line(axB, 2, 3, "EC", 0.05)
-    axB.set_xticks([])
-    axB.set_yticks([0, 0.5, 1.0])
-    axB.set_ylabel("Members in best\ncluster (fraction)", labelpad=2)
-    nums["B"] = {"drawn_as": kinds_used}
-    nums["B"].update({k: {"sets": int((Sm["kind"] == k).sum()), "median_observed": round(float(Sm[Sm["kind"] == k]["observed"].median()), 3),
-                     "median_shuffled": round(float(Sm[Sm["kind"] == k]["random_mean"].median()), 3),
-                     "above_shuffled_95": int(Sm[Sm["kind"] == k]["coherent"].sum())} for k in ("pathway", "EC")})
-    V4.letter(fig, bx - 0.55, H - 0.04, "B")
-
-    # C novelty of the confident calls: metabolism (pathways, enzyme classes) and host-facing
-    cx = bx + 4 * sfs.SLOT_IN + 0.75
-    axC = sfs.cond_axes(fig, cx, t - hB, 3, hB)
-    kinds = ["pathway", "enzyme class", "host-facing"]
-    TC = novelty_bars(axC, D, kinds)
-    plt.setp(axC.get_xticklabels(), rotation=90)
-    axC.set_ylabel("Calls (%)", labelpad=2)
-    fig.legend(handles=[Patch(color=NOV_COL[c], alpha=sfs.ALPHA, lw=0, label=NOV_SHORT[c]) for c in NOV_ORDER[::-1]],
-               loc="upper right", bbox_to_anchor=(0.995, (t - hB - 0.60) / H), ncol=3, frameon=False, handlelength=0.9,
-               columnspacing=0.6, borderaxespad=0)
-    V4.letter(fig, cx - 0.55, H - 0.04, "C")
-    nums["C"] = TC.to_dict("index")
-
-    # D-E metabolic network: a metabolism KEGG pathway cluster with proposed members, and per-gene confidence
+    # ---- B-C the strongest metabolic cluster and the confidence behind its proposed members
     Gm = G[(G["scope"] == "all|confident") & G["label"].isin(F15.METAB_LABELS)].copy()
     Gm["cat"] = [IF.kegg_category(v) if "KEGG" in l else "metabolism" for l, v in zip(Gm["label"], Gm["value"])]
     Gk = Gm[(Gm["cat"] == "metabolism") & Gm["label"].str.contains("KEGG")]
-    gm = (IF.pick_groups(Gk, n=1, min_enrichment=2) if len(Gk) else IF.pick_groups(Gm[Gm["cat"] == "metabolism"], n=1)).iloc[0]
-    t2 = t - max(cell * len(Mx) + 0.75, hB + 0.75) - 0.60
-    nN = 1.55
-    axD = sfs.free_axes(fig, 0.15, t2 - nN, nN, nN, kind="other")
-    known, prop, g = group_network(axD, D, gm["group"])
-    axD.set_title(group_title(D, g), fontsize=sfs.FONT_PT, pad=1)
-    V4.letter(fig, 0.02, t2 + 0.22, "D")
-    hc = HEAT_CELL
+    gm = (IF.pick_groups(Gk, n=1, min_enrichment=2) if len(Gk) else
+          IF.pick_groups(Gm[Gm["cat"] == "metabolism"], n=1)).iloc[0]
+    bx = 0.72 + len(Sm) * sfs.SLOT_IN + 0.42
+    axB = sfs.free_axes(fig, bx, t - hB - 0.12, nN, nN, kind="other")
+    known, prop, g = group_network(axB, D, gm["group"])
+    axB.set_title(SET_SHORT.get(str(g["value"]).split(" (tgo")[0], group_title(D, g)) + " cluster",
+                  fontsize=sfs.FONT_PT, pad=1, loc="left")
+    letter(fig, bx - 0.20, H - 0.02, "B")
     genes = prop[:10]
-    axE = circle_axes(fig, 2.25, t2 - hc * 8, len(genes), 8, hc)
-    ME_ = type_heat(axE, D, g["label"], genes, hc)
-    V4.letter(fig, 1.75, t2 + 0.22, "E")
+    cx = bx + nN + 0.42
+    axC = circle_axes(fig, cx, t - 8 * cellh - 0.12, len(genes), 8, cellh)
+    MC = type_heat(axC, D, g["label"], genes, cellh)
+    letter(fig, cx - 0.24, H - 0.02, "C")
     nov = novelty_of(D, g["label"])
     calls = C[(C["label"] == g["label"]) & C["gene_id"].isin(prop)]
-    nums["D"] = {"group": gm["group"], "value": g["value"], "cluster": int(g["cluster"]), "known": int(g["known"]),
+    nums["B"] = {"group": gm["group"], "value": g["value"], "cluster": int(g["cluster"]), "known": int(g["known"]),
                  "proposed": int(g["proposed"]), "enrichment": round(float(g["enrichment"]), 2),
                  "proposed_by_verdict": pd.Series([nov.get(p) for p in prop]).value_counts().to_dict(),
-                 "proposed_supported": int(calls["finding"].sum()), "integration_only": int(calls["integration_only"].sum()),
-                 "genes": calls[["gene_id", "toxodb_product", "verdict", "conf_all", "best_single"]].round(3).to_dict("records")}
-    nums["E"] = ME_.round(3).to_dict("index")
+                 "integration_only": int(calls["integration_only"].sum()),
+                 "genes": calls[["gene_id", "toxodb_product", "verdict", "conf_all", "best_single"]].round(3)
+                 .to_dict("records")}
+    nums["C"] = MC.round(3).to_dict("index")
 
-    # F host-facing recovery (precision-recall, out of fold)
-    sF = 1.30
-    fx = 2.25 + len(genes) * hc + 0.75
-    axF = sfs.square_axes(fig, fx, t2 - sF, sF)
+    # ---- D how well the host-facing score recovers known host-facing proteins (area under PR)
+    t2 = legy - 0.34
     B = pd.read_csv(os.path.join(DATA, "binary_scores_host_facing_papers.csv"))
     B = B[B["known"].notna()]
     pos = (B["known"] == "host-facing").to_numpy()
-    pr = IF.pr_curve(B["score"].to_numpy(float), pos)
-    axF.plot(pr["recall"], pr["precision"], color=PARA, lw=sfs.DATA_LW, alpha=0.9)
-    axF.plot([0, 1], [pos.mean()] * 2, color=GREY, lw=sfs.DATA_LW, alpha=sfs.ALPHA)
-    axF.set_xlim(0, 1)
-    axF.set_ylim(0, 1.02)
-    for f in (axF.set_xticks, axF.set_yticks):
-        f([0, 0.5, 1])
-    axF.set_xticklabels(["0", "0.5", "1"])
-    axF.set_yticklabels(["0", "0.5", "1"])
-    axF.set_xlabel("Recall", labelpad=2)
-    axF.set_ylabel("Precision", labelpad=2)
-    axF.legend(handles=[Line2D([], [], color=PARA, lw=1.2, label="ParaScape"),
-                        Line2D([], [], color=GREY, lw=1.2, alpha=sfs.ALPHA, label="random (ref.)")],
-               loc="upper right", frameon=False, handlelength=1.2, borderaxespad=0.1)
-    from sklearn.metrics import average_precision_score
-    nums["F"] = {"known": int(len(B)), "host_facing": int(pos.sum()), "chance": round(float(pos.mean()), 3),
-                 "average_precision": round(float(average_precision_score(pos, B["score"])), 3)}
-    V4.letter(fig, fx - 0.50, t2 + 0.22, "F")
+    ap = IF.average_precision_ci(B["score"].to_numpy(float), pos, n_boot=500, seed=0)
+    axD = sfs.cond_axes(fig, 0.80, t2 - hB, 2, hB)
+    axD.bar(0, ap["chance"], sfs.BAR_FRAC, color=GREY, lw=0)
+    axD.bar(1, ap["average_precision"], sfs.BAR_FRAC, color=PARA, lw=0)
+    axD.plot([1, 1], [ap["lo"], ap["hi"]], color="black", lw=0.5, solid_capstyle="butt")
+    tilt(axD, ["random", "ParaScape"])
+    axD.tick_params(axis="x", pad=4.0)
+    axD.set_ylim(0, 0.8)
+    HS.ticks(axD, 0, 0.8, 5)
+    axD.set_ylabel("Area under precision-\nrecall curve", labelpad=2)
+    letter(fig, 0.02, t2 + 0.20, "D")
+    nums["D"] = ap
 
-    # G signal peptide etc.: random genes, known host-facing, new host-facing calls
+    # ---- E signs of a host-facing protein
     R = pd.read_csv(os.path.join(DATA, "host_evidence_rates.csv"))
     flags = ["signal peptide", "TEXEL motif"]
     FLAG_SHORT = {"signal peptide": "SP", "TEXEL motif": "TEXEL"}
     grp = [("random genes", GREY), ("known host-facing", NAVY), ("new candidates", TEAL)]
-    gx = fx + sF + 0.55
-    axG = sfs.cond_axes(fig, gx, t2 - sF, 3 * len(flags), sF)
+    ex = 0.80 + 2 * sfs.SLOT_IN + 0.95
+    axE = sfs.cond_axes(fig, ex, t2 - hB, 3 * len(flags), hB)
     for i, f in enumerate(flags):
         for j, (gname, col) in enumerate(grp):
             r = R[(R["flag"] == f) & (R["group"] == gname)].iloc[0]
-            axG.bar(3 * i + j, 100 * r["share"], sfs.BAR_FRAC, color=col, alpha=sfs.ALPHA, lw=0)
-            axG.plot([3 * i + j] * 2, [100 * r["lo"], 100 * r["hi"]], color="black", lw=0.6)
-        V4.group_line(axG, 3 * i, 3 * i + 2, FLAG_SHORT[f], 0.05)
-    axG.set_ylim(0, 105)
-    axG.set_xticks([])
-    axG.set_ylabel("Genes (%)", labelpad=2)
-    nums["G"] = R[R["flag"].isin(flags)].round(3).to_dict("records")
-    V4.letter(fig, gx - 0.50, t2 + 0.22, "G")
-    fig.legend(handles=[Patch(color=c, alpha=sfs.ALPHA, lw=0, label=gname + (" (ref.)" if gname == "random genes" else ""))
-                        for gname, c in grp], loc="upper left", bbox_to_anchor=((fx - 0.45) / W, (t2 - sF - 0.30) / H),
-               ncol=3, frameon=False, handlelength=0.9, columnspacing=0.8)
+            axE.bar(3 * i + j, 100 * r["share"], sfs.BAR_FRAC, color=col, lw=0)
+            axE.plot([3 * i + j] * 2, [100 * r["lo"], 100 * r["hi"]], color="black", lw=0.5,
+                     solid_capstyle="butt")
+    tilt(axE, [FLAG_SHORT[f] if j == 1 else "" for f in flags for j in range(3)])
+    axE.tick_params(axis="x", pad=4.0)
+    axE.set_ylim(0, 100)
+    HS.ticks(axE, 0, 100, 5)
+    axE.set_ylabel("Genes (%)", labelpad=2)
+    letter(fig, ex - 0.56, t2 + 0.20, "E")
+    HS.legend_line(fig, (ex - 0.10), (t2 - hB - labh - 0.14),
+                [(c, gname + (" (ref.)" if gname == "random genes" else "")) for gname, c in grp], "")
+    nums["E"] = R[R["flag"].isin(flags)].round(3).to_dict("records")
 
-    # H-I host-facing network and per-gene confidence
-    t3 = t2 - max(nN + 0.20, hc * 8 + 0.65, sF + 0.70) - 0.20
+    # ---- F the host-facing cluster, faded with distance from its centre
     Gh = G[(G["scope"] == "all|confident") & (G["label"] == "host-facing (papers)")]
     gh = IF.pick_groups(Gh, n=1).iloc[0]
-    nN2 = 1.75
-    axH = sfs.free_axes(fig, 0.15, t3 - nN2, nN2, nN2, kind="other")
-    known, prop, g2 = group_network(axH, D, gh["group"], max_known=40)
-    axH.set_title("host-facing cluster", fontsize=sfs.FONT_PT, pad=1)
-    V4.letter(fig, 0.02, t3 + 0.22, "H")
+    fx = ex + 3 * len(flags) * sfs.SLOT_IN + 0.85
+    axF = sfs.free_axes(fig, fx, t2 - row2n, row2n, row2n, kind="other")
+    known, prop, g2 = group_network(axF, D, gh["group"], max_known=40, fade=True,
+                                    node_s=(7, 18), lw=(0.3, 0.6))
+    axF.set_title("host-facing cluster", fontsize=sfs.FONT_PT, pad=1, loc="left")
+    letter(fig, fx - 0.20, t2 + 0.20, "F")
+
+    # ---- G confidence for the proposed members of F
+    t3 = t2 - max(row2n, hB + labh + 0.30) - 0.34
     ch = C[(C["label"] == "host-facing (papers)") & C["gene_id"].isin(prop)].set_index("gene_id")
-    ch = ch.assign(_n=(ch["verdict"] != "new").astype(int)).sort_values(["_n", "confidence"], ascending=[True, False])
+    ch = ch.assign(_n=(ch["verdict"] != "new").astype(int)).sort_values(["_n", "confidence"],
+                                                                       ascending=[True, False])
     order = list(ch.index)[:22]
-    axI = circle_axes(fig, 2.55, t3 - hc * 8, len(order), 8, hc)
-    MI = type_heat(axI, D, "host-facing (papers)", order, hc)
-    for tl, gname in zip(axI.get_xticklabels(), order):
+    axG = circle_axes(fig, 0.58, t3 - 8 * cellh, len(order), 8, cellh)
+    MG = type_heat(axG, D, "host-facing (papers)", order, cellh)
+    for tl, gname in zip(axG.get_xticklabels(), order):
         tl.set_color({"new": "black"}.get(ch.loc[gname, "verdict"], GREY))
-    V4.letter(fig, 2.05, t3 + 0.22, "I")
-    cbx = 2.55 + len(order) * hc + 0.12
-    colourbar(fig, (cbx, t3 - hc * 8, 0.07, hc * 8))
-    size_key(fig, cbx + 0.05, t3 - hc * 8 - 1.15, 1.00, 0.85, axI._fs_scale, "Measurements", supports=TM_KEY)
+    letter(fig, 0.02, t3 + 0.20, "G")
+    gx = 0.58 + len(order) * cellh + 0.35
+    colourbar(fig, (gx + 1.05, t3 - 8 * cellh - 0.10, 0.07, 0.95))
+    size_key(fig, gx, t3 - 8 * cellh - 0.10, 0.80, 0.95, axG._fs_scale, "Measurements", supports=TM_KEY)
     he = pd.read_csv(os.path.join(DATA, "host_evidence.csv")).set_index("gene_id")
     nov = novelty_of(D, "host-facing (papers)")
-    nums["H"] = {"group": gh["group"], "cluster": int(g2["cluster"]), "known": int(g2["known"]), "proposed": int(g2["proposed"]),
-                 "enrichment": round(float(g2["enrichment"]), 2),
+    nums["F"] = {"group": gh["group"], "cluster": int(g2["cluster"]), "known": int(g2["known"]),
+                 "proposed": int(g2["proposed"]), "enrichment": round(float(g2["enrichment"]), 2),
                  "proposed_by_verdict": pd.Series([nov.get(p) for p in prop]).value_counts().to_dict(),
-                 "proposed_new_with_signal_peptide": int(he.reindex([p for p in prop if nov.get(p) == "new"])["signal_peptide"].astype(bool).sum()),
-                 "proposed_new": int(sum(nov.get(p) == "new" for p in prop)),
-                 "integration_only": int(ch["integration_only"].sum())}
-    nums["I"] = MI.round(3).to_dict("index")
-    fig.legend(handles=[Line2D([], [], ls="", marker="o", ms=4, color=NAVY, alpha=sfs.ALPHA, label="known member"),
-                        Line2D([], [], ls="", marker="o", ms=5, color=TEAL, alpha=0.9, label="proposed, new"),
-                        Line2D([], [], ls="", marker="o", ms=5, color=LBLUE, alpha=0.9, label="proposed, supported"),
-                        Line2D([], [], ls="", marker="o", ms=5, color=GREY, alpha=0.9, label="proposed, validated"),
-                        Line2D([], [], color=GREY, lw=0.6, alpha=sfs.ALPHA, label="closest in profile"),
-                        Line2D([], [], color="black", lw=0.8, label="crosslink or STRING")],
-               loc="lower center", bbox_to_anchor=(0.5, 0.0), ncol=6, frameon=False, handlelength=1.2, columnspacing=0.8)
+                 "proposed_new_with_signal_peptide": int(he.reindex(
+                     [p for p in prop if nov.get(p) == "new"])["signal_peptide"].astype(bool).sum()),
+                 "proposed_new": int(sum(nov.get(p) == "new" for p in prop))}
+    nums["G"] = MG.round(3).to_dict("index")
+    HS.legend_line(fig, 0.12, 0.12,
+                [(NAVY, "known member")] + [(NOV_COL[c], "proposed " + NOV_SHORT[c]) for c in
+                                            ("new", "supported", "validated", "questioned")] +
+                [(GREY, "- closest in profile"), ("black", "- crosslink")], "Networks:")
     return fig
+
+
 
 
 #: certainty of each call (fig34_compute.py --stages certainty, data/call_certainty.csv), added to table S8
@@ -627,6 +578,63 @@ def headline_counts(S, out):
     return T
 
 
+def figureS_metab(nums):
+    """Supplement: which cluster each metabolic set's members fall into. This was figure 4A up to v17; it
+    is a LARGE matrix, so it keeps the classical filled-square cells (round 7), and it is in the supplement
+    because the main figure answers the same question in one row of bars (figure 4A of v18)."""
+    import parascape.inference_findings as IF
+    D = read()
+    allc, Gn, names = D["all"], D["genes"], D["names"]["unique_name"].to_dict()
+    S = pd.read_csv(os.path.join(DATA, "metabolic_set_best_share.csv"))
+    S["kind"] = S["set"].str.split("|").str[0]
+    S["value"] = S["set"].str.split("|", n=1).str[1]
+    S["category"] = [IF.kegg_category(v) if k == "pathway" else "metabolism" for k, v in zip(S["kind"], S["value"])]
+    Sm = S[S["category"] == "metabolism"].copy().sort_values(["kind", "observed"], ascending=[False, False])
+    labs = {"pathway": "KEGG pathway (copied by orthology)", "EC": "enzymatic function (EC class)"}
+    sets = list(Sm["set"])
+    share, count = {}, {}
+    for s_ in sets:
+        kind, v = s_.split("|", 1)
+        c = Gn.reindex(F15.members_of(allc, labs[kind], v))["cluster"]
+        c = c[c >= 0]
+        count[s_] = c.value_counts()
+        share[s_] = c.value_counts() / max(len(c), 1)
+    Mx = pd.DataFrame(share).fillna(0.0)
+    Cx = pd.DataFrame(count).fillna(0.0)
+    Mx = Mx.loc[sorted({int(Mx[s_].idxmax()) for s_ in sets})]
+    Mx = Mx.loc[Mx.idxmax(axis=1).map({s_: i for i, s_ in enumerate(sets)}).sort_values().index]
+    Cx = Cx.reindex(index=Mx.index, columns=Mx.columns).fillna(0.0)
+    cell = 0.165
+    W, H = 7.5, 0.22 + cell * len(Mx) + 0.62
+    fig = sfs.figure(W, H)
+    t = H - 0.22
+    hx = 1.55
+    ax = sfs.heatmap_axes(fig, hx, t - cell * len(Mx), len(sets), len(Mx), cell_in=cell)
+    ax.imshow(Mx.to_numpy(float), cmap=CMAP, norm=Normalize(0, 0.6), aspect="auto",
+              extent=(-0.5, len(sets) - 0.5, len(Mx) - 0.5, -0.5))
+    ax.set_xticks(range(len(sets)))
+    ax.set_xticklabels([SET_SHORT.get(F15.set_name(x), F15.set_name(x)) for x in sets], rotation=45,
+                       ha="right", rotation_mode="anchor")
+    ax.tick_params(axis="x", pad=3.0)
+    rn = []
+    for k in Mx.index:
+        nm = names.get(int(k), f"cluster {k}")
+        m = re.match(r"(.*), (\d+) genes$", nm)
+        rn.append((f"{m.group(1)} ({m.group(2)})" if m else nm).replace("hypothetical module", "hyp. module")
+                  .replace("mitochondrion", "mito.").replace("exonuclease module", "exonucl. mod."))
+    ax.set_yticks(range(len(Mx)))
+    ax.set_yticklabels(rn)
+    V5.heat_axes_off(ax)
+    cb = V5.colourbar(fig, (hx + cell * len(sets) + 0.10, t - cell * len(Mx), 0.07, cell * len(Mx)), CMAP,
+                      Normalize(0, 0.6), [0, 0.2, 0.4, 0.6], ["0", "0.2", "0.4", "\u22650.6"],
+                      "Members (fraction)")
+    cb.ax.yaxis.set_label_position("right")
+    letter(fig, 0.02, H - 0.02, "A")
+    nums["S_metabolic_clusters"] = {"sets": [F15.set_name(x) for x in sets], "clusters": rn,
+                                    "matrix": Mx.round(3).to_dict(), "members": Cx.astype(int).to_dict()}
+    return fig
+
+
 def tables(out=OUT, s8_only=False):
     """Supplementary tables S5-S8 (S8 alone into `out` when `s8_only`)."""
     C = pd.read_csv(os.path.join(DATA, "confident_calls_scored.csv"), low_memory=False)
@@ -657,11 +665,17 @@ def tables(out=OUT, s8_only=False):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", default=OUT)
-    ap.add_argument("--tag", default="_v17", help="suffix of the written file names (fig3<tag>.png)")
+    ap.add_argument("--tag", default="_v18", help="suffix of the written file names (fig3<tag>.png)")
     args = ap.parse_args(argv)
     V4.style()
+    # round 7 (2026-12-03): all figure text 8 pt, all lines 0.5 pt
+    plt.rcParams.update({"axes.linewidth": 0.5, "xtick.major.width": 0.5, "ytick.major.width": 0.5,
+                         "lines.linewidth": 0.5, "patch.linewidth": 0.5,
+                         "font.size": 8.0, "axes.labelsize": 8.0, "axes.titlesize": 8.0,
+                         "xtick.labelsize": 8.0, "ytick.labelsize": 8.0, "legend.fontsize": 8.0})
     allnums = {}
-    for name, fn in (("fig3", figure3), ("fig4", figure4)):
+    for name, fn in (("fig3", figure3), ("fig4", figure4),
+                     ("figS_metabolic_clusters", figureS_metab)):
         nums = {}
         fig = fn(nums)
         probs = sfs.check_figure(fig)

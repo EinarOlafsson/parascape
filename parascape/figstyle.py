@@ -645,6 +645,10 @@ AREA_RULES = ("sqrt", "proportional", "log")
 #: and read as "not tested", which is the one confusion this whole function exists to prevent.
 CIRCLE_EDGE = "#B4B4B4"
 CIRCLE_EDGE_LW = 0.3
+#: circle heatmaps are drawn OPAQUE (Einar, 2026-12-03). The house 60 % opacity exists so overlapping
+#: elements show through; nothing overlaps in a matrix, so there it only costs contrast and stops a circle
+#: being matched to a value on its colour bar.
+CIRCLE_ALPHA = 1.0
 
 
 class CircleScale:
@@ -692,7 +696,7 @@ class CircleScale:
 
 
 def circle_heatmap(ax, values, support, cmap, norm, *, cell_in=None, area="sqrt",
-                   max_frac=0.84, min_frac=0.18, support_max=None, alpha=ALPHA,
+                   max_frac=0.84, min_frac=0.18, support_max=None, alpha=CIRCLE_ALPHA,
                    untested_mark="×", untested_size=None, edge=CIRCLE_EDGE, zorder=3):
     """Draw a matrix as circles: COLOUR = the value, AREA = how much data backs the cell.
 
@@ -775,7 +779,7 @@ def circle_heatmap_axes(fig, left_in, bottom_in, ncols, nrows, cell_in=0.26, **k
 
 
 def circle_size_key(ax, scale: CircleScale, supports=None, *, colour=CONTROL, title="",
-                    untested_mark="×", untested_label="not tested", alpha=ALPHA,
+                    untested_mark="×", untested_label="not tested", alpha=CIRCLE_ALPHA,
                     edge=CIRCLE_EDGE):
     """The size scale, as its own small key: a column of circles with their support counts.
 

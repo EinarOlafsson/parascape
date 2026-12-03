@@ -85,6 +85,25 @@ def text_legend(ax, entries, loc="upper right", **kw):
     return lg
 
 
+def legend_line(fig, x_in, y_in, entries, title="", gap_pt=3.0):
+    """A legend written as COLOURED LABEL TEXT on one FIGURE-level line, with an optional leading
+    title in black (round-7 rule, figure-level form).
+
+    `text_legend` above puts the same idea inside one axes. This one is for a banner line that
+    belongs to a whole ROW of panels rather than to any one of them, which is what figures 3 and 4
+    need under their first row. `entries`: [(colour, text), ...]. Position is in inches.
+    """
+    from matplotlib.offsetbox import AnchoredOffsetbox, HPacker, TextArea
+    W, H = fig.get_size_inches()
+    kids = ([TextArea(title, textprops=dict(fontsize=sfs.FONT_PT, color="black"))] if title else [])
+    kids += [TextArea(t, textprops=dict(fontsize=sfs.FONT_PT, color=c)) for c, t in entries]
+    box = AnchoredOffsetbox(loc="lower left", child=HPacker(children=kids, pad=0, sep=gap_pt, align="center"),
+                            pad=0.0, borderpad=0.0, frameon=False,
+                            bbox_to_anchor=(x_in / W, y_in / H), bbox_transform=fig.transFigure)
+    fig.add_artist(box)
+    return box
+
+
 def combination_heatmap(ax, columns, rows, used=USED, unused=UNUSED):
     """The UpSet combination matrix as a HEATMAP (round 7), not as a dot grid.
 

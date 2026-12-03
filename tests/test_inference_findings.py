@@ -364,3 +364,20 @@ def test_headline_counts_recount_under_a_cutoff():
     assert get("q < 0.05", "all", "independent_support") == 1
     assert get("q < 0.05", "A", "calls") == 2
     assert get("all calls", "all", "integration_only_verdict", "validated") == 1
+
+
+def test_types_reaching_counts_only_types_at_or_above_the_cutoff():
+    S = pd.DataFrame({"a": [0.9, 0.4, np.nan], "b": [0.5, 0.49, 0.8], "c": [np.nan, np.nan, 0.2]})
+    assert list(IF.types_reaching(S)) == [2, 0, 1]
+    assert list(IF.types_reaching(S, min_conf=0.8)) == [1, 0, 1]
+
+
+def test_average_precision_ci_beats_chance_and_brackets_the_estimate():
+    rng = np.random.default_rng(0)
+    y = rng.random(400) < 0.2
+    x = rng.random(400) + 0.6 * y
+    out = IF.average_precision_ci(x, y, n_boot=50, seed=1)
+    assert out["positives"] == int(y.sum()) and out["genes"] == 400
+    assert abs(out["chance"] - y.mean()) < 1e-9
+    assert out["average_precision"] > out["chance"]
+    assert out["lo"] <= out["average_precision"] <= out["hi"]
