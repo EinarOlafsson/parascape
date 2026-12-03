@@ -1,4 +1,17 @@
-"""Paper figures 3 and 4 (inference), version 16 (Einar, 2026-12-02).
+"""Paper figures 3 and 4 (inference), version 17 (Einar, 2026-12-03).
+
+Version 17 changes, on Einar's reading of version 16:
+  - every heatmap already in these figures now has CIRCLE cells (the dot-plot convention): colour carries
+    the value as before, circle area carries how much data backs that cell (measurements behind a
+    gene x data-type cell, genes behind a cluster x set cell). Drawn by `parascape.figstyle.circle_heatmap`,
+    the one implementation this paper's figures share with figure 7. Its three states are kept here:
+    a cell that could not be read at all is NaN, drawn as a thin mark and no circle; a cell that was read
+    and came to nothing is a full-size pale circle; a strong value is a dark circle. For the confidence
+    heatmaps "could not be read" means the data type measured nothing for that gene, which is 35 % of
+    genes for protein abundance. Each figure carries a size key beside its colour bar.
+  - no box plots: a group of more than 20 values is a violin with its median as a short black line, and a
+    group of 20 or fewer is a bar with every point on it (house rule).
+
 
 Figure 3: new biology visible only by merging data. A call is "integration-only" when ParaScape (all data)
 gives it a calibrated confidence >= 0.8 while a model trained on any single data type gives the same value
@@ -9,7 +22,7 @@ Figure 4: metabolism (A-D) and host-facing (E-H), each ending on such a network.
 Plots only: every number comes from fig34_compute.py (paper_figs_v16/data), i.e. from ParaScape package
 functions (cluster_all, methods.label_transfer, label_predictions, inference_findings, cluster_evidence).
 
-    python -I fig34_v16.py [--out DIR]
+    python -I fig34_v17.py [--out DIR] [--tag SUFFIX]
 """
 from __future__ import annotations
 
@@ -26,6 +39,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
 import fig34 as F15  # noqa: E402
+from parascape import figstyle as FS  # noqa: E402
 from parascape import inference_findings as IF  # noqa: E402
 
 OUT = "/media/carruthers/mnt2/parascape/paper_figs_v16"
@@ -59,6 +73,7 @@ def read():
     D["groups"] = pd.read_csv(os.path.join(DATA, "proposal_groups.csv"))
     D["edges"] = pd.read_csv(os.path.join(DATA, "proposal_edges.csv.gz"))
     D["tc"] = pd.read_csv(os.path.join(DATA, "type_confidence.csv.gz"), low_memory=False)
+    D["tm"] = pd.read_csv(os.path.join(DATA, "type_measurements.csv.gz")).set_index("gene_id")
     return D
 
 
@@ -118,26 +133,72 @@ def group_network(ax, D, gid, max_known=30):
     return known, prop, g
 
 
-def type_heat(ax, D, label, genes):
-    """Calibrated confidence in the proposed value for each gene (columns), with each data type alone and with
-    all data (rows); one colour scale, 0-1."""
+#: the measurements behind the fullest cell of a gene x data-type heatmap. Every confidence heatmap of
+#: figures 3 and 4 is drawn on this one support scale, so a circle means the same in all of them.
+TM_MAX = 1600
+#: how circle area follows the support. The support of a confidence cell runs from 1 modification value to
+#: 1,147 RNA-seq values, three decades, and the package default "sqrt" puts 1, 10 and 100 measurements
+#: within a tenth of a cell of each other, so the PTM, interaction and conservation rows all collapse to the
+#: smallest circle. "log" spreads the same four decades evenly. Figure 7 reads tens of members and does not
+#: need it; if one default is chosen for the paper, this is the figure that argues for "log".
+TM_AREA = "log"
+#: the size key of every confidence heatmap, in measurements
+TM_KEY = (1, 10, 100, 1000)
+HEAT_CELL = 0.165
+
+
+def circle_axes(fig, left, bottom, ncols, nrows, cell):
+    """`figstyle.circle_heatmap_axes`, registered so `check_figure` still tests the square cells."""
+    ax = FS.circle_heatmap_axes(fig, left, bottom, ncols, nrows, cell_in=cell)
+    ax._fs_n, ax._fs_kind, ax._fs_cells = None, "heatmap", (ncols, nrows)
+    fig._fs_axes.append(ax)
+    return ax
+
+
+def size_key(fig, left, bottom, width, height, scale, title, **kw):
+    """`figstyle.circle_size_key` on its own axes, beside a colour bar."""
+    ax = fig.add_axes(sfs._rect(fig, left, bottom, width, height))
+    FS.circle_size_key(ax, scale, title=title, **kw)
+    ax._fs_n, ax._fs_kind = None, "other"
+    fig._fs_axes.append(ax)
+    return ax
+
+
+def type_heat(ax, D, label, genes, cell=HEAT_CELL):
+    """Calibrated confidence in the proposed value for each gene (columns), with each data type alone and
+    with all data (rows); one colour scale, 0-1.
+
+    Each cell is a circle whose area carries how many values that data type actually measured for that gene
+    (`inference_findings.type_measurements`). A data type that measured nothing for the gene could not be
+    read at all, so its confidence is not a result: the cell is NOT TESTED (a thin mark, no circle), not a
+    pale circle. A type that was measured and gives a low confidence keeps its full-size circle."""
     tc = D["tc"][D["tc"]["label"] == label].set_index("gene_id").reindex(genes)
     cols = [f"conf {t}" for t in TYPES]
     M = np.c_[tc[cols].to_numpy(float), tc["conf_all"].to_numpy(float)].T
-    ax.imshow(np.nan_to_num(M, nan=0.0), cmap=CMAP, norm=Normalize(0, 1), aspect="auto",
-              extent=(-0.5, len(genes) - 0.5, M.shape[0] - 0.5, -0.5))
-    ax.axhline(len(TYPES) - 0.5, color="white", lw=1.5)
-    ax.set_yticks(range(M.shape[0]))
+    tm = D["tm"].reindex(genes)
+    S = np.c_[tm[list(TYPES)].to_numpy(float), tm["all"].to_numpy(float)].T
+    S = np.where(np.isfinite(S), S, 0.0)
+    V = np.where(S > 0, M, np.nan)                      # measured nothing -> not tested, never a pale circle
+    scale = FS.circle_heatmap(ax, V, S, CMAP, Normalize(0, 1), cell_in=cell, area=TM_AREA,
+                              support_max=TM_MAX)
+    ax.axhline(len(TYPES) - 0.5, color=GREY, lw=0.5, alpha=sfs.ALPHA, zorder=1)
     ax.set_yticklabels([TYPE_SHORT[t] for t in TYPES] + ["All"])
-    ax.set_xticks(range(len(genes)))
     ax.set_xticklabels([short_gene(g) for g in genes], rotation=90)
-    V5.heat_axes_off(ax)
+    ax._fs_scale = scale
     return pd.DataFrame(M.T, index=genes, columns=[TYPE_SHORT[t] for t in TYPES] + ["All"])
 
 
 def colourbar(fig, rect):
     cb = V5.colourbar(fig, rect, CMAP, Normalize(0, 1), [0, 0.5, 0.8, 1], ["0", "0.5", "0.8", "1"], "Confidence")
     cb.ax.yaxis.set_label_position("right")
+    fade(cb)
+    return cb
+
+
+def fade(cb):
+    """The circles are drawn at the house 60 % opacity, so the colour bar has to be too, or a reader
+    cannot match a circle to a value on it."""
+    cb.solids.set_alpha(sfs.ALPHA)
     return cb
 
 
@@ -181,7 +242,7 @@ def figure3(nums):
     row1 = sA + 0.45
     nN = 1.50
     block = nN + 0.70
-    H = 0.25 + row1 + 0.30 + 1.20 + 0.65 + 2 * block + 0.30 + 0.30
+    H = 0.25 + row1 + 0.30 + 1.20 + 0.65 + 2 * block + 0.30 + 0.30 + 0.70
     fig = sfs.figure(W, H)
     t = H - 0.25
 
@@ -292,9 +353,9 @@ def figure3(nums):
         known, prop, g = group_network(axN, D, gid)
         axN.set_title(group_title(D, g), fontsize=sfs.FONT_PT, pad=1)
         genes = prop[:9]
-        cell = 0.165
-        axH = sfs.heatmap_axes(fig, x0 + nN + 0.50, y0 - cell * 8, len(genes), 8, cell_in=cell)
-        M = type_heat(axH, D, g["label"], genes)
+        cell = HEAT_CELL
+        axH = circle_axes(fig, x0 + nN + 0.50, y0 - cell * 8, len(genes), 8, cell)
+        M = type_heat(axH, D, g["label"], genes, cell)
         V4.letter(fig, x0 - 0.12, y0 + 0.25, "EFGH"[i])
         calls = C[(C["label"] == g["label"]) & C["gene_id"].isin(prop)].set_index("gene_id")
         nums["findings"].append({
@@ -307,13 +368,14 @@ def figure3(nums):
                        "best_single": round(float(M.loc[p].drop("All").max()), 3) if p in M.index else None,
                        "independent_support_q": float(calls.loc[p, "q"]) if p in calls.index and np.isfinite(calls.loc[p, "q"]) else None}
                       for p in prop]})
-    colourbar(fig, (W - 0.62, t2 - 2 * block - 0.15, 0.08, 1.1))
+    colourbar(fig, (W - 0.62, 0.50, 0.08, 0.85))
+    size_key(fig, W - 2.00, 0.50, 1.00, 0.85, axH._fs_scale, "Measurements", supports=TM_KEY)
     fig.legend(handles=[Line2D([], [], ls="", marker="o", ms=4, color=NAVY, alpha=sfs.ALPHA, label="known member"),
                         Line2D([], [], ls="", marker="o", ms=5, color=TEAL, alpha=0.9, label="proposed, new"),
                         Line2D([], [], ls="", marker="o", ms=5, color=LBLUE, alpha=0.9, label="proposed, supported"),
                         Line2D([], [], color=GREY, lw=0.6, alpha=sfs.ALPHA, label="closest in profile"),
                         Line2D([], [], color="black", lw=0.8, label="crosslink or STRING")],
-               loc="lower center", bbox_to_anchor=(0.45, 0.0), ncol=5, frameon=False, handlelength=1.2, columnspacing=1.0)
+               loc="lower center", bbox_to_anchor=(0.41, 0.0), ncol=5, frameon=False, handlelength=1.2, columnspacing=1.0)
     return fig
 
 
@@ -322,7 +384,7 @@ def figure4(nums):
     import parascape.inference_findings as IF
     D = read()
     C, allc, G = D["calls"], D["all"], D["groups"]
-    W, H = 7.5, 7.75
+    W, H = 7.5, 8.15
     fig = sfs.figure(W, H)
     t = H - 0.25
     Gn = D["genes"]
@@ -337,21 +399,25 @@ def figure4(nums):
     Sm["coherent"] = Sm["observed"] > Sm["random_hi"]
     labs = {"pathway": "KEGG pathway (copied by orthology)", "EC": "enzymatic function (EC class)"}
     sets = list(Sm["set"])
-    share = {}
+    share, count = {}, {}
     for s_ in sets:
         kind, v = s_.split("|", 1)
         c = Gn.reindex(F15.members_of(allc, labs[kind], v))["cluster"]
         c = c[c >= 0]
+        count[s_] = c.value_counts()
         share[s_] = c.value_counts() / max(len(c), 1)
     Mx = pd.DataFrame(share).fillna(0.0)
+    Cx = pd.DataFrame(count).fillna(0.0)
     Mx = Mx.loc[sorted({int(Mx[s_].idxmax()) for s_ in sets})]
     Mx = Mx.loc[Mx.idxmax(axis=1).map({s_: i for i, s_ in enumerate(sets)}).sort_values().index]
     cell = 0.15
     hx = 1.30
-    axA = sfs.heatmap_axes(fig, hx, t - cell * len(Mx), len(sets), len(Mx), cell_in=cell)
-    axA.imshow(Mx.to_numpy(float), cmap=CMAP, norm=Normalize(0, 0.6), aspect="auto",
-               extent=(-0.5, len(sets) - 0.5, len(Mx) - 0.5, -0.5))
-    axA.set_xticks(range(len(sets)))
+    axA = circle_axes(fig, hx, t - cell * len(Mx), len(sets), len(Mx), cell)
+    Cx = Cx.reindex(index=Mx.index, columns=Mx.columns).fillna(0.0)
+    # every (cluster, set) pair was read, so there is no untested cell here: a set with no member in a
+    # cluster is a result, drawn as the smallest pale circle, not as a blank
+    a_scale = FS.circle_heatmap(axA, Mx.to_numpy(float), Cx.to_numpy(float), CMAP, Normalize(0, 0.6),
+                                cell_in=cell, area=TM_AREA, support_max=float(Cx.to_numpy().max()))
     axA.set_xticklabels([SET_SHORT.get(F15.set_name(s_), F15.set_name(s_)) for s_ in sets], rotation=90)
     rn = []
     for k in Mx.index:
@@ -359,14 +425,16 @@ def figure4(nums):
         m = re.match(r"(.*), (\d+) genes$", nm)
         rn.append((f"{m.group(1)} ({m.group(2)})" if m else nm).replace("hypothetical module", "hyp. module")
                   .replace("mitochondrion", "mito.").replace("exonuclease module", "exonucl. mod."))
-    axA.set_yticks(range(len(Mx)))
     axA.set_yticklabels(rn)
-    V5.heat_axes_off(axA)
     cb = V5.colourbar(fig, (hx + cell * len(sets) + 0.08, t - cell * len(Mx), 0.07, cell * len(Mx)), CMAP,
                       Normalize(0, 0.6), [0, 0.3, 0.6], ["0", "0.3", "≥0.6"], "Members\n(fraction)")
     cb.ax.yaxis.set_label_position("right")
+    fade(cb)
+    size_key(fig, hx + cell * len(sets) + 0.02, t - cell * len(Mx) - 0.85, 0.68, 0.56,
+             a_scale, "Members (count)", supports=(1, 10, 77), untested_mark=None)
     V4.letter(fig, 0.02, H - 0.04, "A")
-    nums["A"] = {"sets": [F15.set_name(s_) for s_ in sets], "clusters": rn, "matrix": Mx.round(3).to_dict()}
+    nums["A"] = {"sets": [F15.set_name(s_) for s_ in sets], "clusters": rn, "matrix": Mx.round(3).to_dict(),
+                 "members": Cx.astype(int).to_dict()}
 
     # B recovery vs shuffled clusters
     hB = 1.30
@@ -378,15 +446,19 @@ def figure4(nums):
         data += [d["random_mean"].to_numpy(), d["observed"].to_numpy()]
         cols += [GREY, PARA]
     axB.set_ylim(0, 1.05)
-    sfs.cond_plot(axB, data, colors=cols, kind="box", rng=np.random.default_rng(0))
+    # house rule: a violin only above 20 values; these groups hold 10 pathways and 6 enzyme classes, so
+    # each is a bar (the mean) with every set drawn on it
+    kinds_used = sfs.cond_plot(axB, data, colors=cols, kind="auto", many="violin",
+                               rng=np.random.default_rng(0))
     V4.group_line(axB, 0, 1, "Path", 0.05)
     V4.group_line(axB, 2, 3, "EC", 0.05)
     axB.set_xticks([])
     axB.set_yticks([0, 0.5, 1.0])
     axB.set_ylabel("Members in best\ncluster (fraction)", labelpad=2)
-    nums["B"] = {k: {"sets": int((Sm["kind"] == k).sum()), "median_observed": round(float(Sm[Sm["kind"] == k]["observed"].median()), 3),
+    nums["B"] = {"drawn_as": kinds_used}
+    nums["B"].update({k: {"sets": int((Sm["kind"] == k).sum()), "median_observed": round(float(Sm[Sm["kind"] == k]["observed"].median()), 3),
                      "median_shuffled": round(float(Sm[Sm["kind"] == k]["random_mean"].median()), 3),
-                     "above_shuffled_95": int(Sm[Sm["kind"] == k]["coherent"].sum())} for k in ("pathway", "EC")}
+                     "above_shuffled_95": int(Sm[Sm["kind"] == k]["coherent"].sum())} for k in ("pathway", "EC")})
     V4.letter(fig, bx - 0.55, H - 0.04, "B")
 
     # C novelty of the confident calls: metabolism (pathways, enzyme classes) and host-facing
@@ -413,10 +485,10 @@ def figure4(nums):
     known, prop, g = group_network(axD, D, gm["group"])
     axD.set_title(group_title(D, g), fontsize=sfs.FONT_PT, pad=1)
     V4.letter(fig, 0.02, t2 + 0.22, "D")
-    hc = 0.165
+    hc = HEAT_CELL
     genes = prop[:10]
-    axE = sfs.heatmap_axes(fig, 2.25, t2 - hc * 8, len(genes), 8, cell_in=hc)
-    ME_ = type_heat(axE, D, g["label"], genes)
+    axE = circle_axes(fig, 2.25, t2 - hc * 8, len(genes), 8, hc)
+    ME_ = type_heat(axE, D, g["label"], genes, hc)
     V4.letter(fig, 1.75, t2 + 0.22, "E")
     nov = novelty_of(D, g["label"])
     calls = C[(C["label"] == g["label"]) & C["gene_id"].isin(prop)]
@@ -456,7 +528,7 @@ def figure4(nums):
     # G signal peptide etc.: random genes, known host-facing, new host-facing calls
     R = pd.read_csv(os.path.join(DATA, "host_evidence_rates.csv"))
     flags = ["signal peptide", "TEXEL motif"]
-    FS = {"signal peptide": "SP", "TEXEL motif": "TEXEL"}
+    FLAG_SHORT = {"signal peptide": "SP", "TEXEL motif": "TEXEL"}
     grp = [("random genes", GREY), ("known host-facing", NAVY), ("new candidates", TEAL)]
     gx = fx + sF + 0.55
     axG = sfs.cond_axes(fig, gx, t2 - sF, 3 * len(flags), sF)
@@ -465,7 +537,7 @@ def figure4(nums):
             r = R[(R["flag"] == f) & (R["group"] == gname)].iloc[0]
             axG.bar(3 * i + j, 100 * r["share"], sfs.BAR_FRAC, color=col, alpha=sfs.ALPHA, lw=0)
             axG.plot([3 * i + j] * 2, [100 * r["lo"], 100 * r["hi"]], color="black", lw=0.6)
-        V4.group_line(axG, 3 * i, 3 * i + 2, FS[f], 0.05)
+        V4.group_line(axG, 3 * i, 3 * i + 2, FLAG_SHORT[f], 0.05)
     axG.set_ylim(0, 105)
     axG.set_xticks([])
     axG.set_ylabel("Genes (%)", labelpad=2)
@@ -487,12 +559,14 @@ def figure4(nums):
     ch = C[(C["label"] == "host-facing (papers)") & C["gene_id"].isin(prop)].set_index("gene_id")
     ch = ch.assign(_n=(ch["verdict"] != "new").astype(int)).sort_values(["_n", "confidence"], ascending=[True, False])
     order = list(ch.index)[:22]
-    axI = sfs.heatmap_axes(fig, 2.55, t3 - hc * 8, len(order), 8, cell_in=hc)
-    MI = type_heat(axI, D, "host-facing (papers)", order)
+    axI = circle_axes(fig, 2.55, t3 - hc * 8, len(order), 8, hc)
+    MI = type_heat(axI, D, "host-facing (papers)", order, hc)
     for tl, gname in zip(axI.get_xticklabels(), order):
         tl.set_color({"new": "black"}.get(ch.loc[gname, "verdict"], GREY))
     V4.letter(fig, 2.05, t3 + 0.22, "I")
-    colourbar(fig, (2.55 + len(order) * hc + 0.12, t3 - hc * 8, 0.07, hc * 8))
+    cbx = 2.55 + len(order) * hc + 0.12
+    colourbar(fig, (cbx, t3 - hc * 8, 0.07, hc * 8))
+    size_key(fig, cbx + 0.05, t3 - hc * 8 - 1.15, 1.00, 0.85, axI._fs_scale, "Measurements", supports=TM_KEY)
     he = pd.read_csv(os.path.join(DATA, "host_evidence.csv")).set_index("gene_id")
     nov = novelty_of(D, "host-facing (papers)")
     nums["H"] = {"group": gh["group"], "cluster": int(g2["cluster"]), "known": int(g2["known"]), "proposed": int(g2["proposed"]),
@@ -583,6 +657,7 @@ def tables(out=OUT, s8_only=False):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", default=OUT)
+    ap.add_argument("--tag", default="_v17", help="suffix of the written file names (fig3<tag>.png)")
     args = ap.parse_args(argv)
     V4.style()
     allnums = {}
@@ -592,12 +667,12 @@ def main(argv=None) -> int:
         probs = sfs.check_figure(fig)
         print(name, "check_figure:", probs if probs else "clean")
         for ext in ("png", "svg", "pdf"):
-            fig.savefig(os.path.join(args.out, f"{name}.{ext}"), dpi=300)
+            fig.savefig(os.path.join(args.out, f"{name}{args.tag}.{ext}"), dpi=300)
         plt.close(fig)
         allnums[name] = nums
     if args.out == OUT:
         tables()
-    json.dump(allnums, open(os.path.join(args.out, "numbers_v16.json"), "w"), indent=1, default=str)
+    json.dump(allnums, open(os.path.join(args.out, f"numbers{args.tag}.json"), "w"), indent=1, default=str)
     return 0
 
 

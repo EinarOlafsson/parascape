@@ -332,10 +332,21 @@ def certainty(args, log, res, ids, part, labels, fam):
                                median_certainty=("certainty", "median")).to_string())
 
 
+def measurements(args, log, res, ids):
+    """How much data backs every (gene, data type) cell of the confidence heatmaps: the number of values
+    actually measured (inference_findings.type_measurements). The circle-cell heatmaps of figures 3 and 4
+    read their circle sizes from this file."""
+    nodes = pd.read_parquet(os.path.join(release_dir(), "nodes.parquet")).set_index("gene_id").reindex(ids)
+    TM = IF.type_measurements(nodes, res.views, res.blocks)
+    TM.round(0).astype(int).reset_index().to_csv(os.path.join(args.out, "type_measurements.csv.gz"), index=False)
+    log("measurements per gene and data type: median " + ", ".join(f"{c} {TM[c].median():.0f}" for c in TM.columns))
+    return TM
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", required=True)
-    ap.add_argument("--stages", default="all", choices=["all", "novelty", "certainty"])
+    ap.add_argument("--stages", default="all", choices=["all", "novelty", "certainty", "measurements"])
     ap.add_argument("--perms", type=int, default=CERT_PERMS, help="certainty: label permutations per class")
     ap.add_argument("--jobs", type=int, default=1, help="certainty: transfer runs in parallel")
     ap.add_argument("--boot", type=int, default=200, help="certainty: bootstrap resamples of the calibration")
@@ -348,6 +359,9 @@ def main(argv=None) -> int:
     n = len(ids)
     pos = {g: i for i, g in enumerate(ids)}
     part = np.asarray(res.partition)
+    if args.stages == "measurements":
+        measurements(args, log, res, ids)
+        return 0
     meta = pickle.load(open(os.path.join(E24, "meta.pkl"), "rb"))
     m2n = np.array([pos.get(g, -1) for g in meta["ids"]])
 
@@ -426,6 +440,7 @@ def main(argv=None) -> int:
     LD = IF.low_data_clusters(part, meas)
     PE.assign(cluster=part).reset_index().to_csv(os.path.join(args.out, "protein_evidence.csv"), index=False)
     LD.to_csv(os.path.join(args.out, "cluster_data_coverage.csv"))
+    measurements(args, log, res, ids)
     low = set(LD.index[LD["low_data"]])
     pd.DataFrame({"gene_id": ids, "cluster": part, "protein_signs": meas, "uncharacterised": hyp}).to_csv(
         os.path.join(args.out, "genes.csv"), index=False)

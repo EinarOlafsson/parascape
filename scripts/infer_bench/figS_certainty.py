@@ -28,7 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
 import fig34 as F15  # noqa: E402
-import fig34_v16 as F16  # noqa: E402
+import fig34_v17 as F16  # noqa: E402
 
 OUT = F16.OUT
 DATA = F16.DATA
@@ -181,7 +181,7 @@ def main(argv=None) -> int:
                                                median_certainty=("certainty", "median"),
                                                median_bits=("label_information_bits", "median")).round(4).to_dict("index")
     json.dump(nums, open(os.path.join(args.out, "figS_certainty_numbers.json"), "w"), indent=1, default=str)
-    for d in [args.out] + args.tables:                   # table S8, written by fig34_v16.tables
+    for d in [args.out] + args.tables:                   # table S8, written by fig34_v17.tables
         F16.tables(out=d, s8_only=True)
     return 0
 

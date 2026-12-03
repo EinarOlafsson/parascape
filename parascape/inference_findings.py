@@ -37,6 +37,7 @@ same numbers (Einar 2026-12-01: figure data are the output of a ParaScape module
   kegg_category         the KEGG top category of a pathway name ("... (tgo00620)" -> "metabolism")
   group_rates           share of genes with a flag per group, with Wilson 95 % intervals
   type_blocks           the prepared blocks grouped by data type (for single-type models)
+  type_measurements     per gene and data type, how many values were actually measured
   value_confidence      calibrated chance that a gene carries a given value, from any label model
   integration_only      confident integrated calls that no single data type supports
   proposal_groups       clusters of known biology holding proposed new members (clustering and labels agree)
@@ -424,6 +425,40 @@ def type_blocks(blocks: dict, types: dict | None = None) -> dict:
         if sub:
             out[t] = sub
     return out
+
+
+def type_measurements(nodes: pd.DataFrame, views: dict, blocks: dict | None = None,
+                      types: dict | None = None) -> pd.DataFrame:
+    """Per gene (rows of `nodes`) and data type, how many values were actually measured.
+
+    This is the evidence behind a single-type model's confidence: a type that measured nothing for a gene
+    tells that gene's model nothing, however certain the model sounds. `views` is `cluster_all.Result.views`
+    ({view: columns of the gene table}); a view that is not columns of the table (an extra view, empty
+    column list) is counted from its prepared block in `blocks`: its full width where the gene is covered
+    and zero where it is not, since such a view is all-or-nothing per gene. Columns are the data types of
+    `types` (default `DATA_TYPES`) that have at least one view, plus "all", the sum over them.
+    """
+    types = DATA_TYPES if types is None else types
+    out = {}
+    for t, names in types.items():
+        cnt = None
+        for v in names:
+            if v not in views:
+                continue
+            cols = [c for c in views[v] if c in nodes.columns]
+            if cols:
+                n = nodes[cols].notna().sum(axis=1).to_numpy(float)
+            elif blocks is not None and v in blocks:
+                B = np.asarray(blocks[v], float)
+                n = (~np.isnan(B)).any(axis=1).astype(float) * B.shape[1]
+            else:
+                continue
+            cnt = n if cnt is None else cnt + n
+        if cnt is not None:
+            out[t] = cnt
+    M = pd.DataFrame(out, index=nodes.index)
+    M["all"] = M.sum(axis=1)
+    return M
 
 
 def value_confidence(proba, classes, labels, oof_mask, values) -> np.ndarray:

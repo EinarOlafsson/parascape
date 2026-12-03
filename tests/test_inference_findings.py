@@ -146,6 +146,19 @@ def test_type_blocks_groups_and_skips_missing():
     assert set(T["sequence and structure"]) == {"esm", "3di"}
 
 
+def test_type_measurements_counts_table_columns_and_extra_views():
+    nodes = pd.DataFrame({"t1": [1.0, np.nan, 3.0], "t2": [np.nan, np.nan, 1.0], "c1": [1.0, 2.0, np.nan]},
+                         index=["a", "b", "c"])
+    views = {"translation": ["t1", "t2"], "conservation": ["c1"], "esm": []}
+    blocks = {"esm": np.array([[0.0, 1.0, 2.0, 3.0], [np.nan] * 4, [1.0, 1.0, 1.0, 1.0]])}
+    M = IF.type_measurements(nodes, views, blocks)
+    assert list(M.columns) == ["ribosome profiling", "sequence and structure", "conservation", "all"]
+    assert list(M["ribosome profiling"]) == [1, 0, 2]          # measured values of the view's own columns
+    assert list(M["conservation"]) == [1, 1, 0]
+    assert list(M["sequence and structure"]) == [4, 0, 4]      # an extra view is all or nothing per gene
+    assert list(M["all"]) == [6, 1, 6]
+
+
 def test_value_confidence_is_calibrated_for_any_value():
     rng = np.random.default_rng(0)
     n = 400
