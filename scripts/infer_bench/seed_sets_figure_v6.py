@@ -172,9 +172,13 @@ def motif_set(sequence, patterns):
     return {n for n, p in patterns.items() if re.search(p, sequence)}
 
 
-def traits(name, opt, data, inputs, seeds, cands, local, measured):
-    """One row per trait and candidate: how strong the evidence is that the candidate shares the
-    trait with the seeds, and how many of the seeds it shares it with.
+def traits(name, opt, data, inputs, seeds, cands, local, measured, seed_local=None):
+    """One row per trait and gene: how strong the evidence is that the gene shares the trait with
+    the seeds, and how many of the seeds it shares it with.
+
+    The seeds themselves are read the same way, each against the OTHER seeds (Einar, 2026-12-03),
+    so the matrix carries a column of a gene that is known to belong and the reader can see what a
+    true member looks like on every row.
 
     A trait that cannot be read for a gene (no structural model, no motif list for the question) is
     NaN, which the figure draws as "not tested" and never as a zero.
@@ -199,6 +203,8 @@ def traits(name, opt, data, inputs, seeds, cands, local, measured):
     if calls is not None and len(calls) and "label" in calls.columns:
         calls = calls[calls["label"] == label]
     rows = []
+    genes = [(g, "candidate", list(seeds)) for g in cands] + \
+            [(g, "seed", [x for x in seeds if x != g]) for g in seeds]
 
     def sp(g):
         if nodes is None or g not in nodes.index or "has_signal_peptide" not in nodes.columns:
@@ -206,38 +212,40 @@ def traits(name, opt, data, inputs, seeds, cands, local, measured):
         v = nodes.loc[g, "has_signal_peptide"]
         return np.nan if pd.isna(v) else float(bool(v))
 
-    sp_seeds = int(np.nansum([sp(s) for s in seeds]))
-    for g in cands:
+    for g, role, seeds in genes:
+        sp_seeds = int(np.nansum([sp(s) for s in seeds]))
         # --- the plain, measured traits
-        rows.append({"gene_id": g, "trait": "Signal peptide", "value": sp(g),
+        rows.append({"gene_id": g, "role": role, "trait": "Signal peptide", "value": sp(g),
                      "seeds": sp_seeds if np.isfinite(sp(g) if sp(g) is not None else np.nan) else 0})
         shared = [s for s in seeds if dom_of.get(g) and (dom_of.get(g) & dom_of.get(s, set()))]
-        rows.append({"gene_id": g, "trait": "Domain shared with a seed",
+        rows.append({"gene_id": g, "role": role, "trait": "Domain shared with a seed",
                      "value": np.nan if not dom_of.get(g) else float(bool(shared)), "seeds": len(shared)})
         if patterns:
             ms = [s for s in seeds if mot_of.get(g) & mot_of.get(s, set())]
-            rows.append({"gene_id": g, "trait": "Motif shared with a seed",
+            rows.append({"gene_id": g, "role": role, "trait": "Motif shared with a seed",
                          "value": float(bool(ms)), "seeds": len(ms)})
         else:
-            rows.append({"gene_id": g, "trait": "Motif shared with a seed", "value": np.nan, "seeds": 0})
+            rows.append({"gene_id": g, "role": role, "trait": "Motif shared with a seed", "value": np.nan,
+                         "seeds": 0})
         has_model = bool((data.three_di or {}).get(g))
         fs = [s for s in seeds if (g, s) in neigh]
-        rows.append({"gene_id": g, "trait": "Whole-chain fold match to a seed",
+        rows.append({"gene_id": g, "role": role, "trait": "Whole-chain fold match to a seed",
                      "value": float(bool(fs)) if has_model else np.nan, "seeds": len(fs)})
         ls = [s for s in seeds if (g, s) in link]
-        rows.append({"gene_id": g, "trait": "Measured physical link to a seed",
+        rows.append({"gene_id": g, "role": role, "trait": "Measured physical link to a seed",
                      "value": float(bool(ls)), "seeds": len(ls)})
         # --- the local structural regions, from seed_sets_local
         for reading, label in (("3Di local alignment", "Local 3D region shared with a seed"),
                                ("secondary structure local alignment",
                                 "Local 2D region shared with a seed")):
-            part = local[(local["candidate"] == g) & (local["reading"] == reading)] if local is not None \
-                else pd.DataFrame()
+            source = (seed_local if role == "seed" else local)
+            part = source[(source["candidate"] == g) & (source["reading"] == reading)] \
+                if source is not None else pd.DataFrame()
             tested = part[part["q"].notna()] if len(part) else part
             if not len(tested):
-                rows.append({"gene_id": g, "trait": label, "value": np.nan, "seeds": 0})
+                rows.append({"gene_id": g, "role": role, "trait": label, "value": np.nan, "seeds": 0})
             else:
-                rows.append({"gene_id": g, "trait": label,
+                rows.append({"gene_id": g, "role": role, "trait": label,
                              "value": float(1.0 - tested["q"].min()),
                              "seeds": int((tested["q"] < 0.05).sum())})
         # --- the question's own label call
@@ -249,13 +257,43 @@ def traits(name, opt, data, inputs, seeds, cands, local, measured):
                 v, n = float(c[SS.confidence_column(c)].max()), 1
             elif len(calls[calls["gene_id"].astype(str) == g]):
                 v, n = 0.0, 0
-        rows.append({"gene_id": g, "trait": f"ParaScape call: {want}", "value": v, "seeds": n})
+        rows.append({"gene_id": g, "role": role, "trait": f"ParaScape call: {want}", "value": v,
+                     "seeds": n})
     T = pd.DataFrame(rows)
     T["set"] = name
     return T
 
 
 # ============================================================================================ compute
+def correction(folder, log):
+    """The false discovery rate audit's verdicts, read not recomputed (`fdr_audit`, 2026-12-03).
+
+    Correcting across all the families of tests in the paper is what decides whether a candidate
+    stands, and six of the ten questions keep none. That is part of the finding, so the figure
+    marks it (Einar, 2026-12-03) rather than quietly showing candidates the correction removed.
+
+    :returns: ({(stem, gene): passes}, {stem: candidates kept}, {question: the question stands})
+    """
+    gene_path = os.path.join(folder, "cross_family_correction.csv.gz")
+    q_path = os.path.join(folder, "seed_question_correction.csv")
+    paper, kept, question_pass = {}, {}, {}
+    if os.path.exists(gene_path):
+        G = pd.read_csv(gene_path)
+        G = G[G["family"].astype(str).str.startswith("seed-set genes:")]
+        G["stem"] = G["family"].str.replace("seed-set genes: ", "", regex=False)
+        for stem, part in G.groupby("stem"):
+            good = part[part["passes_paper"].astype(bool)]
+            kept[stem] = int(len(good))
+            for g in good["test"].astype(str):
+                paper[(stem, g)] = True
+        log("candidates kept after correcting across the paper: "
+            + ", ".join(f"{k} {v}" for k, v in sorted(kept.items())))
+    if os.path.exists(q_path):
+        Q = pd.read_csv(q_path)
+        question_pass = dict(zip(Q["test"].astype(str), Q["passes_paper"].astype(bool)))
+    return paper, kept, question_pass
+
+
 def compute(args, log):
     os.makedirs(args.out, exist_ok=True)
     Q = SS.queries()
@@ -264,6 +302,7 @@ def compute(args, log):
     tables = annotation_tables()
     measured = measured_pairs(inputs.ids)
     log(f"measured physical links in the universe: {len(measured):,}")
+    paper, kept, question_pass = correction(args.fdr, log)
     index = {}
     for name, opt in OPTIONS.items():
         stem = name.replace("-", "_")
@@ -279,22 +318,40 @@ def compute(args, log):
         local = pd.read_csv(lpath) if os.path.exists(lpath) else None
         if local is None:
             log(f"{name}: no local readings yet at {lpath}")
+        spath = os.path.join(args.local, f"{stem}_local_seed_control.csv")
+        seed_local = pd.read_csv(spath) if os.path.exists(spath) else None
+        # closeness to the seeds, in the ranking's own terms: the mean cosine between the gene
+        # and the seeds over the views that measure it (`seed_sets.behaviour`), before it is
+        # turned into a percentile. The raw number is the one a reader can name.
+        A = pd.read_csv(os.path.join(args.sets, f"{stem}_all_scores.csv"),
+                        usecols=["gene_id", "behaviour", "behaviour (raw)", "is_seed"])
+        close = {str(g): float(b) for g, b in zip(A["gene_id"], A["behaviour (raw)"])}
         V = verdicts(name, cands, list(data.nodes.reindex(seeds)["product"].dropna()), tables)
         V = V.merge(C[["gene_id", "rank", "score", "q", "product"]].astype({"gene_id": str}),
                     on="gene_id", how="left")
         V["role"] = "candidate"
+        V["closeness"] = [close.get(g, np.nan) for g in V["gene_id"].astype(str)]
+        V["passes_paper"] = [bool(paper.get((stem, g), False)) for g in V["gene_id"].astype(str)]
         S = pd.DataFrame({"gene_id": seeds, "verdict": "seed", "role": "seed"})
         S = S.merge(rows[["gene_id", "name", "evidence", "source"]].astype({"gene_id": str}),
                     on="gene_id", how="left")
+        S["closeness"] = [close.get(g, np.nan) for g in S["gene_id"].astype(str)]
+        S["passes_paper"] = True
         N = pd.concat([S, V], ignore_index=True)
         N["set"] = name
         N.to_csv(os.path.join(args.out, f"{stem}_nodes.csv"), index=False)
         E = network(inputs, seeds + cands, measured)
         E.assign(set=name).to_csv(os.path.join(args.out, f"{stem}_edges.csv"), index=False)
-        T = traits(name, opt, data, inputs, seeds, cands[:N_TRAITS], local, measured)
+        T = traits(name, opt, data, inputs, seeds, cands[:N_TRAITS], local, measured,
+                   seed_local=seed_local)
+        T["closeness"] = [close.get(g, np.nan) for g in T["gene_id"].astype(str)]
         T.to_csv(os.path.join(args.out, f"{stem}_traits.csv"), index=False)
         index[name] = {"title": opt["title"], "seeds": seeds, "candidates": cands,
-                       "edges": int(len(E)), "verdicts": V["verdict"].value_counts().to_dict()}
+                       "edges": int(len(E)), "verdicts": V["verdict"].value_counts().to_dict(),
+                       "candidates kept after correcting across the paper": kept.get(stem, 0),
+                       "genes scored": int(len(A)),
+                       "question passes after correcting across the paper":
+                           bool(question_pass.get(name, False))}
         log(f"{name}: {len(seeds)} seeds, {len(cands)} candidates, {len(E)} edges, "
             f"verdicts {index[name]['verdicts']}")
     json.dump(index, open(os.path.join(args.out, "figure_v6_index.json"), "w"), indent=1)
@@ -308,6 +365,8 @@ def main():
     p.add_argument("--sets", required=True)
     p.add_argument("--local", required=True)
     p.add_argument("--cluster-result", default=CLUSTER)
+    p.add_argument("--fdr", default="/media/carruthers/mnt2/parascape/fdr_audit_2026_12_03",
+                   help="the false discovery rate audit, read and never recomputed")
     args = p.parse_args()
     os.makedirs(args.out, exist_ok=True)
     log = log_to(args.out)
