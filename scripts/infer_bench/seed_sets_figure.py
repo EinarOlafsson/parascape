@@ -29,6 +29,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
 SKILL = "/home/carruthers/.claude/skills/spacr-graphs"
 sys.path.insert(0, SKILL)
 import spacr_figstyle as sfs  # noqa: E402
@@ -42,12 +44,29 @@ QUESTIONS = [
     ("apicoplast_no_signal", "apicoplast"), ("host_er_recruitment", "host ER"),
 ]
 #: the stage-2 levels, in the order they are read
-LEVELS = [("why_sequence", "sequence"), ("why_domains", "domains"), ("why_motifs", "motifs"),
+#: the levels drawn in panel E. Sequence is NOT among them: every one of these sets is secretory,
+#: so every one is enriched for signal peptides at the floor of the scale, and a column that is the
+#: same maximum in every row only repeats what the legend can say in a sentence.
+LEVELS = [("why_domains", "domains"), ("why_motifs", "motifs"),
           ("why_secondary_structure", "secondary structure"), ("why_structure_summary", "fold")]
-#: the colour scale of panel E stops here: -log10 q saturates on its floor otherwise
-TOP_Q = 4.0
 PLOT_H = 1.57                       # 40 mm plot height, shared by every panel row
 A4_W = 8.27                         # 210 mm
+
+
+def gene_names(path: str | None = None) -> dict:
+    """gene id -> the name a biologist uses (GRA35, MYR1), where ToxoDB records one."""
+    path = path or os.path.join(ROOT, "parascape", "data", "toxodb_identity.tsv")
+    if not os.path.exists(path):
+        return {}
+    T = pd.read_csv(path, sep="\t", usecols=["gene_id", "gene_name"], dtype=str)
+    return {str(g): str(n) for g, n in zip(T["gene_id"], T["gene_name"])
+            if isinstance(n, str) and n.strip() not in ("", "nan", "N/A")
+            and not n.startswith("TGME49")}
+
+
+def gene_label(gene_id: str, names: dict) -> str:
+    """A gene as a tick label: its name where it has one, else the short identifier."""
+    return names.get(str(gene_id), str(gene_id).replace("TGME49_", ""))
 
 
 def read(folder: str) -> dict:
@@ -132,23 +151,23 @@ def panel_b(fig, left, bottom, data) -> tuple:
     Each point is one gene that was kept out of the seeds on purpose; its height is the share of the
     candidate pool it outranks. The dotted line is where a gene lands by chance.
     """
-    keys = [k for k, _s in QUESTIONS if k in data and "held_out_check" in data[k]]
-    groups, labels, missing = [], [], []
-    for k in keys:
+    # a question with no held-out gene simply has no bar: nothing is written on the plotting area,
+    # and the legend names those questions and says why
+    keys, groups, labels = [], [], []
+    for k, _s in QUESTIONS:
+        if k not in data or "held_out_check" not in data[k]:
+            continue
         H = data[k]["held_out_check"]
         H = H[H["role"].astype(str).str.startswith("held-out positive") & H["rank"].notna()]
-        v = list((1 - (H["rank"] - 1) / H["of"]) * 100) if len(H) else []
-        groups.append(v)
+        if not len(H):
+            continue
+        keys.append(k)
+        groups.append(list((1 - (H["rank"] - 1) / H["of"]) * 100))
         labels.append(data[k]["short"])
-        if not v:
-            missing.append(len(groups) - 1)
     ax = sfs.cond_axes(fig, left, bottom, max(len(groups), 1), PLOT_H)
     ax.set_ylim(0, 105)
     sfs.cond_plot(ax, groups, colors=[sfs.TEAL] * len(groups), kind="bar")
     ax.axhline(50, **sfs.REFLINE)
-    for i in missing:
-        ax.text(i, 4, "none", ha="center", va="bottom", rotation=90, color=sfs.CONTROL,
-                fontsize=sfs.SMALL_PT)
     ax.set_xticks(range(len(groups)))
     ax.set_xticklabels(labels, rotation=45, ha="right")
     ax.set_ylabel("Candidate pool outranked (%)", labelpad=2)
@@ -168,33 +187,25 @@ def panel_b(fig, left, bottom, data) -> tuple:
     return ax, pd.DataFrame(rows)
 
 
-def candidate_panel(fig, left, bottom, q, n=10) -> tuple:
-    """The top candidates of one question, each against what a matched random seed set scores it.
+def candidate_panel(fig, left, bottom, q, names, n=10) -> tuple:
+    """The top candidates of one question, as what the given genes added.
 
-    A bar is the gene combined score; the black tick is the mean score the same gene gets from seed
-    sets drawn to match the given genes, so the height above the tick is what the given genes added.
+    The combined score alone barely varies between the top candidates -- they are all near the top
+    of the pool, which is why they are candidates -- so the bar is the score MINUS the score the
+    same gene gets from seed sets drawn to match the given genes. That difference is what the given
+    genes contributed, and it is the quantity that separates one candidate from another.
     """
     T = q["candidates"].head(n).copy()
-    groups = [[v] for v in T["score"]]
+    T["gap"] = T["score"] - T["score of a matched random seed set"]
+    groups = [[v] for v in T["gap"]]
     ax = sfs.cond_axes(fig, left, bottom, max(len(groups), 1), PLOT_H)
-    ax.set_ylim(0, 1.05)
+    ax.set_ylim(0, max(float(T["gap"].max()) * 1.25, 0.05))
     sfs.cond_plot(ax, groups, colors=[sfs.BLUE] * len(groups), kind="bar", points=False)
-    ref = T.get("score of a matched random seed set")
-    if ref is not None:
-        for i, v in enumerate(ref):
-            ax.plot([i - 0.3 * sfs.BAR_FRAC, i + 0.3 * sfs.BAR_FRAC], [v, v], color="black",
-                    lw=sfs.MEDIAN_LW)
     ax.set_xticks(range(len(groups)))
-    names = [str(g).replace("TGME49_", "") for g in T["gene_id"]]
-    ax.set_xticklabels(names, rotation=45, ha="right")
-    ax.set_ylabel("Combined evidence score", labelpad=2)
-    handles = [plt.Rectangle((0, 0), 1, 1, fc=sfs.BLUE, alpha=sfs.ALPHA, ec="none"),
-               plt.Line2D([0], [0], color="black", lw=sfs.MEDIAN_LW)]
-    ax.legend(handles, ["candidate", "matched random seed sets (ref.)"], loc="lower left",
-              bbox_to_anchor=(0.0, 1.02), ncol=2, frameon=False, fontsize=sfs.SMALL_PT,
-              handlelength=1.2, borderpad=0.1)
+    ax.set_xticklabels([gene_label(g, names) for g in T["gene_id"]], rotation=45, ha="right")
+    ax.set_ylabel("Score above matched random sets", labelpad=2)
     keep = [c for c in ["rank", "gene_id", "product", "score",
-                        "score of a matched random seed set", "P", "q"] if c in T.columns]
+                        "score of a matched random seed set", "gap", "P", "q"] if c in T.columns]
     return ax, T[keep]
 
 
@@ -226,10 +237,10 @@ def panel_e(fig, left, bottom, data) -> tuple:
                 M[i, j] = -np.log10(max(float(sig["q"].min()), 1e-6))
     ax = sfs.heatmap_axes(fig, left, bottom, len(LEVELS), len(keys), cell_in=0.30)
     ax.set_frame_on(False)
-    # -log10 q runs into the 1e-6 floor wherever a level is overwhelming, which saturates a whole
-    # column and makes the levels that differ look alike. The scale stops at TOP_Q and says so.
-    im = ax.imshow(np.minimum(M, TOP_Q), cmap="YlGnBu", vmin=0, vmax=TOP_Q, aspect="equal",
-                   interpolation="nearest")
+    # the scale follows the data: the one level that always runs into the 1e-6 floor (sequence) is
+    # not drawn at all, so nothing here saturates and the levels that differ stay apart
+    top = float(np.nanmax(M)) if np.isfinite(M).any() else 1.0
+    im = ax.imshow(M, cmap="YlGnBu", vmin=0, vmax=top, aspect="equal", interpolation="nearest")
     ax.set_xticks(range(len(LEVELS)))
     ax.set_xticklabels([n for _w, n in LEVELS], rotation=45, ha="right")
     ax.set_yticks(range(len(keys)))
@@ -274,18 +285,20 @@ def structure_table(data) -> pd.DataFrame:
 def build(data, out: str, version: str) -> str:
     """Compose the figure, write it as PNG and PDF with its data and its legend."""
     sfs.apply_style()
+    names = gene_names()
     fig = sfs.figure(A4_W, 9.9)
     panels, frames = {}, {}
     panels["A"], frames["A"] = panel_a(fig, 0.80, 7.75, data)
     panels["B"], frames["B"] = panel_b(fig, 0.80, 5.15, data)
     if "host_escrt" in data:
-        panels["C"], frames["C"] = candidate_panel(fig, 4.60, 5.15, data["host_escrt"])
+        panels["C"], frames["C"] = candidate_panel(fig, 4.75, 5.15, data["host_escrt"], names)
     if "chaperone_like" in data:
-        panels["D"], frames["D"] = candidate_panel(fig, 0.80, 2.55, data["chaperone_like"])
+        panels["D"], frames["D"] = candidate_panel(fig, 0.95, 2.55, data["chaperone_like"], names)
     panels["E"], frames["E"] = panel_e(fig, 5.10, 1.12, data)
     frames["F"] = structure_table(data)
     for letter, ax in panels.items():
-        sfs.panel_letter(fig, ax, letter)
+        # C and D carry a long value-axis title, so their letter sits left of it, not on it
+        sfs.panel_letter(fig, ax, letter, dx_in=0.74 if letter in ("C", "D") else 0.42)
     os.makedirs(out, exist_ok=True)
     stem = os.path.join(out, f"fig7_seed_sets_{version}")
     fig.savefig(stem + ".png", dpi=300)
@@ -317,21 +330,27 @@ def legend(data, frames) -> str:
           "given genes on how many recorded partners they have and on how alike they are to every "
           "other gene. \"n/s\" marks a set with one gene, which cannot be hidden from itself.", ""]
     L += ["**(B)** Genes deliberately kept out of the seeds, and the share of the candidate pool the "
-          "ranking puts them above. The dotted line is chance. \"none\" marks a question with no "
-          "held-out gene.", ""]
+          "ranking puts them above. The dotted line is chance. The rhoptry, apicoplast and host ER "
+          "searches have no bar because they had no held-out positive: their curated sets name "
+          "negative controls and second-tier members, which are read in their own tables rather "
+          "than here.", ""]
     L += ["**(C, D)** The ten highest-ranked candidates of the host ESCRT and the chaperone-like "
-          "questions. The bar is the combined evidence score (the weighted mean of four channels, "
-          "each as a percentile inside the candidate pool); the black tick is the mean score the "
-          "same gene gets from the matched random seed sets, so the height above the tick is what "
-          "the given genes added. Gene identifiers are TGME49_ accessions with the prefix dropped. "
-          "C and D share their value axis.", ""]
+          "questions. The combined evidence score barely varies between them -- they are all near "
+          "the top of the pool, which is why they are candidates -- so the bar is that score MINUS "
+          "the score the same gene gets from seed sets drawn to match the given genes. That "
+          "difference is what the given genes contributed. Genes carry their ToxoDB name where they "
+          "have one and the short TGME49_ identifier otherwise. "
+          "", ""]
     L += ["**(E)** What the members share, read against background gene sets matched for length, "
           "hydrophobicity and low-complexity share. The cell is the strongest enrichment at that "
-          "level, as -log\u2081\u2080 of its false-discovery rate; the scale stops at "
-          f"{TOP_Q:g} so that the levels which differ stay apart. A cross marks a level with "
+          "level, as -log\u2081\u2080 of its false-discovery rate. A cross marks a level with "
           "nothing at a false-discovery rate below 5 %. The fold column is one test: whether the "
           "members are structural neighbours of each other more than a matched background set is "
-          "(`*_why_structure_summary.csv`).", ""]
+          "(`*_why_structure_summary.csv`). **A fifth level, sequence, is not drawn.** Every one of "
+          "these sets is secretory, so every one is enriched for signal peptides, charge and "
+          "composition at the floor of the scale; a column that is the same maximum in all ten rows "
+          "would only repeat what this sentence says, and it crushed the four levels that do "
+          "differ. The sequence tests are in `*_why_sequence.csv` for every search.", ""]
     L += ["**(F)** Pairs of members whose AlphaFold models align at a template-modelling score of "
           "0.7 or more (Foldseek, shipped with the package).", ""]
     for stem, short in QUESTIONS:
@@ -346,7 +365,17 @@ def legend(data, frames) -> str:
         if idx.get("shuffled_seed_P") is not None:
             bits.append(f"P = {idx['shuffled_seed_P']:.3f} against the matched random seed sets")
         L.append("- " + "; ".join(bits) + ".")
-    L += ["", "**Held out as an independent check.** The pooled imaging screen of host TSG101 "
+    L += ["", "**Two searches are not independent of each other.** The host-nucleus and the "
+          "MYR-export searches were asked as separate questions, but their curated seed sets are "
+          "almost the same genes -- the effectors shown to reach the host nucleus are largely the "
+          "same ones shown to need MYR1 to get there. Their panels agree because they are nearly "
+          "the same search, not because one confirms the other.", ""]
+    L += ["**The host ESCRT list is partly circular at its top.** GRA35, its first candidate, earns "
+          "its host-edge score from affinity purifications (PRIDE PXD080696) published in the same "
+          "manuscript as two of the given genes, EAF1 and GRA14. MYR1, the second, is supported by "
+          "an independent study (PXD016383). The candidates below them draw on no pull-down of "
+          "their own.", ""]
+    L += ["**Held out as an independent check.** The pooled imaging screen of host TSG101 "
           "recruitment is in no view of the clustering and in none of the four channels, so it was "
           "never an input to the host ESCRT question; where it puts its hits is reported in "
           "`host_escrt_independent_screen.csv`. ", ""]
