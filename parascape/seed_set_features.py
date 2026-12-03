@@ -741,7 +741,18 @@ def write(explanation: Explanation, folder: str, stem: str) -> dict:
     os.makedirs(folder, exist_ok=True)
     e = explanation
     out = {}
-    tables = {"sequence": e.sequence, "domains": e.domains, "added_only_domains": e.added_only_domains,
+    within = e.structure.get("within") or {}
+    summary = pd.DataFrame([{ "members": len(e.members),
+                              "members with no structural model": len(e.structure.get("no_structure") or []),
+                              "structural neighbour pairs": within.get("pairs", np.nan),
+                              "pairs in a matched background set": within.get("background mean", np.nan),
+                              "P": within.get("P", np.nan),
+                              "background draws": within.get("background draws", np.nan),
+                              "3Di likeness": (e.structure.get("3di") or {}).get("mean likeness", np.nan),
+                              "3Di likeness, background": (e.structure.get("3di") or {}).get("background mean", np.nan),
+                              "3Di P": (e.structure.get("3di") or {}).get("P", np.nan)}])
+    tables = {"structure_summary": summary,
+              "sequence": e.sequence, "domains": e.domains, "added_only_domains": e.added_only_domains,
               "motifs": e.motifs, "order": e.order,
               "structure_pairs": e.structure.get("pairs"),
               "structure_shared_neighbours": e.structure.get("shared_neighbours"),

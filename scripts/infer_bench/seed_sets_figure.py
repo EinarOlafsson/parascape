@@ -43,7 +43,7 @@ QUESTIONS = [
 ]
 #: the stage-2 levels, in the order they are read
 LEVELS = [("why_sequence", "sequence"), ("why_domains", "domains"), ("why_motifs", "motifs"),
-          ("why_secondary_structure", "secondary structure")]
+          ("why_secondary_structure", "secondary structure"), ("why_structure_summary", "fold")]
 PLOT_H = 1.57                       # 40 mm plot height, shared by every panel row
 A4_W = 8.27                         # 210 mm
 
@@ -58,7 +58,8 @@ def read(folder: str) -> dict:
         for what in ("candidates", "leave_one_out", "held_out_check", "all_scores", "motifs",
                      "independent_screen", "why_sequence", "why_domains", "why_motifs",
                      "why_added_only_domains", "why_structure_pairs",
-                     "why_structure_fold_not_sequence", "why_secondary_structure", "why_order"):
+                     "why_structure_fold_not_sequence", "why_secondary_structure", "why_order",
+                     "why_structure_summary", "sequence_vs_all"):
             path = os.path.join(folder, f"{stem}_{what}.csv")
             if os.path.exists(path):
                 q[what] = pd.read_csv(path)
@@ -100,15 +101,14 @@ def panel_a(fig, left, bottom, data) -> tuple:
     sfs.cond_plot(ax, groups, colors=colors, kind="bar")
     for i in missing:
         ax.text(i, 3, "n/s", ha="center", va="bottom", color=sfs.CONTROL, fontsize=sfs.SMALL_PT)
-    ax.set_xticks(range(len(groups)))
-    ax.set_xticklabels(["" for _ in groups])
+    ax.set_xticks([2 * j + 0.5 for j in range(len(keys))])
+    ax.set_xticklabels([data[k]["short"] for k in keys], rotation=45, ha="right")
     ax.set_ylabel("Candidate pool outranked (%)", labelpad=2)
-    for j, k in enumerate(keys):
-        sfs.group_line(ax, 2 * j - 0.3, 2 * j + 1.3, data[k]["short"], y_axes=-0.06)
     handles = [plt.Rectangle((0, 0), 1, 1, fc=sfs.BLUE, alpha=sfs.ALPHA, ec="none"),
                plt.Rectangle((0, 0), 1, 1, fc=sfs.CONTROL, alpha=sfs.ALPHA, ec="none")]
-    ax.legend(handles, ["genes given", "matched random genes (ref.)"], loc="lower right",
-              frameon=False, fontsize=sfs.SMALL_PT, handlelength=1.2, borderpad=0.1)
+    ax.legend(handles, ["genes given", "matched random genes (ref.)"], loc="lower left",
+              bbox_to_anchor=(0.0, 1.02), ncol=2, frameon=False, fontsize=sfs.SMALL_PT,
+              handlelength=1.2, borderpad=0.1)
     rows = []
     for k in keys:
         q = data[k]
@@ -150,8 +150,9 @@ def panel_b(fig, left, bottom, data) -> tuple:
     ax.set_ylabel("Candidate pool outranked (%)", labelpad=2)
     handles = [plt.Rectangle((0, 0), 1, 1, fc=sfs.TEAL, alpha=sfs.ALPHA, ec="none"),
                plt.Line2D([0], [0], **sfs.REFLINE)]
-    ax.legend(handles, ["genes kept out", "chance (ref.)"], loc="lower right", frameon=False,
-              fontsize=sfs.SMALL_PT, handlelength=1.2, borderpad=0.1)
+    ax.legend(handles, ["genes kept out", "chance (ref.)"], loc="lower left",
+              bbox_to_anchor=(0.0, 1.02), ncol=2, frameon=False, fontsize=sfs.SMALL_PT,
+              handlelength=1.2, borderpad=0.1)
     rows = []
     for k, v in zip(keys, groups):
         rows.append({"question": data[k]["short"], "genes kept out and scored": len(v),
@@ -186,7 +187,8 @@ def candidate_panel(fig, left, bottom, q, n=10) -> tuple:
     handles = [plt.Rectangle((0, 0), 1, 1, fc=sfs.BLUE, alpha=sfs.ALPHA, ec="none"),
                plt.Line2D([0], [0], color="black", lw=sfs.MEDIAN_LW)]
     ax.legend(handles, ["candidate", "matched random seed sets (ref.)"], loc="lower left",
-              frameon=False, fontsize=sfs.SMALL_PT, handlelength=1.2, borderpad=0.1)
+              bbox_to_anchor=(0.0, 1.02), ncol=2, frameon=False, fontsize=sfs.SMALL_PT,
+              handlelength=1.2, borderpad=0.1)
     keep = [c for c in ["rank", "gene_id", "product", "score",
                         "score of a matched random seed set", "P", "q"] if c in T.columns]
     return ax, T[keep]
@@ -200,15 +202,26 @@ def panel_e(fig, left, bottom, data) -> tuple:
     M = np.full((len(keys), len(LEVELS)), np.nan)
     counts = np.zeros_like(M)
     for i, k in enumerate(keys):
-        for j, (what, _name) in enumerate(LEVELS):
+        for j, (what, name) in enumerate(LEVELS):
             T = data[k].get(what)
-            if T is None or not len(T) or "q" not in T:
+            if T is None or not len(T):
+                continue
+            if name == "fold":
+                # the fold level has one test: are the members structural neighbours of each other
+                # more than a matched background set is
+                v = float(T["P"].iloc[0]) if "P" in T else np.nan
+                if np.isfinite(v):
+                    counts[i, j] = 1 if v < 0.05 else 0
+                    M[i, j] = -np.log10(max(v, 1e-6)) if v < 0.05 else np.nan
+                continue
+            if "q" not in T:
                 continue
             sig = T[T["q"] < 0.05]
             counts[i, j] = len(sig)
             if len(sig):
                 M[i, j] = -np.log10(max(float(sig["q"].min()), 1e-6))
     ax = sfs.heatmap_axes(fig, left, bottom, len(LEVELS), len(keys), cell_in=0.30)
+    ax.set_frame_on(False)
     im = ax.imshow(M, cmap="YlGnBu", vmin=0, vmax=np.nanmax(M) if np.isfinite(M).any() else 1,
                    aspect="equal", interpolation="nearest")
     ax.set_xticks(range(len(LEVELS)))
@@ -227,51 +240,44 @@ def panel_e(fig, left, bottom, data) -> tuple:
     return ax, pd.DataFrame(rows)
 
 
-def panel_f(fig, left, bottom, data) -> tuple:
-    """Structural neighbours among the members, against the same matched background.
+def structure_table(data) -> pd.DataFrame:
+    """Structural neighbours among the members against the matched background, as source data.
 
-    A pair is two members whose AlphaFold models align at a template-modelling score of 0.7 or more.
-    The reference is how many such pairs the matched background sets hold.
+    It is the "fold" column of panel E; the numbers behind that column are written out here rather
+    than drawn again.
     """
-    keys = [k for k, _s in QUESTIONS if k in data]
-    obs, ref, labels = [], [], []
-    for k in keys:
+    rows = []
+    for k, _short in QUESTIONS:
+        if k not in data:
+            continue
+        S = data[k].get("why_structure_summary")
         P = data[k].get("why_structure_pairs")
-        obs.append(len(P) if P is not None else 0)
-        labels.append(data[k]["short"])
-        ref.append(np.nan)
-    ax = sfs.cond_axes(fig, left, bottom, max(len(keys), 1), PLOT_H)
-    top = max(max(obs) if obs else 1, 1)
-    ax.set_ylim(0, top * 1.25)
-    sfs.cond_plot(ax, [[v] for v in obs], colors=[sfs.NAVY] * len(obs), kind="bar", points=False)
-    for i, v in enumerate(obs):
-        if v == 0:
-            ax.text(i, top * 0.03, "none", ha="center", va="bottom", color=sfs.CONTROL,
-                    fontsize=sfs.SMALL_PT)
-    ax.set_xticks(range(len(keys)))
-    ax.set_xticklabels(labels, rotation=45, ha="right")
-    ax.set_ylabel("Structural neighbour pairs", labelpad=2)
-    return ax, pd.DataFrame({"question": labels, "pairs among the members": obs})
+        rows.append({"question": data[k]["short"],
+                     "pairs among the members": int(len(P)) if P is not None else 0,
+                     "pairs in a matched background set":
+                         float(S["pairs in a matched background set"].iloc[0]) if S is not None
+                         and len(S) else np.nan,
+                     "P": float(S["P"].iloc[0]) if S is not None and len(S) else np.nan,
+                     "members with no structural model":
+                         int(S["members with no structural model"].iloc[0]) if S is not None
+                         and len(S) else np.nan})
+    return pd.DataFrame(rows)
 
 
 # ---------------------------------------------------------------------------------- the figure
 def build(data, out: str, version: str) -> str:
     """Compose the figure, write it as PNG and PDF with its data and its legend."""
     sfs.apply_style()
-    fig = sfs.figure(A4_W, 9.5)
+    fig = sfs.figure(A4_W, 9.9)
     panels, frames = {}, {}
-    y = 7.6
-    panels["A"], frames["A"] = panel_a(fig, 0.75, y, data)
-    y -= 2.35
-    panels["B"], frames["B"] = panel_b(fig, 0.75, y, data)
+    panels["A"], frames["A"] = panel_a(fig, 0.80, 7.75, data)
+    panels["B"], frames["B"] = panel_b(fig, 0.80, 5.15, data)
     if "host_escrt" in data:
-        panels["C"], frames["C"] = candidate_panel(fig, 3.9, y, data["host_escrt"])
-    y -= 2.35
+        panels["C"], frames["C"] = candidate_panel(fig, 4.60, 5.15, data["host_escrt"])
     if "chaperone_like" in data:
-        panels["D"], frames["D"] = candidate_panel(fig, 0.75, y, data["chaperone_like"])
-    panels["E"], frames["E"] = panel_e(fig, 3.9, y - 0.3, data)
-    y -= 2.35
-    panels["F"], frames["F"] = panel_f(fig, 0.75, y, data)
+        panels["D"], frames["D"] = candidate_panel(fig, 0.80, 2.55, data["chaperone_like"])
+    panels["E"], frames["E"] = panel_e(fig, 5.10, 1.12, data)
+    frames["F"] = structure_table(data)
     for letter, ax in panels.items():
         sfs.panel_letter(fig, ax, letter)
     os.makedirs(out, exist_ok=True)
