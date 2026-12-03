@@ -60,6 +60,24 @@ def rank_curve(ranks: np.ndarray, grid) -> np.ndarray:
     return np.searchsorted(r, np.asarray(grid, float), side="right") / max(len(r), 1)
 
 
+def rank_curve_auc(grid, share) -> float:
+    """Area under a cumulative rank curve, as a FRACTION OF THE MAXIMUM (Einar, 2026-12-03).
+
+    `rank_curve` gives the share of pairs found within each neighbour rank, and the rank axis is
+    read on a log scale, so the area is taken over log10(rank) and divided by the width of that
+    axis. The result is what a perfect profile would score: 1.0 means every pair is already the
+    first neighbour, and a curve that only reaches 1.0 at the last rank scores near 0. It is the
+    same comparison the curve makes, as one number per evidence type.
+    """
+    g = np.asarray(grid, float)
+    y = np.asarray(share, float)
+    ok = np.isfinite(g) & np.isfinite(y) & (g > 0)
+    g, y = np.log10(g[ok]), y[ok]
+    if len(g) < 2 or g[-1] <= g[0]:
+        return float("nan")
+    return float(np.trapezoid(y, g) / (g[-1] - g[0]))
+
+
 def pair_enrichment(partition: np.ndarray, pairs: np.ndarray) -> pd.DataFrame:
     """Per cluster: genes, known pairs with both genes inside, the number expected for random genes of the
     same cluster size, and their ratio. Genes with partition < 0 are not clustered."""

@@ -30,6 +30,11 @@ USED, UNUSED = "#2F6FB0", "#E8EDF2"
 #: UpSet dots: used, and the pale dot that marks a row the column does not use.
 UPSET_ON, UPSET_OFF = "#222222", "#DDDDDD"
 
+#: Where a bar carries jittered replicate points, the cloud of dots is THREE QUARTERS as wide as
+#: the bar it sits on (maintainer, 2026-12-03, round 9). One number, one implementation, so every
+#: figure inherits it: pass it nowhere, call `bar_points`.
+JITTER_FRAC = 0.75
+
 
 def letter(fig, x_in, y_in, s):
     """Panel letter: Open Sans SemiBold capital, 10 pt, outside the plotting area."""
@@ -184,3 +189,24 @@ def violins(ax, groups, colours, width=None, rng=None):
         ax.plot([i - w / 2.6, i + w / 2.6], [np.median(g)] * 2, color="black", lw=sfs.LINE_PT, zorder=4,
                 solid_capstyle="butt")
     ax.set_xlim(-0.5, len(groups) - 0.5)
+
+
+def bar_points(ax, x, values, colour, bar_frac=None, jitter_frac=JITTER_FRAC, rng=None, s=3.0,
+               zorder=3):
+    """One bar with its replicate points jittered across JITTER_FRAC of the BAR width.
+
+    The bar is the mean; every value is drawn over it. The spread is 75 per cent of the bar width
+    (round 9), measured on the bar rather than on the slot, so the cloud stays inside the bar and
+    two neighbouring bars never share a point.
+    """
+    w = sfs.BAR_FRAC if bar_frac is None else bar_frac
+    rng = np.random.default_rng(0) if rng is None else rng
+    v = np.asarray(values, float)
+    v = v[np.isfinite(v)]
+    ax.bar(x, float(np.mean(v)) if len(v) else np.nan, w, color=colour, alpha=sfs.ALPHA, lw=0,
+           zorder=1)
+    if len(v):
+        half = w * jitter_frac / 2.0
+        ax.scatter(x + rng.uniform(-half, half, len(v)), v, s=s, color=colour, alpha=sfs.ALPHA,
+                   lw=0, zorder=zorder)
+    return float(np.mean(v)) if len(v) else float("nan")

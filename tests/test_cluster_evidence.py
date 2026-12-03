@@ -1,6 +1,7 @@
 """How a clustering recovers known biology (parascape/cluster_evidence.py)."""
 import numpy as np
 import pandas as pd
+import pytest
 
 from parascape import cluster_evidence as CE
 
@@ -82,3 +83,35 @@ def test_cluster_theme_name_ignores_a_few_annotated_genes_in_an_uncharacterised_
     prods = ["protein kinase"] * 5 + ["hypothetical protein"] * 195
     unc = [False] * 5 + [True] * 195
     assert CE.cluster_theme_name(prods, unc, ["translation", "domains"]) == "uncharacterised (translation, domains)"
+
+
+# ------------------------------------------------- area under a cumulative rank curve (round 9)
+# Einar, 2026-12-03: "in 2F we could also show area under the curve, that would probably show the
+# difference better". The number has to be honest about what it is the area OVER, which is
+# log10(neighbour rank), normalised to that axis so it reads as a fraction of the maximum.
+def test_a_perfect_profile_scores_one():
+    grid = np.array([1, 10, 100, 1000, 6000])
+    assert CE.rank_curve_auc(grid, np.ones(5)) == pytest.approx(1.0)
+
+
+def test_a_curve_that_only_arrives_at_the_last_rank_scores_near_zero():
+    grid = np.array([1, 10, 100, 1000, 6000])
+    assert CE.rank_curve_auc(grid, np.array([0.0, 0, 0, 0, 1.0])) < 0.15
+
+
+def test_finding_pairs_earlier_always_scores_higher():
+    grid = np.array([1, 10, 100, 1000, 6000])
+    early = CE.rank_curve_auc(grid, np.array([0.2, 0.6, 0.8, 0.95, 1.0]))
+    late = CE.rank_curve_auc(grid, np.array([0.02, 0.1, 0.3, 0.7, 1.0]))
+    assert early > late
+
+
+def test_the_area_is_taken_over_the_log_axis_the_curve_is_read_on():
+    # a linear-axis area would weight the last decade far more heavily; on the log axis the
+    # decades count equally, which is what the panel shows
+    grid = np.array([1, 10, 100, 1000])
+    assert CE.rank_curve_auc(grid, np.array([0.0, 1.0, 1.0, 1.0])) == pytest.approx(5 / 6, abs=1e-6)
+
+
+def test_a_curve_with_too_few_points_is_unknown_rather_than_wrong():
+    assert np.isnan(CE.rank_curve_auc([1], [1.0]))
