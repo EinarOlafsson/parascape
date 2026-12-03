@@ -1,0 +1,4 @@
+a,b,pairs,essential_in_both,dispensable_in_both,essential_in_a_only,essential_in_b_only,agreement,essential_share_a,essential_share_b,odds_ratio,fisher_p,status
+Tg,Pf,2148,1021,407,320,400,0.6648,0.6243,0.6615,3.25,6.432300694258432e-36,estimated
+Pf,Pb,1964,929,553,258,224,0.7546,0.6044,0.5871,8.89,1.3357820481704747e-107,estimated
+Tg,Pb,966,561,224,85,96,0.8126,0.6687,0.6801,15.4,1.343251630161442e-70,estimated
