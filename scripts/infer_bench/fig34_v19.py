@@ -41,6 +41,11 @@ V16 = "/media/carruthers/mnt2/parascape/paper_figs_v16"
 DATA = os.path.join(V16, "data")
 OUT = "/media/carruthers/mnt2/parascape/paper_figs_v19"
 HOST = "/media/carruthers/mnt2/parascape/hostfacing_2026_12_03"
+#: the corrected host-facing analysis. `variant_summary.auc_positive` in the earlier run is a
+#: CALIBRATION measure despite its name, and 0.653 is the share of positives, which is the chance level
+#: for average precision and not for an AUC. Never quote the two together; read the discrimination AUC
+#: from here instead. READ, never recomputed.
+IDEAS = "/media/carruthers/mnt2/parascape/hostfacing_ideas_2026_12_03"
 #: the false-discovery audit (nightly dde5a4e5). READ, never recomputed.
 FDR = "/media/carruthers/mnt2/parascape/fdr_audit_2026_12_03"
 #: Einar's ruling (round 10): figure 3's headline FDR is the CORRECTED 13.5 %, with the 5.4 %
@@ -657,8 +662,39 @@ def p_hostfdr(fig, x, y, h, D):
     return ax, T
 
 
+def p_secretory_auc(fig, x, y, h, D):
+    """How well each data type, and all of them together, sorts an EXPORTED protein from one that only
+    travels the secretory route: positive-class AUC on the `secretory` variant, where chance is 0.5.
+
+    This is the quantity the earlier run never reported. It reported a calibration measure (0.677)
+    against the share of positives (0.653), which are two different kinds of number. All the data
+    together reaches 0.751 and beats every single data type."""
+    A = pd.read_csv(os.path.join(IDEAS, "arm_summary.csv")).set_index("arm")
+    all_row = A.loc["all data (published: views, embedding and spreading)"]
+    T = pd.read_csv(os.path.join(HOST, "data_type_recovery.csv")).query("variant == 'secretory'")
+    T = T.sort_values("auc_positive", ascending=False)
+    names = ["all data"] + [TYPE_SHORT.get(t, t) for t in T["data_type"]]
+    vals = [float(all_row["auc"])] + list(T["auc_positive"].astype(float))
+    ax = sfs.cond_axes(fig, x, y, len(names), h)
+    for i, v in enumerate(vals):
+        ax.bar(i, v, sfs.BAR_FRAC, color=PARA, lw=0, zorder=2)
+    ax.plot([0, 0], [float(all_row["auc_lo"]), float(all_row["auc_hi"])], color="black",
+            lw=sfs.LINE_PT, solid_capstyle="butt", zorder=5)
+    ax.axhline(0.5, color=GREY, lw=1.0, ls=(0, (2, 1.5)), zorder=3)
+    ax.text(len(names) - 0.42, 0.515, "chance", ha="right", va="bottom", fontsize=sfs.FONT_PT,
+            color="black")
+    tilt(ax, names)
+    ax.tick_params(axis="x", pad=4.0)
+    ax.set_ylim(0, 0.9)
+    HS.ticks(ax, 0, 0.8, 5)
+    ax.set_ylabel("Exported vs secretory (AUC)", labelpad=2)
+    return ax, {"all_data": float(all_row["auc"]), "lo": float(all_row["auc_lo"]),
+                "hi": float(all_row["auc_hi"]), "p": float(all_row["p_value"]),
+                "by_type": dict(zip(T["data_type"], T["auc_positive"].astype(float)))}
+
+
 def p_hostnull(fig, x, y, size, D):
-    """The negative, drawn as a negative (eLife 85654 Fig 1D): precision against recall for the
+    """Precision against recall for the
     rebuilt label, union against secretory, with each variant's own chance rate as its flat line."""
     ax = sfs.square_axes(fig, x, y, size)
     PR = D["hf_pr"].query("model == 'all data'")
@@ -1116,8 +1152,9 @@ def f4_v02(D):
 
 
 def f4_v03(D):
-    """Version 3 -- host-facing only, and the negative is the headline: the precision-recall pair
-    with each variant's own chance rate, then what each data type recovers, then the named cluster."""
+    """Version 3 -- host-facing only: the precision-recall pair with each variant's own chance rate
+    (the right chance level for average precision), then what each data type recovers, then the named
+    cluster."""
     W, H = 7.5, 4.6
     fig = sfs.figure(W, H)
     t = H - 0.22
@@ -1133,7 +1170,7 @@ def f4_v03(D):
     letter(fig, 3.50, t - 1.62, "D")
     host_callout(fig, 5.40, t - 1.72, 1.95, D, max_rows=10)
     letter(fig, 5.15, t - 1.68, "E")
-    return fig, "host-facing alone, with the negative result as panel A"
+    return fig, "host-facing alone, with the precision-recall pair as panel A"
 
 
 def f4_v04(D):
@@ -1322,8 +1359,9 @@ def f4_v09(D):
 
 
 def f4_v10(D):
-    """Version 10 (radical) -- the negative result IS the figure: host-facing cannot be predicted
-    once secretion is held constant, said four ways, with metabolism reduced to one control."""
+    """Version 10 (radical) -- how far the data get on the hard question, said three ways, with
+    metabolism reduced to one control. All the data together separates exported proteins from merely
+    secretory ones (AUC 0.751), modestly, and no single data type does."""
     W, H = 7.5, 4.5
     fig = sfs.figure(W, H)
     t = H - 0.22
@@ -1332,22 +1370,9 @@ def f4_v10(D):
     HF = D["hf_num"].query("section == 'prediction'").pivot(index="variant", columns="name",
                                                             values="value").astype(float)
     variants = ["papers", "evidence", "union", "secretory"]
-    ax = sfs.cond_axes(fig, 3.70, t - 1.20, len(variants), 1.20)
-    for i, v in enumerate(variants):
-        ax.bar(i, HF.loc[v, "auc_positive"], sfs.BAR_FRAC,
-               color=MAG if v == "secretory" else PARA, lw=0)
-        ax.text(i, HF.loc[v, "auc_positive"] + 0.01, f"{HF.loc[v, 'auc_positive']:.2f}",
-                ha="center", va="bottom", fontsize=sfs.FONT_PT)
-    ax.axhline(0.5, color=GREY, lw=1.0, ls=(0, (2, 1.5)), zorder=4)
-    ax.text(len(variants) - 0.5, 0.515, "chance", ha="right", va="bottom", fontsize=sfs.FONT_PT,
-            color=GREY)
-    tilt(ax, ["papers", "evid.", "union", "secret."])
-    ax.tick_params(axis="x", pad=4.0)
-    ax.set_ylim(0, 1)
-    HS.ticks(ax, 0, 1, 5)
-    ax.set_ylabel("Area under ROC curve", labelpad=2)
-    letter(fig, 3.35, H - 0.02, "B")
-    cx = 3.70 + len(variants) * sfs.SLOT_IN + 0.85
+    ax, auc = p_secretory_auc(fig, 3.86, t - 1.20, 1.20, D)
+    letter(fig, 3.24, H - 0.02, "B")
+    cx = 3.86 + 8 * sfs.SLOT_IN + 0.78
     ax2 = sfs.cond_axes(fig, cx, t - 1.20, len(variants), 1.20)
     for i, v in enumerate(variants):
         n = HF.loc[v, "calls"]
@@ -1370,7 +1395,7 @@ def f4_v10(D):
     letter(fig, 3.35, t2 + 0.00, "D")
     host_callout(fig, 5.10, t2 + 0.14, 2.10, D, max_rows=6)
     letter(fig, 4.85, t2 + 0.18, "E")
-    return fig, "radical: the negative is the headline, said four ways; metabolism as one control"
+    return fig, "radical: how far the data get on the hard question; metabolism as one control"
 
 
 FIG4 = [f4_v01, f4_v02, f4_v03, f4_v04, f4_v05, f4_v06, f4_v07, f4_v08, f4_v09, f4_v10]

@@ -32,7 +32,8 @@ from fig34_v19 import (sfs, HS, letter, tilt, key_in_axes, square_heat, cbar, p_
                        p_classes, p_map, exemplars, group_title, union_groups, p_sptexel,
                        p_typerecovery, p_hostnull, p_hostfdr, GREY, PARA, NAVY, TEAL, MAG, AMBER,
                        LBLUE, CMAP, NOV_COL, NOV_ORDER, KNOWN_DARK, PROPOSED_LIGHT, TYPES,
-                       TYPE_SHORT, LABELS8, FDR_HEADLINE, FDR_HELDOUT, is_uncharacterised, style)
+                       TYPE_SHORT, LABELS8, FDR_HEADLINE, FDR_HELDOUT, is_uncharacterised, style,
+                       p_secretory_auc)
 import matplotlib  # noqa: E402
 V.NO_BAR_NUMBERS = True
 import matplotlib.pyplot as plt  # noqa: E402
@@ -462,37 +463,6 @@ PRESPEC_SHORT = {"invivo_minus_hff": "fit\u0394", "pn_ps": "pN/pS", "nonsynonymo
                  "transcript_r_MYR1": "MYR1", "mature_frac_plddt_below70": "disord",
                  "lineage_specific": "linsp", "has_pf_ortholog": "PfOrth",
                  "fit_invitro_hff": "invit", "ifng_minus_naive": "IFN\u0394"}
-
-
-def p_secretory_auc(fig, x, y, h, D):
-    """How well each data type, and all of them together, sorts an EXPORTED protein from one that only
-    travels the secretory route. Positive-class AUC on the `secretory` variant, where chance is 0.5.
-
-    This is the panel the earlier version got wrong: it reported a calibration measure (0.677) against
-    the share of positives (0.653), which are two different kinds of number. All the data together
-    reaches 0.751 and beats every single data type."""
-    A = pd.read_csv(os.path.join(IDEAS, "arm_summary.csv")).set_index("arm")
-    all_row = A.loc["all data (published: views, embedding and spreading)"]
-    T = pd.read_csv(os.path.join(HOST, "data_type_recovery.csv")).query("variant == 'secretory'")
-    T = T.sort_values("auc_positive", ascending=False)
-    names = ["all data"] + [TYPE_SHORT.get(t, t) for t in T["data_type"]]
-    vals = [float(all_row["auc"])] + list(T["auc_positive"].astype(float))
-    ax = sfs.cond_axes(fig, x, y, len(names), h)
-    for i, v in enumerate(vals):
-        ax.bar(i, v, sfs.BAR_FRAC, color=PARA, lw=0, zorder=2)
-    ax.plot([0, 0], [float(all_row["auc_lo"]), float(all_row["auc_hi"])], color="black",
-            lw=sfs.LINE_PT, solid_capstyle="butt", zorder=5)
-    ax.axhline(0.5, color=GREY, lw=1.0, ls=(0, (2, 1.5)), zorder=3)
-    ax.text(len(names) - 0.42, 0.515, "chance", ha="right", va="bottom", fontsize=sfs.FONT_PT,
-            color="black")
-    tilt(ax, names)
-    ax.tick_params(axis="x", pad=4.0)
-    ax.set_ylim(0, 0.9)
-    HS.ticks(ax, 0, 0.8, 5)
-    ax.set_ylabel("Exported vs secretory (AUC)", labelpad=2)
-    return ax, {"all_data": float(all_row["auc"]), "lo": float(all_row["auc_lo"]),
-                "hi": float(all_row["auc_hi"]), "p": float(all_row["p_value"]),
-                "by_type": dict(zip(T["data_type"], T["auc_positive"].astype(float)))}
 
 
 def p_prespecified(fig, x, y, h, D):
