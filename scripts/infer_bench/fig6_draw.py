@@ -121,21 +121,24 @@ def draw(data, out):
     sfs.panel_letter(fig, axA, "A")
     numbers["expansion"] = {p: {"known": int(known[p]), **{k: int(add.loc[p, k]) if k in add else 0
                                                            for k, _l, _c in VERDICT}} for p in paths}
-    xA2 = xA + len(paths) * sfs.SLOT_IN + 0.55
-    axP = sfs.cond_axes(fig, xA2, topA - hA, len(paths), hA)
+    # held-out precision on a second axis, where there are enough held-out calls (a line, not a marker)
     P = D["prec"][D["prec"]["threshold"] == PA.MIN_CONFIDENCE].set_index("pathway").reindex(paths)
+    axQ = axA.twinx()
+    axQ.set_ylim(0, 100)
+    axQ.set_xlim(*axA.get_xlim())
+    axQ.set_ylabel("Held-out precision (%)", labelpad=2, color=sfs.NAVY)
+    axQ.tick_params(axis="y", colors=sfs.NAVY)
+    axQ.spines["right"].set_color(sfs.NAVY)
     for j, p in enumerate(paths):
         v = P.loc[p, "precision"]
         if np.isfinite(v) and P.loc[p, "calls"] >= MIN_CALLS:
-            axP.bar(j, 100 * v, bw, color=sfs.BLUE, alpha=sfs.ALPHA, lw=0)
-    axP.set_ylim(0, 100)
-    axP.set_xticks(range(len(paths)))
-    axP.set_xticklabels([SHORT[p] for p in paths], rotation=90)
-    axP.set_ylabel("Held-out precision (%)", labelpad=2)
+            axQ.plot([j - 0.46, j + 0.46], [100 * v] * 2, color=sfs.NAVY, lw=2.0, alpha=sfs.ALPHA,
+                     solid_capstyle="butt", zorder=5)
     numbers["held_out_precision_at_0.5"] = P[["calls", "correct", "precision", "recall", "known"]].to_dict("index")
     legA = [Patch(color=GREY, alpha=sfs.ALPHA, lw=0, label="known")] + \
-           [Patch(color=c, alpha=sfs.ALPHA, lw=0, label=lab) for _k, lab, c in VERDICT]
-    fig.legend(handles=legA, loc="upper left", bbox_to_anchor=((xA2 + len(paths) * sfs.SLOT_IN + 0.12) / W,
+           [Patch(color=c, alpha=sfs.ALPHA, lw=0, label=lab) for _k, lab, c in VERDICT] + \
+           [Line2D([], [], color=sfs.NAVY, lw=2.0, alpha=sfs.ALPHA, label="held-out precision")]
+    fig.legend(handles=legA, loc="upper left", bbox_to_anchor=((xA + len(paths) * sfs.SLOT_IN + 0.62) / W,
                                                                topA / H + 0.005),
                frameon=False, fontsize=sfs.SMALL_PT, handlelength=1.0, labelspacing=0.3,
                title="Members", title_fontsize=sfs.SMALL_PT, alignment="left")
@@ -372,9 +375,9 @@ def draw(data, out):
     probs = sfs.check_figure(fig)
     os.makedirs(out, exist_ok=True)
     for ext in ("png", "pdf", "svg"):
-        fig.savefig(os.path.join(out, f"fig6_v2.{ext}"), dpi=300)
-    json.dump(numbers, open(os.path.join(out, "fig6_v2_numbers.json"), "w"), indent=1, default=float)
-    json.dump(probs, open(os.path.join(out, "fig6_v2_check.json"), "w"), indent=1, default=str)
+        fig.savefig(os.path.join(out, f"fig6_v3.{ext}"), dpi=300)
+    json.dump(numbers, open(os.path.join(out, "fig6_v3_numbers.json"), "w"), indent=1, default=float)
+    json.dump(probs, open(os.path.join(out, "fig6_v3_check.json"), "w"), indent=1, default=str)
     print("check_figure:", probs if probs else "no problems")
     return numbers
 
