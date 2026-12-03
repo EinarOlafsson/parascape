@@ -111,88 +111,267 @@ def mean_plddt(value) -> float:
 
 
 def sequence_table(frame: pd.DataFrame) -> pd.DataFrame:
-    """gene_id -> sequence, length and mean pLDDT, one row per gene, genes without a sequence dropped."""
+    """gene_id -> sequence, length, mean pLDDT and the per-residue pLDDT, genes without a sequence
+    dropped. The per-residue column is kept because a trimmed part's disorder is the mean over the
+    residues that part actually contains, not over the precursor."""
     S = frame.drop_duplicates("gene_id").set_index("gene_id")
     out = pd.DataFrame({"sequence": S["sequence"], "length": S["length"].astype("float64")})
     out["plddt"] = [mean_plddt(v) for v in S["plddt"]] if "plddt" in S else float("nan")
+    out["plddt_per_residue"] = list(S["plddt"]) if "plddt" in S else [None] * len(S)
     return out[out["sequence"].notna() & (out["sequence"].str.len() > 0)]
 
 
+# ------------------------------------------------------------------- what of a protein is folded
+#: The topology predictor whose calls are used. Named here because it belongs in the methods.
+TOPOLOGY_METHOD = ("DeepTMHMM 1.0, academic package of 2024-06-25, run on this screen's own fold "
+                   "sequences rather than transferred from another run: the proteome-wide table on "
+                   "this machine disagrees with these sequences on 5 of 24 pilot chains, and a "
+                   "coordinate taken from the wrong isoform silently trims the wrong residues")
+#: No targeting-peptide predictor is installed on this machine, and UniProt carries no transit or
+#: signal peptide feature for these unreviewed Toxoplasma entries. So a mitochondrial presequence
+#: or an apicomplexan bipartite apicoplast transit peptide is NOT removed, and every entity says so
+#: through the `targeting_peptide` flag. Nothing here guesses a cleavage site.
+TARGETING_PEPTIDE_STATUS = ("not predicted: no TargetP, MitoFates or comparable predictor on this "
+                            "machine and no UniProt transit-peptide feature for these entries")
+#: A soluble stretch shorter than this is not folded. It is too short to carry a real interface, and
+#: a short hydrophobic stub is exactly the sticky artefact that trimming exists to remove.
+MIN_SEGMENT = 40
+#: At most this many soluble parts of one gene enter the screen, largest first. A gene with more is
+#: flagged, because deciding which parts of a polytopic protein matter is not a default.
+MAX_PARTS = 2
+#: A chain whose TM segments cover more than this fraction of it is flagged rather than folded
+#: quietly: what is left is a remnant, and a remnant that fails to dock proves nothing.
+MAX_TM_FRACTION = 0.5
+
+
+def parse_deeptmhmm(path: str) -> dict:
+    """DeepTMHMM's GFF3 output as {gene: {"type", "signal", "tm"}}, spans 1-based and inclusive.
+
+    The file lists one region per line, `name  region  start  end`, with a `# name Number of
+    predicted TMRs` comment per sequence. Only the signal peptide and the TM helices (and beta
+    barrel strands, which are equally not soluble) are taken; inside/outside regions are the
+    soluble stretches and are rederived, so a malformed region line cannot silently widen them.
+    """
+    out: dict = {}
+    for ln in open(path):
+        ln = ln.rstrip("\n")
+        if not ln.strip() or ln.startswith(("#", "//")):
+            continue
+        f = ln.split("\t")
+        if len(f) < 4:
+            continue
+        name, region = f[0], f[1].strip().lower()
+        try:
+            start, end = int(f[2]), int(f[3])
+        except ValueError:
+            continue
+        d = out.setdefault(name, {"type": None, "signal": None, "tm": []})
+        if region == "signal":
+            d["signal"] = (start, end)
+        elif region == "tmhelix" or region.startswith("beta"):
+            # a beta barrel strand is as much "not soluble" as a helix, and DeepTMHMM writes it
+            # as "Beta sheet", with a space, which a naive equality test misses
+            d["tm"].append((start, end))
+    for d in out.values():
+        d["tm"].sort()
+        d["type"] = ("SP+TM" if d["signal"] and d["tm"] else
+                     "SP" if d["signal"] else "TM" if d["tm"] else "GLOB")
+    return out
+
+
+def soluble_parts(length: int, signal=None, tm=(), min_segment: int = MIN_SEGMENT) -> list:
+    """The soluble stretches of a chain as 1-based inclusive (start, end), signal peptide and every
+    TM segment removed, stretches shorter than `min_segment` dropped.
+
+    A TM segment in the middle of a chain therefore yields an N-terminal stretch and a C-terminal
+    one, which are folded as separate entities: that is what Einar asked for, and it is also the
+    only honest option, because the two sides of a membrane never see each other.
+    """
+    blocked = [tuple(x) for x in tm]
+    if signal:
+        blocked.append((1, int(signal[1])))
+    blocked.sort()
+    parts, cursor = [], 1
+    for s, e in blocked:
+        if s > cursor:
+            parts.append((cursor, min(s - 1, length)))
+        cursor = max(cursor, e + 1)
+    if cursor <= length:
+        parts.append((cursor, length))
+    return [(s, e) for s, e in parts if e >= s and (e - s + 1) >= min_segment]
+
+
+def entity_table(seqs: pd.DataFrame, topology: dict, min_segment: int = MIN_SEGMENT,
+                 max_parts: int = MAX_PARTS, max_tm_fraction: float = MAX_TM_FRACTION) -> pd.DataFrame:
+    """One row per thing that is actually folded, indexed by its entity name.
+
+    A gene with no signal peptide and no TM segment contributes one entity covering the whole
+    chain. A gene with a mid-chain TM contributes its N-terminal and C-terminal soluble parts as
+    separate entities, so one gene can appear twice in the screen and a predicted interaction can
+    be supported by one part and not the other. Only the `max_parts` largest parts are folded; a
+    gene with more is flagged, not quietly truncated.
+
+    A gene with no topology call is folded whole and flagged, because dropping it would silently
+    shrink the screen, and so is a gene whose TM segments cover most of it.
+    """
+    rows = []
+    for gene, r in seqs.iterrows():
+        seq, L = str(r["sequence"]), int(r["length"])
+        per_res = r.get("plddt_per_residue")
+        t = topology.get(gene)
+        flags = []
+        if t is None:
+            flags.append("no topology call: folded whole")
+            parts, sig, tms = [(1, L)], None, []
+        else:
+            sig, tms = t["signal"], t["tm"]
+            tm_cover = sum(e - s + 1 for s, e in tms)
+            if L and tm_cover / L > max_tm_fraction:
+                flags.append(f"transmembrane over {tm_cover / L:.0%} of the chain")
+            parts = soluble_parts(L, sig, tms, min_segment)
+            if not parts:
+                flags.append("no soluble part of at least "
+                             f"{min_segment} residues survives trimming: nothing folded")
+            if sig and sig[1] / max(L, 1) > 0.5:
+                flags.append("the predicted signal peptide removes most of the chain")
+        order = sorted(parts, key=lambda p: -(p[1] - p[0] + 1))[:max_parts]
+        if len(parts) > max_parts:
+            flags.append(f"{len(parts)} soluble parts; only the {max_parts} largest are folded")
+        for s, e in sorted(order):
+            whole = (s, e) == (1, L)
+            name = f"cf_{gene}" if whole else f"cf_{gene}_{s}_{e}"
+            sub = per_res[s - 1:e] if per_res is not None and not isinstance(per_res, float) else None
+            rows.append({"entity": name, "gene_id": gene, "start": s, "end": e,
+                         "sequence": seq[s - 1:e], "length": e - s + 1,
+                         "plddt": mean_plddt(sub) if sub is not None else float(r["plddt"]),
+                         "part": "whole chain" if whole else
+                                 ("N-terminal part" if s == 1 else
+                                  "C-terminal part" if e == L else "internal part"),
+                         "parts_folded": len(order), "parts_found": len(parts),
+                         "full_length": L, "signal_peptide": f"{sig[0]}-{sig[1]}" if sig else "",
+                         "tm_segments": ";".join(f"{a}-{b}" for a, b in tms),
+                         "n_tm": len(tms), "topology": (t or {}).get("type") or "unknown",
+                         "targeting_peptide": TARGETING_PEPTIDE_STATUS,
+                         "topology_method": TOPOLOGY_METHOD.split(",")[0],
+                         "flags": "; ".join(flags)})
+    T = pd.DataFrame(rows)
+    return T.set_index("entity") if len(T) else T
+
+
+def trimming_table(entities: pd.DataFrame) -> pd.DataFrame:
+    """The audit table: per gene, what the predictor said and what was folded, so every trimmed
+    input is checkable and reversible."""
+    cols = ["gene_id", "full_length", "topology", "signal_peptide", "tm_segments", "n_tm",
+            "part", "start", "end", "length", "plddt", "parts_found", "parts_folded",
+            "targeting_peptide", "topology_method", "flags"]
+    T = entities.reset_index()[["entity"] + cols]
+    T["split"] = T["parts_folded"] > 1
+    return T.sort_values(["gene_id", "start"]).reset_index(drop=True)
+
+
 def chain_name(gene_id: str) -> str:
-    """The AF3 job name of one chain's MSA record."""
-    return f"cf_{gene_id}"
+    """The AF3 job name of one chain's MSA record. An entity name is already in this form."""
+    return gene_id if str(gene_id).startswith("cf_") else f"cf_{gene_id}"
 
 
 def job_name(a: str, b: str) -> str:
-    """The AF3 job name of a pair, order-independent so a pair is never folded twice."""
-    x, y = sorted((a, b))
+    """The AF3 job name of a pair of entities, order-independent so a pair is never folded twice."""
+    x, y = sorted((str(a).removeprefix("cf_"), str(b).removeprefix("cf_")))
     return f"cf_{x}__{y}"
 
 
-def _row(a, b, role, complex_name, note, seqs):
-    return {"job": job_name(a, b), "gene_a": a, "gene_b": b, "role": role, "complex": complex_name,
-            "note": note, "len_a": int(seqs.at[a, "length"]), "len_b": int(seqs.at[b, "length"]),
-            "tokens": int(seqs.at[a, "length"] + seqs.at[b, "length"]),
-            "plddt_a": round(float(seqs.at[a, "plddt"]), 1), "plddt_b": round(float(seqs.at[b, "plddt"]), 1)}
+def entities_of(ents: pd.DataFrame, gene: str) -> list:
+    """The entity names a gene contributes to the screen: one for a soluble chain, two when a
+    transmembrane segment splits it, none when nothing survived trimming."""
+    if "gene_id" not in ents:
+        return [gene] if gene in ents.index else []
+    return list(ents.index[ents["gene_id"] == gene])
 
 
-def predicted_pairs(placements: pd.DataFrame, seqs: pd.DataFrame,
+def _row(a, b, role, complex_name, note, ents):
+    """One queue row. `a` and `b` are ENTITY names: what is folded, not necessarily whole genes."""
+    ga = ents.at[a, "gene_id"] if "gene_id" in ents else a
+    gb = ents.at[b, "gene_id"] if "gene_id" in ents else b
+    pa = ents.at[a, "part"] if "part" in ents else "whole chain"
+    pb = ents.at[b, "part"] if "part" in ents else "whole chain"
+    return {"job": job_name(a, b), "entity_a": a, "entity_b": b, "gene_a": ga, "gene_b": gb,
+            "part_a": pa, "part_b": pb, "role": role, "complex": complex_name, "note": note,
+            "len_a": int(ents.at[a, "length"]), "len_b": int(ents.at[b, "length"]),
+            "tokens": int(ents.at[a, "length"] + ents.at[b, "length"]),
+            "plddt_a": round(float(ents.at[a, "plddt"]), 1),
+            "plddt_b": round(float(ents.at[b, "plddt"]), 1)}
+
+
+def predicted_pairs(placements: pd.DataFrame, ents: pd.DataFrame,
                     anchors: dict | None = None) -> pd.DataFrame:
-    """One pair per placed added member against each anchor of the complex it was placed into.
+    """Every soluble part of a placed added member against every soluble part of each anchor of
+    the complex it was placed into.
 
     `placements` is `place_in_cascade` output joined to its verdict: gene_id, part, confidence,
-    margin, verdict. A row with no part was not placed and is skipped, because there is nothing
-    to fold it against.
+    margin, verdict. A row with no part was not placed and is skipped, because there is nothing to
+    fold it against. A gene that a transmembrane segment splits contributes both parts, so a
+    prediction can be supported by one part and not the other, which is informative and is kept.
     """
     anchors = anchors or COMPLEX_ANCHORS
     rows = []
     for r in placements.to_dict("records"):
         g, part = r["gene_id"], (r.get("part") or "")
-        if not part or part not in anchors or g not in seqs.index:
+        if not part or part not in anchors:
             continue
-        for anchor in anchors[part]:
-            if anchor not in seqs.index or anchor == g:
-                continue
-            rows.append(_row(g, anchor, "predicted", part,
-                             f"{r.get('verdict', '')} placement, confidence {r.get('confidence', float('nan'))}",
-                             seqs) | {"verdict": r.get("verdict", ""),
-                                      "placement_confidence": r.get("confidence", float("nan")),
-                                      "placement_margin": r.get("margin", float("nan"))})
+        for ea in entities_of(ents, g):
+            for anchor in anchors[part]:
+                if anchor == g:
+                    continue
+                for eb in entities_of(ents, anchor):
+                    rows.append(_row(ea, eb, "predicted", part,
+                                     f"{r.get('verdict', '')} placement, confidence "
+                                     f"{r.get('confidence', float('nan'))}", ents)
+                                | {"verdict": r.get("verdict", ""),
+                                   "placement_confidence": r.get("confidence", float("nan")),
+                                   "placement_margin": r.get("margin", float("nan"))})
     return pd.DataFrame(rows)
 
 
-def positive_pairs(seqs: pd.DataFrame, controls=POSITIVE_CONTROLS) -> pd.DataFrame:
-    """The solved known-member contacts, for the pairs whose sequences are available."""
-    rows = [_row(a, b, "positive", part, note, seqs) for a, b, part, note in controls
-            if a in seqs.index and b in seqs.index]
+def positive_pairs(ents: pd.DataFrame, controls=POSITIVE_CONTROLS) -> pd.DataFrame:
+    """The solved known-member contacts, over the soluble parts that survived trimming."""
+    rows = []
+    for a, b, part, note in controls:
+        for ea in entities_of(ents, a):
+            for eb in entities_of(ents, b):
+                rows.append(_row(ea, eb, "positive", part, note, ents))
     return pd.DataFrame(rows)
 
 
-def decoy_pool(members: pd.DataFrame, seqs: pd.DataFrame,
+def decoy_pool(members: pd.DataFrame, ents: pd.DataFrame,
                pathways=NON_MITOCHONDRIAL_PATHWAYS) -> pd.DataFrame:
-    """Known members of the non-mitochondrial pathways, with length and pLDDT, as decoy partners."""
+    """The entities of known members of the non-mitochondrial pathways, as decoy partners. They are
+    trimmed by the same rules as everything else, so the matching below compares like with like."""
     pool = members[members["pathway"].isin(pathways) & (members["status"] == "known")]
-    ids = [g for g in pd.unique(pool["gene_id"]) if g in seqs.index]
-    return seqs.loc[ids]
+    genes = set(pd.unique(pool["gene_id"]))
+    return ents[ents["gene_id"].isin(genes)] if "gene_id" in ents else ents.loc[[]]
 
 
-def compartment_decoys(predicted: pd.DataFrame, pool: pd.DataFrame, seqs: pd.DataFrame,
+def compartment_decoys(predicted: pd.DataFrame, pool: pd.DataFrame, ents: pd.DataFrame,
                        per_pair: int = 1, length_tol: float = 0.35, plddt_tol: float = 20.0,
                        seed: int = 0) -> pd.DataFrame:
-    """For each predicted pair, the same added member against a length- and disorder-matched
-    protein from another compartment.
+    """For each predicted pair, the same added entity against a length- and disorder-matched entity
+    from another compartment.
 
-    Matching is on the partner: within `length_tol` of the anchor's length and `plddt_tol` of its
-    mean pLDDT. When no pool protein matches, the nearest in length is taken and the row says so,
-    rather than dropping the decoy and leaving a predicted pair with no null.
+    Matching is on the TRIMMED partner: within `length_tol` of the anchor entity's folded length
+    and `plddt_tol` of the mean pLDDT over the residues that entity actually contains. Matching on
+    precursor lengths would compare a trimmed predicted pair against an untrimmed null, which is
+    the one thing a matched decoy may not do. When nothing matches, the nearest in length is taken
+    and the row says so, rather than leaving a predicted pair with no null at all.
     """
     rng = np.random.default_rng(seed)
     rows, used = [], set()
+    anchor_ents = {e for part, aa in COMPLEX_ANCHORS.items() for a in aa
+                   for e in entities_of(ents, a)}
     for r in predicted.to_dict("records"):
-        added, anchor = r["gene_a"], r["gene_b"]
-        if added in COMPLEX_ANCHORS.get(r["complex"], ()):  # keep the added member as chain A
+        added, anchor = r["entity_a"], r["entity_b"]
+        if added in anchor_ents and anchor not in anchor_ents:  # keep the added member as chain A
             added, anchor = anchor, added
-        L, P = seqs.at[anchor, "length"], seqs.at[anchor, "plddt"]
+        L, P = ents.at[anchor, "length"], ents.at[anchor, "plddt"]
         d = pool.assign(dl=(pool["length"] - L).abs() / max(L, 1.0),
                         dp=(pool["plddt"] - P).abs())
         fit = d[(d["dl"] <= length_tol) & (d["dp"] <= plddt_tol)]
@@ -202,17 +381,17 @@ def compartment_decoys(predicted: pd.DataFrame, pool: pd.DataFrame, seqs: pd.Dat
         choice = [g for g in fit.index if g != added]
         if not choice:
             continue
-        order = rng.permutation(len(choice))
         taken = 0
-        for i in order:
+        for i in rng.permutation(len(choice)):
             partner = choice[int(i)]
             name = job_name(added, partner)
             if name in used:
                 continue
             used.add(name)
             rows.append(_row(added, partner, "decoy-compartment", r["complex"],
-                             ("length- and pLDDT-matched" if exact else "nearest-length only, no exact match")
-                             + f" non-mitochondrial stand-in for {anchor}", seqs)
+                             ("length- and pLDDT-matched on the trimmed parts" if exact else
+                              "nearest trimmed length only, no exact match")
+                             + f" non-mitochondrial stand-in for {anchor}", ents)
                         | {"matched_to": anchor, "matched_exactly": exact})
             taken += 1
             if taken >= per_pair:
@@ -220,44 +399,48 @@ def compartment_decoys(predicted: pd.DataFrame, pool: pd.DataFrame, seqs: pd.Dat
     return pd.DataFrame(rows)
 
 
-def wrong_complex_decoys(predicted: pd.DataFrame, seqs: pd.DataFrame,
+def wrong_complex_decoys(predicted: pd.DataFrame, ents: pd.DataFrame,
                          anchors: dict | None = None, per_pair: int = 1, seed: int = 0) -> pd.DataFrame:
-    """Each added member against an anchor of a complex it was NOT placed into: same compartment,
-    same kind of subunit, wrong partner."""
+    """Each added entity against an anchor entity of a complex it was NOT placed into: same
+    compartment, same kind of subunit, trimmed the same way, wrong partner."""
     anchors = anchors or COMPLEX_ANCHORS
     rng = np.random.default_rng(seed)
-    rows, used = [], set()
+    rows, used, per_added = [], set(), {}
+    own = {part: {e for a in aa for e in entities_of(ents, a)} for part, aa in anchors.items()}
     for r in predicted.to_dict("records"):
-        added = r["gene_a"] if r["gene_a"] not in anchors.get(r["complex"], ()) else r["gene_b"]
-        other = [a for part, aa in anchors.items() if part != r["complex"] for a in aa
-                 if a in seqs.index and a != added]
+        added = r["entity_a"] if r["entity_a"] not in own.get(r["complex"], set()) else r["entity_b"]
+        other = [e for part, ee in own.items() if part != r["complex"] for e in ee if e != added]
         if not other:
             continue
-        for i in rng.permutation(len(other))[:max(per_pair * 2, 1)]:
+        for i in rng.permutation(len(other)):
+            if per_added.get(added, 0) >= per_pair:
+                break
             partner = other[int(i)]
             name = job_name(added, partner)
             if name in used:
                 continue
             used.add(name)
+            per_added[added] = per_added.get(added, 0) + 1
             rows.append(_row(added, partner, "decoy-wrong-complex", r["complex"],
-                             f"anchor of another respiratory complex, not the one {added} was placed into", seqs))
-            if sum(1 for x in rows if x["gene_a"] == added or x["gene_b"] == added) >= per_pair:
-                break
+                             "anchor of another respiratory complex, not the one "
+                             f"{ents.at[added, 'gene_id'] if 'gene_id' in ents else added} "
+                             "was placed into", ents))
     return pd.DataFrame(rows)
 
 
-def build_queue(placements: pd.DataFrame, members: pd.DataFrame, seqs: pd.DataFrame,
+def build_queue(placements: pd.DataFrame, members: pd.DataFrame, ents: pd.DataFrame,
                 decoys_per_pair: int = 1, wrong_per_pair: int = 1, seed: int = 0) -> pd.DataFrame:
-    """The whole screen as one table: predicted pairs, positive controls and both decoy classes.
+    """The whole screen as one table: predicted pairs, positive controls and both decoy classes,
+    built over the trimmed entities so every arm is trimmed identically.
 
     Duplicate jobs are dropped keeping the first role in `ROLES` order, so a pair that is both a
     predicted pair and a decoy counts as predicted and is never folded twice.
     """
-    pred = predicted_pairs(placements, seqs)
-    pos = positive_pairs(seqs)
-    pool = decoy_pool(members, seqs)
-    dec = compartment_decoys(pred, pool, seqs, per_pair=decoys_per_pair, seed=seed) if len(pred) else pd.DataFrame()
-    wrong = wrong_complex_decoys(pred, seqs, per_pair=wrong_per_pair, seed=seed) if len(pred) else pd.DataFrame()
+    pred = predicted_pairs(placements, ents)
+    pos = positive_pairs(ents)
+    pool = decoy_pool(members, ents)
+    dec = compartment_decoys(pred, pool, ents, per_pair=decoys_per_pair, seed=seed) if len(pred) else pd.DataFrame()
+    wrong = wrong_complex_decoys(pred, ents, per_pair=wrong_per_pair, seed=seed) if len(pred) else pd.DataFrame()
     Q = pd.concat([f for f in (pred, pos, dec, wrong) if len(f)], ignore_index=True)
     Q["role"] = pd.Categorical(Q["role"], categories=ROLES, ordered=True)
     Q = Q.sort_values(["role", "tokens"]).drop_duplicates("job", keep="first").reset_index(drop=True)
@@ -300,10 +483,14 @@ def model_path(job: str, output_root: str = AF3_OUTPUT) -> str | None:
 
 
 def chains_needed(queue: pd.DataFrame) -> list:
-    """Every gene the queue folds, once, longest first: the MSA cost is per chain, not per pair."""
+    """Every ENTITY the queue folds, once, longest first: the MSA cost is per folded chain, not per
+    pair, and a gene split by a transmembrane segment pays for each part separately because the
+    parts are different sequences."""
+    a = "entity_a" if "entity_a" in queue else "gene_a"
+    b = "entity_b" if "entity_b" in queue else "gene_b"
     seen, order = {}, []
     for r in queue.to_dict("records"):
-        for g, L in ((r["gene_a"], r["len_a"]), (r["gene_b"], r["len_b"])):
+        for g, L in ((r[a], r["len_a"]), (r[b], r["len_b"])):
             if g not in seen:
                 seen[g] = L
                 order.append(g)
@@ -507,6 +694,56 @@ def empirical_fdr(scored: pd.DataFrame, score: str = PRIMARY_SCORE, cutoffs=None
     T = pd.DataFrame(rows).sort_values("cutoff", ascending=False).reset_index(drop=True)
     T["q"] = T["fdr"].cummin()
     return T.sort_values("cutoff").reset_index(drop=True)
+
+
+def audit_row(scored: pd.DataFrame, score: str = PRIMARY_SCORE, cutoff: float | None = None,
+              require_pae: bool = True,
+              decoy_roles=("decoy-compartment", "decoy-wrong-complex")) -> pd.DataFrame:
+    """The screen's false discovery rate in the format of the paper's one FDR table.
+
+    Einar wants every rate that can be calculated in one place (`fdr_audit.AUDIT_COLUMNS`), so the
+    decoy-derived rate is written in that shape. One row per decoy arm plus one for both together,
+    because the two arms answer different questions: a compartment-swapped partner asks whether
+    the interface is specific at all, a core subunit of the wrong respiratory complex asks whether
+    it is specific to the *right* complex.
+
+    The rate is the decoy pass rate, which is a binomial share, so `fdr_audit.fdr_from_errors`
+    gives it its Wilson interval and its status unchanged. Its floor of 20 checkable cases is what
+    decides whether the arm yields a rate or only an upper bound: with 8 decoys per arm it is a
+    bound, and saying so is the point of carrying the status through rather than printing a number.
+    """
+    from . import fdr_audit as FA
+
+    pred = scored[scored["role"] == "predicted"]
+    n_pred = int(passes(pred, score, cutoff, require_pae).sum()) if len(pred) else 0
+    cut = cutoff if cutoff is not None else THRESHOLDS["pdockq2_acceptable"][0]
+    rows = []
+    for name in (*decoy_roles, "both decoy arms"):
+        arm = scored[scored["role"].isin(decoy_roles if name == "both decoy arms" else (name,))]
+        if not len(arm):
+            continue
+        k = int(passes(arm, score, cutoff, require_pae).sum())
+        r = FA.fdr_from_errors(k, len(arm))
+        # the share of decoys passing IS the expected false positive rate among the calls, so the
+        # interval carries through unchanged; with no call at all there is no rate to report
+        rows.append({"result": f"co-folding: predicted complex members, null = {name}",
+                     "module": "cofold_screen.empirical_fdr",
+                     "discovery": "a protein placed into a respiratory complex docks into a core "
+                                  f"subunit of it ({score} >= {cut}, inter-chain PAE <= "
+                                  f"{THRESHOLDS['interface_pae_max'][0]:.0f} A)",
+                     "null": ("the same protein folded against a length- and pLDDT-matched protein "
+                              "from a non-mitochondrial pathway" if name == "decoy-compartment" else
+                              "the same protein folded against a core subunit of a respiratory "
+                              "complex it was not placed into" if name == "decoy-wrong-complex" else
+                              "both matched decoy arms pooled"),
+                     "family": "co-folded complex members", "kind": "decoy",
+                     "errors": k, "cases": len(arm), "fdr": r["fdr"], "fdr_lo": r["lo"],
+                     "fdr_hi": r["hi"], "status": r["status"],
+                     "corrected_within": f"not a test: a measured share over {len(arm)} decoy pairs",
+                     "corrected_across": None,
+                     "note": (f"{n_pred} of {len(pred)} predicted pairs pass; pi0 held at 1, so the "
+                              "rate is conservative" + (f"; {r['reason']}" if r["reason"] else ""))})
+    return pd.DataFrame(rows, columns=list(FA.AUDIT_COLUMNS))
 
 
 def sensitivity(scored: pd.DataFrame, score: str = PRIMARY_SCORE, cutoff: float | None = None,

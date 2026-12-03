@@ -42,6 +42,8 @@ OUT_DIR = "/media/carruthers/mnt2/parascape/af3_cofold_2026_12_03"
 PLACEMENTS = "/media/carruthers/mnt2/parascape/paper_figs_v18/fig_metabolism_v1_panelF.csv"
 MEMBERS = "/media/carruthers/mnt2/parascape/paper_figs_v16/fig6_table_S1_pathway_members.csv"
 SEQUENCES = "/media/carruthers/mnt2/parascape/structure_seqs/secondary_structure.parquet"
+#: DeepTMHMM output over this screen's own fold sequences (see cofold_screen.TOPOLOGY_METHOD)
+TOPOLOGY = "/media/carruthers/mnt2/parascape/af3_cofold_2026_12_03/topology/out/TMRs.gff3"
 
 #: Declared RAM for the MSA scope, and the thread count the data pipeline is given. The same
 #: number is the address-space ceiling (see `ensure_msa`), so the step cannot grow past what it
@@ -79,12 +81,22 @@ def sched_run(label: str, threads: int, ram: int, vram: int, prio: str, owner: s
 
 
 # ------------------------------------------------------------------------------------------ build
-def load_inputs(placements: str, members: str, sequences: str):
+def load_inputs(placements: str, members: str, sequences: str, topology: str = TOPOLOGY):
+    """The placement calls, the pathway members, and the ENTITIES that are actually folded.
+
+    The entities are the trimmed parts, not the precursors: an uncleaved targeting presequence or a
+    bare transmembrane helix is hydrophobic and sticks to anything, which would inflate the scores
+    of predicted and decoy pairs alike and destroy the specificity the decoys exist to measure.
+    """
     P = pd.read_csv(placements)
     P = P[P["pathway"] == "ETC / OXPHOS"][["gene_id", "part", "confidence", "margin", "verdict"]]
     M = pd.read_csv(members)
     S = CS.sequence_table(pd.read_parquet(sequences))
-    return P, M, S
+    if not os.path.exists(topology):
+        raise SystemExit(f"no topology calls at {topology}: run DeepTMHMM over "
+                         "topology/chains.fasta first. Folding precursors is refused.")
+    E = CS.entity_table(S, CS.parse_deeptmhmm(topology))
+    return P, M, E
 
 
 def pilot_selection(queue: pd.DataFrame, placements: pd.DataFrame, n_new: int = 10) -> pd.DataFrame:
@@ -118,6 +130,13 @@ def pilot_selection(queue: pd.DataFrame, placements: pd.DataFrame, n_new: int = 
 def cmd_build(a) -> None:
     os.makedirs(a.out, exist_ok=True)
     P, M, S = load_inputs(a.placements, a.members, a.sequences)
+    # the trimming table goes out before the queue, so every folded input is auditable first
+    CS.write_table(CS.trimming_table(S), os.path.join(a.out, "trimming.csv"))
+    flagged = CS.trimming_table(S).query("flags != ''")
+    log(f"trimming: {len(S)} entities from {S['gene_id'].nunique()} genes; "
+        f"{int((S['parts_folded'] > 1).sum())} are parts of a split chain; "
+        f"{len(flagged)} carry a flag needing a decision. Targeting peptides: "
+        f"{CS.TARGETING_PEPTIDE_STATUS}", a.out)
     full = CS.build_queue(P, M, S, decoys_per_pair=a.decoys, wrong_per_pair=a.wrong, seed=a.seed)
     CS.write_queue(full, os.path.join(a.out, "queue_full.csv"))
     pilot = pilot_selection(full, P, n_new=a.pilot_new)
@@ -136,7 +155,10 @@ def cmd_build(a) -> None:
         log(f"  {name} cost at {msa_min:.0f} min/MSA and {fold_min:.1f} min per 1,000 tokens: "
             f"{C.set_index('stage').at['total', 'hours']:.1f} serial hours", a.out)
     CS.done_marker(a.out, "build", {"full": len(full), "pilot": len(pilot),
+                                    "entities": len(S), "genes": int(S["gene_id"].nunique()),
                                     "digest": CS.sequence_digest(S, CS.chains_needed(full)),
+                                    "topology_method": CS.TOPOLOGY_METHOD,
+                                    "targeting_peptide": CS.TARGETING_PEPTIDE_STATUS,
                                     "placements": a.placements, "members": a.members})
 
 
@@ -162,8 +184,8 @@ def measured_rates(directory: str, msa_default: float, fold_default: float):
 
 
 # -------------------------------------------------------------------------------------------- run
-def ensure_msa(gene: str, seqs: pd.DataFrame, directory: str, ram_gb: int = MSA_RAM_GB) -> bool:
-    """Compute one chain's MSA record if it is not already on disk. Paid once per chain.
+def ensure_msa(gene: str, ents: pd.DataFrame, directory: str, ram_gb: int = MSA_RAM_GB) -> bool:
+    """Compute one ENTITY's MSA record if it is not already on disk. Paid once per folded chain.
 
     `ram_gb` is both the scheduler reservation and the address-space ceiling, so the step cannot
     grow past what it reserved. Lowering it lets the step start sooner on a full machine at the
@@ -176,7 +198,7 @@ def ensure_msa(gene: str, seqs: pd.DataFrame, directory: str, ram_gb: int = MSA_
     inp = os.path.join(directory, "inputs", f"{name}.json")
     os.makedirs(os.path.dirname(inp), exist_ok=True)
     with open(inp, "w") as fh:
-        json.dump(CS.chain_input(gene, seqs.at[gene, "sequence"]), fh)
+        json.dump(CS.chain_input(gene, ents.at[gene, "sequence"]), fh)
     cap_kb = ram_gb * 1024 * 1024
     base = (f"{PY} {RUN_AF3} --json_path={inp} --db_dir={AF3}/public_databases"
             f" --model_dir={AF3}/models --output_dir={AF3}/af_output --force_output_dir=true"
@@ -189,7 +211,7 @@ def ensure_msa(gene: str, seqs: pd.DataFrame, directory: str, ram_gb: int = MSA_
         dt = time.time() - t0
         ok = CS.chain_record(gene) is not None
         record(directory, {"stage": "msa", "chain": name, "gene": gene,
-                           "length": int(seqs.at[gene, "length"]), "seconds": round(dt, 1),
+                           "length": int(ents.at[gene, "length"]), "seconds": round(dt, 1),
                            "rc": rc if ok else (rc or 1), "paired_msa": "dummy" if extra else "uniprot"})
         if ok:
             log(f"[MSA] {name} {dt / 60:.1f} min ({'dummy' if extra else 'uniprot'} pairing)", directory)
@@ -199,21 +221,21 @@ def ensure_msa(gene: str, seqs: pd.DataFrame, directory: str, ram_gb: int = MSA_
     return False
 
 
-def fold_pair(row: dict, seqs: pd.DataFrame, directory: str, seeds: int,
+def fold_pair(row: dict, ents: pd.DataFrame, directory: str, seeds: int,
               msa_ram_gb: int = MSA_RAM_GB) -> str:
-    """Fold one pair from the two chains' finished MSA records. Already on disk means done."""
+    """Fold one pair from the two entities' finished MSA records. Already on disk means done."""
     job = row["job"]
     if CS.model_path(job):
         return "done"
     recs = {}
-    for g in (row["gene_a"], row["gene_b"]):
-        if not ensure_msa(g, seqs, directory, msa_ram_gb):
+    for g in (row["entity_a"], row["entity_b"]):
+        if not ensure_msa(g, ents, directory, msa_ram_gb):
             return "msa_failed"
         recs[g] = CS.chain_record(g)
     pj = os.path.join(directory, "inputs", f"{job}.json")
     os.makedirs(os.path.dirname(pj), exist_ok=True)
     with open(pj, "w") as fh:
-        json.dump(CS.pair_input(job, recs[row["gene_a"]], recs[row["gene_b"]], seeds=seeds), fh)
+        json.dump(CS.pair_input(job, recs[row["entity_a"]], recs[row["entity_b"]], seeds=seeds), fh)
     tok = int(row["tokens"])
     ram = 10 if tok <= 500 else (16 if tok <= 1500 else 24)
     vram = 6 if tok <= 500 else (12 if tok <= 1500 else 20)
@@ -279,6 +301,30 @@ def cmd_score(a) -> None:
                    os.path.join(a.out, f"scores_{a.queue}.csv"))
     CS.write_table(CS.summary(sc), os.path.join(a.out, f"summary_{a.queue}.csv"))
     CS.write_table(CS.empirical_fdr(sc), os.path.join(a.out, f"fdr_{a.queue}.csv"))
+    # the same rate in the format of the paper's single FDR table, one row per decoy arm
+    CS.write_table(CS.audit_row(sc), os.path.join(a.out, f"fdr_audit_rows_{a.queue}.csv"))
+    # the sensitivity check comes first in the report, so it is logged first: a screen that finds
+    # nothing cannot be read until the solved contacts say the screen can find anything
+    pos = CS.verdict(sc)[CS.verdict(sc)["role"] == "positive"]
+    if len(pos):
+        CS.write_table(pos[["job", "note", "complex", CS.PRIMARY_SCORE, "pdockq", "iptm", "ptm",
+                            "interface_pae", "n_contacts", "interface_plddt", "lis",
+                            "verdict_cofold"]].sort_values(CS.PRIMARY_SCORE, ascending=False),
+                       os.path.join(a.out, f"positive_controls_{a.queue}.csv"))
+    # the predicted pairs against each decoy arm separately: the wrong-complex arm asks whether
+    # the atlas put the protein in the RIGHT complex, not merely somewhere in the chain
+    arms = CS.summary(sc)
+    CS.write_table(arms, os.path.join(a.out, f"by_arm_{a.queue}.csv"))
+    # the genes whose placement contradicts their ToxoDB annotation, one row each: docking argues
+    # they are members despite the annotation, not docking argues they are neighbours of the chain
+    conf = CS.verdict(sc)
+    conf = conf[(conf["role"] == "predicted") & (conf.get("verdict") == "likely wrong")]
+    if len(conf):
+        CS.write_table(conf[["job", "gene_a", "gene_b", "complex", "placement_confidence",
+                             "placement_margin", CS.PRIMARY_SCORE, "pdockq", "iptm",
+                             "interface_pae", "n_contacts", "interface_plddt", "verdict_cofold"]]
+                       .sort_values(CS.PRIMARY_SCORE, ascending=False),
+                       os.path.join(a.out, f"conflicting_genes_{a.queue}.csv"))
     sens = CS.sensitivity(sc)
     thr = pd.DataFrame([{"name": k, "cutoff": v[0], "source": v[1]} for k, v in CS.THRESHOLDS.items()])
     CS.write_table(thr, os.path.join(a.out, "thresholds.csv"))
@@ -289,10 +335,17 @@ def cmd_score(a) -> None:
                                                     for g in CS.chains_needed(full)),
                                     pairs_done=int(len(full) - len(CS.pending(full)))),
                    os.path.join(a.out, "cost_full.csv"))
-    log(f"scored {len(sc)}/{len(Q)} pairs; positive controls recovered "
-        f"{sens['recovered']}/{sens['positives']}; measured {msa_min:.1f} min/MSA, "
-        f"{fold_min:.2f} min per 1,000 tokens", a.out)
-    log("  " + CS.summary(sc).to_string(index=False).replace("\n", "\n  "), a.out)
+    log(f"scored {len(sc)}/{len(Q)} pairs. POSITIVE CONTROLS FIRST: recovered "
+        f"{sens['recovered']}/{sens['positives']} of the solved contacts. Measured "
+        f"{msa_min:.1f} min/MSA, {fold_min:.2f} min per 1,000 tokens", a.out)
+    log("  per arm:\n  " + arms.to_string(index=False).replace("\n", "\n  "), a.out)
+    if len(conf):
+        log("  conflicting genes:\n  "
+            + conf[["gene_a", "complex", CS.PRIMARY_SCORE, "iptm", "interface_pae",
+                    "verdict_cofold"]].to_string(index=False).replace("\n", "\n  "), a.out)
+    log("  FDR for the paper table:\n  "
+        + CS.audit_row(sc)[["result", "errors", "cases", "fdr", "fdr_hi", "status"]]
+        .to_string(index=False).replace("\n", "\n  "), a.out)
     CS.done_marker(a.out, f"score_{a.queue}", {"scored": int(len(sc)), **sens,
                                                "msa_minutes": msa_min, "fold_minutes_per_1k": fold_min})
 

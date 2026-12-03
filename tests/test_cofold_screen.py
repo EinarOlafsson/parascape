@@ -16,6 +16,16 @@ def _seqs(spec):
     return CS.sequence_table(pd.DataFrame(rows))
 
 
+def _e(*names):
+    """Entity names of whole-chain genes, which is how the entity table keys them."""
+    return [f"cf_{n}" for n in names]
+
+
+def _ents(spec, topology=None):
+    """The entity table: what is actually folded. With no topology every gene folds whole."""
+    return CS.entity_table(_seqs(spec), topology or {})
+
+
 ANCHORS = {"ATP synthase": ["anchorATP"], "complex IV": ["anchorIV"]}
 
 
@@ -34,50 +44,52 @@ def test_sequence_table_drops_genes_without_a_sequence_and_means_the_plddt():
 
 
 def test_predicted_pairs_skip_unplaced_genes_and_pair_with_the_assigned_anchor():
-    S = _seqs({"added1": (100, 50), "added2": (120, 50), "anchorATP": (500, 60), "anchorIV": (300, 60)})
+    S = _ents({"added1": (100, 50), "added2": (120, 50), "anchorATP": (500, 60), "anchorIV": (300, 60)})
     P = pd.DataFrame([{"gene_id": "added1", "part": "ATP synthase", "confidence": 0.7, "margin": 0.03, "verdict": "new"},
                       {"gene_id": "added2", "part": "", "confidence": np.nan, "margin": np.nan, "verdict": "new"},
                       {"gene_id": "added2", "part": "complex IV", "confidence": 0.5, "margin": 0.01, "verdict": "likely wrong"}])
     Q = CS.predicted_pairs(P, S, anchors=ANCHORS)
     assert len(Q) == 2
     assert set(Q["job"]) == {CS.job_name("added1", "anchorATP"), CS.job_name("added2", "anchorIV")}
+    assert set(Q["gene_a"]) == {"added1", "added2"} and set(Q["part_a"]) == {"whole chain"}
     assert Q["tokens"].tolist() == [600, 420]
     # an unplaced row contributes nothing: there is nothing to fold it against
     assert not (Q["complex"] == "").any()
 
 
 def test_predicted_pairs_ignore_a_complex_with_no_anchor():
-    S = _seqs({"added1": (100, 50), "anchorATP": (500, 60)})
+    S = _ents({"added1": (100, 50), "anchorATP": (500, 60)})
     P = pd.DataFrame([{"gene_id": "added1", "part": "complex I", "confidence": 0.9, "margin": 0.1, "verdict": "new"}])
     assert len(CS.predicted_pairs(P, S, anchors=ANCHORS)) == 0
 
 
 def test_compartment_decoys_hold_the_added_gene_and_match_the_partner_on_length_and_disorder():
-    S = _seqs({"added1": (100, 50), "anchorATP": (500, 60),
+    S = _ents({"added1": (100, 50), "anchorATP": (500, 60),
                "good": (520, 62), "wrong_length": (90, 60), "wrong_plddt": (500, 10)})
     P = CS.predicted_pairs(
         pd.DataFrame([{"gene_id": "added1", "part": "ATP synthase", "confidence": 0.7, "margin": 0.0, "verdict": "new"}]),
         S, anchors=ANCHORS)
-    pool = S.loc[["good", "wrong_length", "wrong_plddt"]]
+    pool = S.loc[_e("good", "wrong_length", "wrong_plddt")]
     D = CS.compartment_decoys(P, pool, S, per_pair=1, seed=0)
     assert len(D) == 1
     r = D.iloc[0]
     assert {r["gene_a"], r["gene_b"]} == {"added1", "good"}      # only "good" matches both tolerances
-    assert r["role"] == "decoy-compartment" and bool(r["matched_exactly"]) and r["matched_to"] == "anchorATP"
+    assert r["role"] == "decoy-compartment" and bool(r["matched_exactly"])
+    assert r["matched_to"] == "cf_anchorATP"
 
 
 def test_compartment_decoys_fall_back_to_nearest_length_and_say_so():
-    S = _seqs({"added1": (100, 50), "anchorATP": (500, 60), "only": (480, 10)})
+    S = _ents({"added1": (100, 50), "anchorATP": (500, 60), "only": (480, 10)})
     P = CS.predicted_pairs(
         pd.DataFrame([{"gene_id": "added1", "part": "ATP synthase", "confidence": 0.7, "margin": 0.0, "verdict": "new"}]),
         S, anchors=ANCHORS)
-    D = CS.compartment_decoys(P, S.loc[["only"]], S, per_pair=1, seed=0)
+    D = CS.compartment_decoys(P, S.loc[_e("only")], S, per_pair=1, seed=0)
     assert len(D) == 1 and not bool(D.iloc[0]["matched_exactly"])
     assert "no exact match" in D.iloc[0]["note"]
 
 
 def test_wrong_complex_decoys_use_an_anchor_of_another_complex():
-    S = _seqs({"added1": (100, 50), "anchorATP": (500, 60), "anchorIV": (300, 60)})
+    S = _ents({"added1": (100, 50), "anchorATP": (500, 60), "anchorIV": (300, 60)})
     P = CS.predicted_pairs(
         pd.DataFrame([{"gene_id": "added1", "part": "ATP synthase", "confidence": 0.7, "margin": 0.0, "verdict": "new"}]),
         S, anchors=ANCHORS)
@@ -87,7 +99,7 @@ def test_wrong_complex_decoys_use_an_anchor_of_another_complex():
 
 
 def test_build_queue_has_every_role_once_per_pair_and_keeps_predicted_over_decoy():
-    S = _seqs({"added1": (100, 50), "anchorATP": (500, 60), "anchorIV": (300, 60),
+    S = _ents({"added1": (100, 50), "anchorATP": (500, 60), "anchorIV": (300, 60),
                "gly1": (505, 58), "gly2": (300, 61), "p1": (200, 70), "p2": (210, 70)})
     P = pd.DataFrame([{"gene_id": "added1", "part": "ATP synthase", "confidence": 0.7, "margin": 0.0, "verdict": "new"}])
     members = pd.DataFrame([{"gene_id": "gly1", "pathway": "glycolysis", "status": "known"},
@@ -96,7 +108,7 @@ def test_build_queue_has_every_role_once_per_pair_and_keeps_predicted_over_decoy
     controls = [("p1", "p2", "ATP synthase", "a solved contact")]
     pos = CS.positive_pairs(S, controls)
     pool = CS.decoy_pool(members, S)
-    assert set(pool.index) == {"gly1", "gly2"}          # the ETC member is not a decoy partner
+    assert set(pool.index) == set(_e("gly1", "gly2"))   # the ETC member is not a decoy partner
     Q = pd.concat([CS.predicted_pairs(P, S, anchors=ANCHORS), pos,
                    CS.compartment_decoys(CS.predicted_pairs(P, S, anchors=ANCHORS), pool, S, seed=0),
                    CS.wrong_complex_decoys(CS.predicted_pairs(P, S, anchors=ANCHORS), S, anchors=ANCHORS, seed=0)],
@@ -106,7 +118,7 @@ def test_build_queue_has_every_role_once_per_pair_and_keeps_predicted_over_decoy
 
 
 def test_build_queue_end_to_end_deduplicates_and_covers_the_chain_list():
-    S = _seqs({"a1": (100, 50), "a2": (140, 45), "TGME49_204400": (577, 33), "TGME49_226590": (299, 29),
+    S = _ents({"a1": (100, 50), "a2": (140, 45), "TGME49_204400": (577, 33), "TGME49_226590": (299, 29),
                "gly1": (560, 35), "gly2": (300, 30)})
     P = pd.DataFrame([{"gene_id": "a1", "part": "ATP synthase", "confidence": 0.7, "margin": 0.0, "verdict": "new"},
                       {"gene_id": "a2", "part": "complex IV", "confidence": 0.6, "margin": 0.0, "verdict": "likely wrong"}])
@@ -119,7 +131,7 @@ def test_build_queue_end_to_end_deduplicates_and_covers_the_chain_list():
     assert set(chains) <= set(S.index)
     assert chains == sorted(chains, key=lambda g: -S.at[g, "length"])   # longest first
     # every gene in the queue appears in the chain list exactly once
-    inq = set(Q["gene_a"]) | set(Q["gene_b"])
+    inq = set(Q["entity_a"]) | set(Q["entity_b"])
     assert set(chains) == inq and len(chains) == len(inq)
 
 
@@ -158,9 +170,9 @@ def test_pending_and_chain_record_read_the_output_folder(tmp_path):
 def test_done_marker_and_digest_are_stable(tmp_path):
     p = CS.done_marker(str(tmp_path), "step", {"n": 1})
     assert json.load(open(p))["n"] == 1
-    S = _seqs({"a": (3, 50), "b": (3, 50)})
-    assert CS.sequence_digest(S, ["a", "b"]) == CS.sequence_digest(S, ["b", "a"])
-    assert CS.sequence_digest(S, ["a"]) != CS.sequence_digest(S, ["a", "b"])
+    S = _ents({"a": (3, 50), "b": (3, 50)})
+    assert CS.sequence_digest(S, _e("a", "b")) == CS.sequence_digest(S, _e("b", "a"))
+    assert CS.sequence_digest(S, _e("a")) != CS.sequence_digest(S, _e("a", "b"))
 
 
 # ---------------------------------------------------------------------------- scoring maths
@@ -313,3 +325,194 @@ def test_real_anchors_and_controls_are_internally_consistent():
         assert any(x in aa or y in aa for x, y in pairs), part
     assert "ETC / OXPHOS" not in CS.NON_MITOCHONDRIAL_PATHWAYS
     assert anchor_ids.isdisjoint(set(CS.NON_MITOCHONDRIAL_PATHWAYS))
+
+
+# ------------------------------------------------------------------- the paper's one FDR table
+def test_audit_row_matches_the_fdr_table_columns_and_reports_one_row_per_decoy_arm():
+    from parascape import fdr_audit as FA
+    rows = ([{"role": "predicted", "pdockq2": 0.6, "interface_pae": 3.0, "iptm": 0.9}] * 8
+            + [{"role": "decoy-compartment", "pdockq2": 0.02, "interface_pae": 30.0, "iptm": 0.1}] * 8
+            + [{"role": "decoy-wrong-complex", "pdockq2": 0.02, "interface_pae": 30.0, "iptm": 0.1}] * 8)
+    T = CS.audit_row(pd.DataFrame(rows))
+    assert list(T.columns) == list(FA.AUDIT_COLUMNS)
+    assert list(T["result"].str.contains("decoy")) == [True, True, True]
+    assert set(T["kind"]) == {"decoy"} and set(T["family"]) == {"co-folded complex members"}
+    # 8 decoys per arm is below the audit module's floor, so an arm is a bound, not a rate
+    assert T.loc[0, "cases"] == 8 and T.loc[0, "status"] == "cannot be estimated"
+    assert T.loc[2, "cases"] == 16            # both arms pooled, still below the floor
+    assert (T["errors"] == 0).all() and (T["fdr"] == 0).all() and (T["fdr_hi"] > 0).all()
+    assert "pi0 held at 1" in T.loc[0, "note"]
+
+
+def test_audit_row_states_a_rate_once_there_are_enough_decoys_that_fail():
+    """The status is the audit module's rule, not a number this screen talks itself into.
+
+    A 25 % decoy pass rate needs about a hundred decoys before its Wilson interval is narrow
+    enough to count as an estimate; at forty it is 14-40 % and the audit module calls it
+    unestimable. That is the honest answer, and it is why the pilot's sixteen decoys give a bound.
+    """
+    from parascape import fdr_audit as FA
+    rows = ([{"role": "predicted", "pdockq2": 0.6, "interface_pae": 3.0, "iptm": 0.9}] * 30
+            + [{"role": "decoy-compartment", "pdockq2": 0.6, "interface_pae": 3.0, "iptm": 0.9}] * 25
+            + [{"role": "decoy-compartment", "pdockq2": 0.01, "interface_pae": 30.0, "iptm": 0.1}] * 75)
+    T = CS.audit_row(pd.DataFrame(rows), decoy_roles=("decoy-compartment",))
+    r = T[T["result"].str.contains("decoy-compartment")].iloc[0]
+    assert r["cases"] == 100 and r["errors"] == 25
+    # forty decoys at the same rate would NOT clear the module's interval-width rule
+    thin = ([{"role": "predicted", "pdockq2": 0.6, "interface_pae": 3.0, "iptm": 0.9}] * 30
+            + [{"role": "decoy-compartment", "pdockq2": 0.6, "interface_pae": 3.0, "iptm": 0.9}] * 10
+            + [{"role": "decoy-compartment", "pdockq2": 0.01, "interface_pae": 30.0, "iptm": 0.1}] * 30)
+    assert CS.audit_row(pd.DataFrame(thin), decoy_roles=("decoy-compartment",)).loc[0, "status"] \
+        == "cannot be estimated"
+    assert r["fdr"] == pytest.approx(0.25, abs=1e-9)          # the decoy pass rate is the FDR
+    assert r["fdr_lo"] < r["fdr"] < r["fdr_hi"] and r["status"] == "estimated"
+    # and it agrees with the standalone estimator at the same cutoff
+    F = CS.empirical_fdr(pd.DataFrame(rows), cutoffs=[CS.THRESHOLDS["pdockq2_acceptable"][0]],
+                         decoy_roles=("decoy-compartment",))
+    assert F.loc[0, "fdr"] == pytest.approx(r["fdr"], abs=1e-9)
+    assert list(T.columns) == list(FA.AUDIT_COLUMNS)
+
+
+# ---------------------------------------------- trimming: what of a protein is actually folded
+def test_parse_deeptmhmm_reads_the_gff3_it_really_writes(tmp_path):
+    """DeepTMHMM writes `id \\t region \\t start \\t end` with four trailing empty fields, '#'
+    comments and '//' separators, 1-based inclusive, and names a barrel strand 'Beta sheet'."""
+    p = tmp_path / "TMRs.gff3"
+    p.write_text("##gff-version 3\n"
+                 "# g1 Length: 100\n# g1 Number of predicted TMRs: 2\n"
+                 "g1\tsignal\t1\t20\t\t\t\t\n"
+                 "g1\toutside\t21\t40\t\t\t\t\n"
+                 "g1\tTMhelix\t41\t60\t\t\t\t\n"
+                 "g1\tinside\t61\t80\t\t\t\t\n"
+                 "g1\tTMhelix\t81\t95\t\t\t\t\n"
+                 "g1\toutside\t96\t100\t\t\t\t\n"
+                 "//\n"
+                 "# g2 Length: 50\n"
+                 "g2\tBeta sheet\t10\t20\t\t\t\t\n"
+                 "g2\tinside\t21\t50\t\t\t\t\n")
+    t = CS.parse_deeptmhmm(str(p))
+    assert t["g1"] == {"type": "SP+TM", "signal": (1, 20), "tm": [(41, 60), (81, 95)]}
+    assert t["g2"]["tm"] == [(10, 20)] and t["g2"]["signal"] is None and t["g2"]["type"] == "TM"
+    # the inside/outside regions are never taken as blocked, they ARE the soluble stretches
+    assert all(r[0] >= 1 for r in t["g1"]["tm"])
+
+
+def test_soluble_parts_splits_a_chain_at_a_middle_transmembrane_segment():
+    # 300 residues, one TM in the middle: an N-terminal and a C-terminal entity, as Einar asked
+    assert CS.soluble_parts(300, None, [(140, 160)]) == [(1, 139), (161, 300)]
+    # the signal peptide goes with everything before its end, not only its own span
+    assert CS.soluble_parts(300, (1, 25), [(140, 160)]) == [(26, 139), (161, 300)]
+    # a short stub between two TM segments is dropped: too short for an interface, and sticky
+    assert CS.soluble_parts(300, None, [(100, 120), (131, 150)]) == [(1, 99), (151, 300)]
+    # a C-terminal anchor leaves only the N-terminal part
+    assert CS.soluble_parts(400, None, [(370, 390)]) == [(1, 369)]
+    # nothing survives a chain that is almost all membrane
+    assert CS.soluble_parts(60, None, [(5, 25), (30, 55)]) == []
+    # a soluble chain is one whole entity
+    assert CS.soluble_parts(200, None, []) == [(1, 200)]
+
+
+def test_entity_table_folds_whole_soluble_chains_and_splits_transmembrane_ones():
+    S = _seqs({"sol": (200, 80), "split": (300, 70), "anchored": (400, 60)})
+    topo = {"sol": {"type": "GLOB", "signal": None, "tm": []},
+            "split": {"type": "TM", "signal": None, "tm": [(140, 160)]},
+            "anchored": {"type": "TM", "signal": (1, 22), "tm": [(370, 390)]}}
+    E = CS.entity_table(S, topo)
+    assert list(E.index) == ["cf_sol", "cf_split_1_139", "cf_split_161_300", "cf_anchored_23_369"]
+    assert E.at["cf_sol", "part"] == "whole chain"
+    assert E.at["cf_split_1_139", "part"] == "N-terminal part"
+    assert E.at["cf_split_161_300", "part"] == "C-terminal part"
+    assert E.at["cf_split_1_139", "length"] == 139 and E.at["cf_split_161_300", "length"] == 140
+    # the folded sequence really is the substring, so the coordinates are reversible
+    assert E.at["cf_anchored_23_369", "sequence"] == "A" * 347
+    assert E.at["cf_anchored_23_369", "signal_peptide"] == "1-22"
+    assert E.at["cf_split_1_139", "tm_segments"] == "140-160"
+    # one gene, two entities, and both know they came from it
+    assert CS.entities_of(E, "split") == ["cf_split_1_139", "cf_split_161_300"]
+    assert set(E["gene_id"]) == {"sol", "split", "anchored"}
+    # and every entity records that no targeting peptide was removed, because none was predicted
+    assert all(CS.TARGETING_PEPTIDE_STATUS == v for v in E["targeting_peptide"])
+
+
+def test_entity_plddt_is_the_mean_over_the_residues_that_part_contains():
+    rows = [{"gene_id": "g", "sequence": "A" * 100, "length": 100,
+             "plddt": [10.0] * 40 + [50.0] * 20 + [90.0] * 40}]
+    S = CS.sequence_table(pd.DataFrame(rows))
+    E = CS.entity_table(S, {"g": {"type": "TM", "signal": None, "tm": [(41, 60)]}})
+    assert E.at["cf_g_1_40", "plddt"] == pytest.approx(10.0)
+    assert E.at["cf_g_61_100", "plddt"] == pytest.approx(90.0)
+    # the precursor mean is 50, which describes neither part
+    assert S.at["g", "plddt"] == pytest.approx(50.0)
+
+
+def test_entity_table_flags_the_edge_cases_instead_of_guessing():
+    S = _seqs({"mostly_tm": (60, 60), "many": (600, 60), "nosol": (50, 60), "untyped": (100, 60)})
+    topo = {"mostly_tm": {"type": "TM", "signal": None, "tm": [(5, 25), (30, 55)]},
+            "many": {"type": "TM", "signal": None,
+                     "tm": [(80, 100), (190, 210), (300, 320), (420, 440)]},
+            "nosol": {"type": "SP", "signal": (1, 45), "tm": []}}
+    E = CS.entity_table(S, topo)
+    T = CS.trimming_table(E)
+    # a chain that is mostly membrane leaves nothing and says both things
+    assert "mostly_tm" not in set(E["gene_id"])
+    # four TM segments give five stretches; only the two largest are folded, and it is flagged
+    many = T[T["gene_id"] == "many"]
+    assert len(many) == 2 and many["parts_found"].iloc[0] == 5
+    assert "only the 2 largest are folded" in many["flags"].iloc[0]
+    assert many["split"].all()
+    # a gene with no topology call is folded whole rather than dropped, and flagged
+    un = T[T["gene_id"] == "untyped"]
+    assert len(un) == 1 and un["length"].iloc[0] == 100
+    assert "no topology call" in un["flags"].iloc[0]
+    # nothing is silently invented for the genes that vanished
+    assert "nosol" not in set(E["gene_id"])
+
+
+def test_trimming_table_is_auditable_and_reversible():
+    S = _seqs({"split": (300, 70)})
+    E = CS.entity_table(S, {"split": {"type": "TM", "signal": None, "tm": [(140, 160)]}})
+    T = CS.trimming_table(E)
+    for col in ("gene_id", "full_length", "topology", "signal_peptide", "tm_segments", "n_tm",
+                "part", "start", "end", "length", "parts_found", "parts_folded",
+                "targeting_peptide", "topology_method", "flags", "split"):
+        assert col in T.columns, col
+    # start/end against full_length is all a reader needs to reconstruct what was folded
+    assert (T["end"] <= T["full_length"]).all() and (T["start"] >= 1).all()
+    assert T["split"].all() and len(T) == 2
+
+
+def test_both_decoy_arms_are_trimmed_the_same_way_and_matched_on_trimmed_lengths():
+    """The decoy must be matched to what was FOLDED. Matching on precursor lengths would compare a
+    trimmed predicted pair against an untrimmed null, which breaks the comparison."""
+    S = _seqs({"added": (120, 60), "anchorATP": (500, 60), "anchorIV": (300, 60),
+               "gly_precursor_match": (505, 60), "gly_trimmed_match": (900, 60)})
+    # the anchor is split by a TM, so its folded part is 250 long, not 500
+    topo = {"anchorATP": {"type": "TM", "signal": None, "tm": [(251, 271)]},
+            "gly_trimmed_match": {"type": "TM", "signal": None, "tm": [(241, 261)]}}
+    E = CS.entity_table(S, topo)
+    P = CS.predicted_pairs(
+        pd.DataFrame([{"gene_id": "added", "part": "ATP synthase", "confidence": 0.7,
+                       "margin": 0.0, "verdict": "new"}]), E, anchors=ANCHORS)
+    anchor_ent = [e for e in P["entity_b"]][0]
+    assert E.at[anchor_ent, "length"] == 250
+    pool = E.loc[[e for e in E.index if E.at[e, "gene_id"].startswith("gly")]]
+    D = CS.compartment_decoys(P, pool, E, per_pair=1, seed=0)
+    # the 900-residue precursor whose folded part is 240 wins over the 505-residue whole chain
+    assert set(D["gene_b"]) == {"gly_trimmed_match"}
+    assert E.at[D.iloc[0]["entity_b"], "length"] == 240
+    assert bool(D.iloc[0]["matched_exactly"])
+    # and no arm carries an untrimmed chain
+    W = CS.wrong_complex_decoys(P, E, anchors=ANCHORS, per_pair=1, seed=0)
+    for F in (P, D, W):
+        for col in ("entity_a", "entity_b"):
+            assert all(e in E.index for e in F[col])
+
+
+def test_a_split_gene_contributes_both_parts_to_the_predicted_arm():
+    S = _seqs({"added": (300, 60), "anchorATP": (500, 60)})
+    E = CS.entity_table(S, {"added": {"type": "TM", "signal": None, "tm": [(140, 160)]}})
+    P = CS.predicted_pairs(
+        pd.DataFrame([{"gene_id": "added", "part": "ATP synthase", "confidence": 0.7,
+                       "margin": 0.0, "verdict": "likely wrong"}]), E, anchors=ANCHORS)
+    assert len(P) == 2 and set(P["part_a"]) == {"N-terminal part", "C-terminal part"}
+    assert set(P["gene_a"]) == {"added"} and not P["job"].duplicated().any()
