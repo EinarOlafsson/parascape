@@ -25,7 +25,9 @@ import sys
 import matplotlib.pyplot as plt
 import pandas as pd
 
-PAPER = "/media/carruthers/mnt3/claude/parascape-paper"
+#: The paper repository. Overridable so that a test can point the whole module at a scratch copy
+#: of one figure folder rather than at the real deposit.
+PAPER = os.environ.get("PARASCAPE_PAPER", "/media/carruthers/mnt3/claude/parascape-paper")
 #: Every panel of the twelve reads this release. The numbers folded in on 2026-12-03 come from
 #: 0.0.14.0 plus two feature families built after it, so each legend states its release per panel
 #: (Einar, 2026-12-03: a mixed-release paper must be visible, not hidden).
@@ -33,8 +35,37 @@ RELEASE = "0.0.13.1-hostslots"
 GAP_MM = 4.0
 
 
-def figure_dir(n: int) -> str:
-    return os.path.join(PAPER, "main_figures", f"figure_{n}")
+#: Where a figure folder may live. A main figure is named by its number; a supplementary or
+#: development figure is named in full (`supplementary_figure_6b`), so both an int and a name
+#: reach the same functions and nothing needs a second copy of the compose code.
+FIGURE_FOLDERS = ("main_figures", "supplementary_figures", "development_figures")
+
+
+def figure_name(n) -> str:
+    """`12` -> `figure_12`; a name is already a name."""
+    return f"figure_{n}" if isinstance(n, int) or str(n).isdigit() else str(n)
+
+
+def figure_dir(n) -> str:
+    """The folder holding a figure's panels, layout and composed files."""
+    name = figure_name(n)
+    for folder in FIGURE_FOLDERS:
+        path = os.path.join(PAPER, folder, name)
+        if os.path.isdir(path):
+            return path
+    return os.path.join(PAPER, "main_figures", name)      # a figure being created
+
+
+def layout_path(n) -> str:
+    """The recorded placement of a figure's panels."""
+    return os.path.join(figure_dir(n), f"{figure_name(n)}_layout.json")
+
+
+def panel_pdfs(n) -> list:
+    """Every panel PDF the layout places, in the layout's order."""
+    lay = json.load(open(layout_path(n)))
+    return [os.path.join(figure_dir(n), f"panel_{p['letter']}", f"panel_{p['letter']}.pdf")
+            for p in lay["panels"]]
 
 
 def write_panel(n: int, letter: str, fig, data, stats, sources=(), source_files=()) -> None:
@@ -78,7 +109,7 @@ def add_panel(n: int, letter: str, beside: str | None = None) -> None:
     result of figure 11) must not move the panels already drawn, so the new panel goes in a row of
     its own at the bottom and every existing entry is left exactly as it is.
     """
-    path = os.path.join(figure_dir(n), f"figure_{n}_layout.json")
+    path = layout_path(n)
     lay = json.load(open(path))
     if any(p["letter"] == letter for p in lay["panels"]):
         print(f"  layout: panel {letter} already placed")
@@ -133,18 +164,39 @@ def _letter_overlay(lay: dict, path: str) -> None:
     plt.close(fig)
 
 
-def compose(n: int) -> None:
+def panel_placement(lay: dict, p: dict, src_w: float, src_h: float) -> tuple:
+    """Where one panel's page lands on the composed page, in PDF points.
+
+    Returns `(k, x, y)`: the keep-proportion scale and the translation in PDF coordinates, which
+    count from the BOTTOM left while the layout counts from the TOP left. One function, because
+    `compose` places the panel by these numbers and `scripts/paper_audit.py` crops the composed
+    page by them to check that the panel really is there.
+    """
+    pt = 72.0 / 25.4
+    H = lay["height_mm"] * pt
+    k = min(p["w_mm"] * pt / src_w, p["h_mm"] * pt / src_h)
+    x = p["x_mm"] * pt + (p["w_mm"] * pt - src_w * k) / 2.0
+    y = H - p["top_mm"] * pt - p["h_mm"] * pt + (p["h_mm"] * pt - src_h * k) / 2.0
+    return k, x, y
+
+
+def compose(n, out_dir: str | None = None) -> str:
     """The composed figure, each panel PDF placed where the layout says, letters stamped.
 
     The panels stay VECTOR: each panel PDF is merged into the page with a scale and a translation,
     never redrawn and never rasterised, so the composed figure is exactly the panels that the
     folder holds. The PNG beside it is rendered from that PDF.
+
+    `out_dir` writes the pair somewhere other than the figure folder, which is how the audit
+    compares a fresh composition against the committed one without touching the repository.
     """
+    require_compose_dependencies()
     from pypdf import PdfReader, PdfWriter, Transformation
     from pypdf.generic import RectangleObject
     pt = 72.0 / 25.4
     FIG = figure_dir(n)
-    lay = json.load(open(os.path.join(FIG, f"figure_{n}_layout.json")))
+    name = figure_name(n)
+    lay = json.load(open(layout_path(n)))
     W, H = lay["width_mm"] * pt, lay["height_mm"] * pt
     writer = PdfWriter()
     page = writer.add_blank_page(width=W, height=H)
@@ -152,23 +204,85 @@ def compose(n: int) -> None:
         letter = p["letter"]
         src = PdfReader(os.path.join(FIG, f"panel_{letter}", f"panel_{letter}.pdf")).pages[0]
         sw, sh = float(src.mediabox.width), float(src.mediabox.height)
-        k = min(p["w_mm"] * pt / sw, p["h_mm"] * pt / sh)          # keep_proportion
-        # PDF space counts from the bottom; the layout counts from the top of the page.
-        x = p["x_mm"] * pt + (p["w_mm"] * pt - sw * k) / 2.0
-        y = H - p["top_mm"] * pt - p["h_mm"] * pt + (p["h_mm"] * pt - sh * k) / 2.0
+        k, x, y = panel_placement(lay, p, sw, sh)
         page.merge_transformed_page(src, Transformation().scale(k).translate(x, y))
-    over = os.path.join("/tmp", f"letters_figure_{n}.pdf")
+    dest = out_dir or FIG
+    os.makedirs(dest, exist_ok=True)
+    over = os.path.join(dest, f"letters_{name}.pdf")
     _letter_overlay(lay, over)
     page.merge_page(PdfReader(over).pages[0])
     page.mediabox = RectangleObject((0, 0, W, H))
-    out = os.path.join(FIG, f"figure_{n}.pdf")
+    out = os.path.join(dest, f"{name}.pdf")
     with open(out, "wb") as fh:
         writer.write(fh)
     os.remove(over)
-    png = os.path.join(FIG, f"figure_{n}.png")
-    rc = os.system(f"pdftoppm -r 600 -png -singlefile {out!r} {os.path.splitext(png)[0]!r}")
-    print(f"  composed figure_{n}.pdf" + (" and .png" if rc == 0 else
-                                          f" (PNG not rendered: pdftoppm rc={rc})"))
+    render_png(out, os.path.join(dest, f"{name}.png"))
+    print(f"  composed {name}.pdf and .png")
+    return out
+
+
+def render_png(pdf: str, png: str, dpi: int = 600) -> None:
+    """Rasterise a composed PDF beside itself, and FAIL if the rasteriser is not there.
+
+    This used to be a bare `os.system` whose return code was printed and ignored, so a figure
+    could keep a PNG from an older composition while its PDF was current -- the same silent skip
+    that left `figure_12.pdf` stale behind correct panels. A missing or failing `pdftoppm` is now
+    an error.
+    """
+    import subprocess
+    stem = os.path.splitext(png)[0]
+    try:
+        r = subprocess.run(["pdftoppm", "-r", str(dpi), "-png", "-singlefile", pdf, stem],
+                           capture_output=True, text=True)
+        rc, err = r.returncode, r.stderr.strip()
+    except OSError as exc:                      # pdftoppm is not on PATH at all
+        rc, err = -1, str(exc)
+    if rc != 0 or not os.path.exists(png):
+        raise RuntimeError(
+            f"pdftoppm could not render {os.path.basename(pdf)} (rc={rc}). "
+            f"The PNG beside a composed figure must never be left from an older composition. "
+            f"Install poppler-utils, or render the PNG by hand.\n{err}")
+
+
+#: Everything the compose step needs, and where each one comes from if it is missing. A compose
+#: that cannot run must say so and stop: on 2026-12-03 `tools/build_repo.py` was believed broken
+#: because PyMuPDF was absent from every conda environment, when in fact it is vendored at the
+#: PYTHONPATH its own docstring names -- and in between, a compose step that skipped quietly had
+#: left `figure_12.pdf` stale behind corrected panels for a fortnight.
+COMPOSE_REQUIREMENTS = (
+    ("pypdf", "pip install pypdf, or use an environment that has it (starplast, spacr)"),
+    ("matplotlib", "the panel letters are drawn with it"),
+)
+
+
+def missing_compose_dependencies() -> list:
+    """Which compose requirements this interpreter cannot import, with the remedy for each."""
+    import importlib.util
+    out = []
+    for module, where in COMPOSE_REQUIREMENTS:
+        try:
+            found = importlib.util.find_spec(module) is not None
+        except (ImportError, ValueError):
+            found = False
+        if not found:
+            out.append((module, where))
+    import shutil as _sh
+    if _sh.which("pdftoppm") is None:
+        out.append(("pdftoppm", "apt install poppler-utils; the composed PNG is rendered with it"))
+    return out
+
+
+def require_compose_dependencies() -> None:
+    """Stop, loudly, rather than compose nothing."""
+    missing = missing_compose_dependencies()
+    if missing:
+        lines = "\n".join(f"  - {m}: {w}" for m, w in missing)
+        raise ImportError(
+            "the figure compose step cannot run in this interpreter "
+            f"({sys.executable}); it is missing:\n{lines}\n"
+            "Composing is not optional: skipping it leaves a composed figure that disagrees "
+            "with its own panels. Run it in an environment that has these, or through "
+            "paper_refresh.compose_elsewhere().")
 
 
 #: An environment that holds `pypdf` and `matplotlib`. A figure whose panels are drawn in another
@@ -179,11 +293,11 @@ COMPOSE_PYTHON = os.environ.get(
     os.path.expanduser("~/anaconda3/envs/starplast/bin/python"))
 
 
-def compose_elsewhere(n: int) -> None:
+def compose_elsewhere(n) -> None:
     """Compose figure `n` in an environment that has pypdf, for a caller that does not."""
     import subprocess
     subprocess.run([COMPOSE_PYTHON, "-I", os.path.abspath(__file__), str(n)], check=True)
 
 
 if __name__ == "__main__":
-    compose(int(sys.argv[1]))
+    compose(sys.argv[1])
