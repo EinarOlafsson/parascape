@@ -1008,6 +1008,7 @@ def chromatin_loop() -> None:
     state.mkdir(parents=True, exist_ok=True)
     scratch = WORK / 'chromatin_scratch'
     scratch.mkdir(parents=True, exist_ok=True)
+    (STORE / 'chromatin').mkdir(parents=True, exist_ok=True)     # run_study.py checks NAS space on it first
     # ENA's portal answered HTTP 500 for whole minutes on 2026-12-04: eight attempts, hours apart, before giving up.
     while True:
         rows = list(csv.DictReader(open(STORE / 'catalogue/chromatin_studies.tsv'), delimiter='\t'))
