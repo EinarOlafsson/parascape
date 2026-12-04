@@ -12,7 +12,7 @@ STATE (2026-12-04)
       calibration of the vote share against leave-one-out calls on known genes. Positive-only labels
       (host-facing) use positives / members and call only clusters >= 3x the base rate.
     - Website (site-src, protected/parascape-network): being wired with ParaScape defaults first.
-    - App: not started.
+    - App (steps 7-9): BUILT 2026-12-04 -- see "APP, AS BUILT" below.
 
 WHAT TO DO
     Website (same data shape the app will use):
@@ -49,3 +49,61 @@ TRAPS
     - One implementation: the app must not reimplement the vote or the calibration.
     - The partitions cover only genes with a profile; unprofiled genes are -1 (no call), never cluster 0.
     - Display names are tidied for the legend; raw values stay in the data.
+
+APP, AS BUILT (2026-12-04)
+    Where: the Infer module (Navigator > Ask > A question, or Home > Infer), sections "Labels on the map"
+    and "The chosen gene: what is known and inferred", installed like Cluster all information
+    (`parascape/label_map_panel.py`, `install(module)`, called from `infer_module.py`). No parallel module.
+    - Left of the section: the map, painted in software (`LabelMapView`: wheel zoom about the pointer, drag,
+      click a gene), a "find a gene" field, the source box (citation, PMID link).
+    - Right of the section: the web View panel in its order -- Map (feature step -> method -> setting),
+      Clustering (feature step -> algorithm -> setting; "Computed here" joins it), Data used in the
+      clustering (the 9 tick boxes, chromatin and CRISPR fitness off; a precomputed subset loads at once,
+      any other combination is computed here), Colour by (clusters or any of the 15 labels), Known /
+      Inferred / Confidence, the confidence floor, Find where my genes cluster (gene_set_search over every
+      map and clustering, in the background), the legend (untick = hide, click name = pick, click swatch =
+      colour, unlabelled / not-in-a-cluster row), Edges (most similar profiles | evidence with type ticks
+      and colours, minimum types | same cluster | same label value; partners per gene; partner ring).
+    - App-only, folded: "Your own clustering, computed here" (feature step, algorithm incl. Infomap where
+      installed, k, resolution / Markov time, consensus runs, seed, HDBSCAN min cluster size / min samples,
+      map method + its parameters + map profile, similar genes kept, weight of every export view, studies
+      left out), "How labels are called" (min_known, min_calibration, enrich; calibration line per label).
+    - Compute: `live_compute.cached_compute` through the window job runner (Jobs panel), progress bar from
+      the 4 steps, Cancel (cooperative: `compute(..., cancel=)` checks before each step; the panel is free at
+      once and a late result is dropped); results cached on disk by `spec_key`
+      (`<user cache>/label_map_compute/results/<key>.json.gz`), so a repeat loads at once.
+    - Presets: every file of `network_browser/inference_v2/{clusterings,maps}` and `subsets/` (catalogued
+      from index.json where it lists them, else from the file names), plus the two maps of nodes.json.
+      Data folder: `PARASCAPE_LABEL_MAP_DATA` (default /media/carruthers/mnt2/parascape/network_browser);
+      study blocks: `PARASCAPE_LIVE_INPUTS` (default /media/carruthers/mnt2/parascape/live_inputs).
+    - Export (Actions: "Export the label calls…"): gene_id, gene_name, label, value, value_shown,
+      status (known / inferred), confidence, clustering (name, id, thresholds, floor, spec).
+    - Gene card: Inference first (every label known, or inferred with its calibrated confidence and a
+      below-the-floor mark, or no call), then the cluster mates and the linked genes (links select them).
+    One implementation: calls = `site_inference.infer_label` (via `label_map.calls`, value order remapped
+    to labels.json); search = `gene_set_search`; compute = `live_compute`. The reading the page does in its
+    script (catOf/ringOf/legend/card/links) is `parascape/label_map.py` (no Qt).
+    Package changes: `live_compute` gained `Cancelled` + `cancel=` and step progress, `SITE_VIEWS` /
+    `site_view_spec` (the tick boxes -> spec; default ticks = the paper spec "all"), Infomap where
+    installed (`available_algorithms`); `site_inference` no longer fails when a positive-only label has no
+    cluster above the enrichment bar (sklearn refused to predict on 0 samples).
+    Tests: tests/test_label_map.py (10, incl. the app calls == the web page script `site_inference.js` run
+    by node on the real ParaScape clustering, gene for gene, all 15 labels, and == the counts in
+    clusterings/index.json), tests/test_label_map_panel.py (8, real Window: sections and folds, default
+    calls == web gene for gene, toggles/floor/hide/pick change the drawing, thresholds reach the calls,
+    presets + card + edges, export, compute then cache hit without recompute, cancel), and 3 new in
+    tests/test_live_compute.py, 1 in tests/test_site_inference.py.
+
+    STILL OPEN (app)
+    - The study blocks (`live_inputs`, scripts/site/export_live_inputs.py) were not yet exported on
+      2026-12-04, so a real local compute has not been run in the app (the tests compute on a synthetic
+      export of 240 genes). When the export exists the weights and study lists fill themselves.
+    - inference_v2/clusterings/index.json was last written by a --default-only run and lists only the
+      ParaScape clustering; the app catalogues the 905 grid files from their names, so their display names
+      are rebuilt from the file name, not read from the index.
+    - "Most similar profiles" edges for the precomputed clusterings need profile_knn.json.gz in the data
+      folder (the page has it sealed); without it the app starts on evidence edges, as the page does.
+    - The overview of all links (the page draws every link faintly when nothing is chosen) is not drawn;
+      the app draws the links of the chosen gene only.
+    - The data folder is a workstation path: shipping the presets with a release (Hugging Face pack) is
+      step 6 territory.
