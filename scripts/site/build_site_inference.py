@@ -129,7 +129,7 @@ def setting_name(algo: str, k: str, r: str) -> str:
 def grid_clusterings(search_dir: str, ids: list):
     """Every partition of a cluster_search run, placed into the full gene order (-1 outside its rows)."""
     meta = pickle.load(open(os.path.join(search_dir, "meta.pkl"), "rb"))
-    genes = [str(g) for g in meta["genes"]]
+    genes = [str(g) for g in np.asarray(meta["ids"])[np.asarray(meta["rows"])]]
     pos = {g: i for i, g in enumerate(ids)}
     at = np.array([pos.get(g, -1) for g in genes])
     for p in sorted(glob.glob(os.path.join(search_dir, "parts", "*.npy"))):
@@ -137,6 +137,9 @@ def grid_clusterings(search_dir: str, ids: list):
         inp, algo, k, r, s = name.split("__")
         if s != "s0":
             continue
+        if inp.startswith("MAP-"):          # HDBSCAN on a 2-D map: the input is that map
+            src, mth, prm = inp[4:].split("--")
+            inp, algo = src, f"HDBSCAN on {mth} map ({prm.replace('_', ' ')})"
         part = np.load(p)
         cl = np.full(len(ids), -1, int)
         ok = at >= 0
@@ -147,18 +150,63 @@ def grid_clusterings(search_dir: str, ids: list):
                        "k": k, "res": r, "default": False}
 
 
-def write_clustering(out: str, cl, names, meta, values: dict, labels: list):
-    inf = {}
-    for row in labels:
-        inf[row["name"]] = SI.compact(SI.infer_label(cl, values[row["name"]]))
+def cluster_names_from_labels(cl, values: dict) -> dict:
+    """Name a cluster by the known value at least half of its known members share (>= 3 of them)."""
+    out = {}
+    pref = ("hyperLOPIT niche", "complex (CORUM human, copied by orthology)", "KEGG pathway (copied by orthology)",
+            "interaction module (STRING, measured in Toxoplasma)", "compartment (papers)")
+    for c in np.unique(cl[cl >= 0]):
+        m = cl == c
+        for lab in pref:
+            v = pd.Series(values[lab][m]).dropna()
+            if len(v) >= 3:
+                top = v.value_counts()
+                if top.iloc[0] / len(v) >= 0.5:
+                    out[str(int(c))] = display(lab, str(top.index[0]))
+                    break
+    return out
+
+
+def write_clustering(out: str, cl, names, meta, values: dict, labels: list, check: bool = False):
+    """The partition and cluster names only, gzipped. The page infers from it with
+    parascape/web/site_inference.js, which tests/test_site_inference_js.py holds equal to site_inference.py."""
+    import gzip
+    if not names:
+        names = cluster_names_from_labels(cl, values)
     sizes = pd.Series(cl[cl >= 0]).value_counts()
-    doc = {"meta": meta, "cl": cl.tolist(), "names": names, "inf": inf,
-           "clusters": int(sizes.size), "clustered": int((cl >= 0).sum())}
-    with open(os.path.join(out, "clusterings", meta["id"] + ".json"), "w") as fh:
-        json.dump(doc, fh, separators=(",", ":"))
-    calls = {k: sum(1 for x in v["i"] if x >= 0) for k, v in inf.items()}
-    return {**meta, "clusters": doc["clusters"], "clustered": doc["clustered"], "calls": calls,
-            "calibration": {k: v["cal"]["status"] for k, v in inf.items()}}
+    with gzip.open(os.path.join(out, "clusterings", meta["id"] + ".json.gz"), "wt") as fh:
+        json.dump({"meta": meta, "cl": cl.tolist(), "names": names}, fh, separators=(",", ":"))
+    row = {**meta, "clusters": int(sizes.size), "clustered": int((cl >= 0).sum()),
+           "largest": round(float(sizes.max() / max(1, (cl >= 0).sum())), 3) if sizes.size else 0.0}
+    if check:
+        row["calls"] = {r["name"]: int((SI.infer_label(cl, values[r["name"]])["inf"] >= 0).sum()) for r in labels}
+    return row
+
+
+def grid_maps(search_dir: str, ids: list):
+    """Every 2-D map of a cluster_search run, in the full gene order (null outside its rows)."""
+    meta = pickle.load(open(os.path.join(search_dir, "meta.pkl"), "rb"))
+    genes = [str(g) for g in np.asarray(meta["ids"])[np.asarray(meta["rows"])]]
+    pos = {g: i for i, g in enumerate(ids)}
+    at = np.array([pos.get(g, -1) for g in genes])
+    for p in sorted(glob.glob(os.path.join(search_dir, "maps", "*.npy"))):
+        name = os.path.basename(p)[:-4]
+        inp, mth, prm = name.split("__")
+        Y = np.load(p).astype(float)
+        # rescale to 0-1000 before rounding: PHATE coordinates span ~0.01, and rounding them to 3
+        # decimals put every gene on a lattice
+        ok = np.isfinite(Y).all(axis=1)
+        lo, span = Y[ok].min(axis=0), max(float(np.ptp(Y[ok], axis=0).max()), 1e-12)
+        Y = (Y - lo) / span * 1000.0
+        x, y = [None] * len(ids), [None] * len(ids)
+        for j, i in enumerate(at):
+            if i >= 0 and np.isfinite(Y[j]).all():
+                x[i], y[i] = round(float(Y[j, 0]), 3), round(float(Y[j, 1]), 3)
+        setting = (prm.replace("n_neighbors", "neighbours ").replace("_min_dist", ", min. distance ")
+                   .replace("knn", "k ").replace("_t", ", t ").replace("_gamma", ", gamma ")
+                   .replace("_decay", ", decay ").replace("n_inliers", "inliers "))
+        yield {"id": name, "input": inp, "input_name": INPUT_NAME.get(inp, inp), "method": mth,
+               "setting": setting}, x, y
 
 
 def main(argv=None) -> int:
@@ -166,7 +214,9 @@ def main(argv=None) -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--grid", default=None, help="a cluster_search run directory to add every partition of")
     a = ap.parse_args(argv)
-    os.makedirs(os.path.join(a.out, "clusterings"), exist_ok=True)
+    import gzip
+    for d in ("clusterings", "maps"):
+        os.makedirs(os.path.join(a.out, d), exist_ok=True)
     nodes = pd.read_parquet(NODES)
     ids = nodes["gene_id"].astype(str).tolist()
     labels, values = label_table(nodes)
@@ -174,13 +224,19 @@ def main(argv=None) -> int:
               separators=(",", ":"))
     index = []
     cl, names, meta = default_clustering(ids)
-    index.append(write_clustering(a.out, cl, names, meta, values, labels))
+    index.append(write_clustering(a.out, cl, names, meta, values, labels, check=True))
     print(json.dumps(index[-1], indent=1), flush=True)
+    maps = []
     if a.grid:
         for cl, names, meta in grid_clusterings(a.grid, ids):
             index.append(write_clustering(a.out, cl, names, meta, values, labels))
-            print(meta["id"], index[-1]["clusters"], flush=True)
-    json.dump(index, open(os.path.join(a.out, "clusterings", "index.json"), "w"), indent=0)
+        for meta, x, y in grid_maps(a.grid, ids):
+            with gzip.open(os.path.join(a.out, "maps", meta["id"] + ".json.gz"), "wt") as fh:
+                json.dump({"meta": meta, "x": x, "y": y}, fh, separators=(",", ":"))
+            maps.append(meta)
+        print(f"{len(index)} clusterings, {len(maps)} maps", flush=True)
+    json.dump(index, open(os.path.join(a.out, "clusterings", "index.json"), "w"), separators=(",", ":"))
+    json.dump(maps, open(os.path.join(a.out, "maps", "index.json"), "w"), separators=(",", ":"))
     return 0
 
 
