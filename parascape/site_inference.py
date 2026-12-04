@@ -106,8 +106,9 @@ def _positive_only(ci, known, nclu, out, min_calibration, enrich):
     u = np.flatnonzero(inc & (known < 0))
     s_u = P[ci[u]] / N[ci[u]]
     call = s_u >= enrich * base
-    out["inf"][u[call]] = 0
-    out["conf"][u[call]] = iso.predict(s_u[call])
+    if call.any():                       # sklearn refuses to predict on no samples
+        out["inf"][u[call]] = 0
+        out["conf"][u[call]] = iso.predict(s_u[call])
     out["calibration"].update(status="calibrated (positive-only)", base_rate=float(base))
     return out
 

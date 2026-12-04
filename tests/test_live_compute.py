@@ -146,3 +146,54 @@ def test_cached_compute_loads_instead_of_recomputing(inp, tmp_path, monkeypatch)
     assert len(index) == 1 and r["meta"]["cache_key"] in index[0]
     with pytest.raises(ValueError):
         disk.get("../../etc/passwd")
+
+
+def test_cancel_stops_between_steps_and_stores_nothing(inp, tmp_path):
+    """The desktop app stops a run it no longer wants: `cancel` is checked before every step, and a
+    cancelled `cached_compute` leaves the cache empty."""
+    asked = []
+
+    def cancel():
+        asked.append(1)
+        return len(asked) >= 2                     # let the profile run, stop before the clustering
+    disk = LC.DirCache(str(tmp_path))
+    with pytest.raises(LC.Cancelled, match="clustering"):
+        LC.cached_compute({"algorithm": "leiden", "k": 10, "resolution": 0.5, "consensus": 1, "knn": 0}, inp, disk,
+                          cancel=cancel)
+    assert not os.listdir(tmp_path / "results")
+    r = LC.compute({"algorithm": "leiden", "k": 10, "resolution": 0.5, "consensus": 1, "knn": 0}, inp,
+                   cancel=lambda: False)
+    assert len(r["partition"]) == len(inp.genes)
+
+
+def test_site_view_ticks_give_the_spec():
+    """The nine tick boxes: the default ticks are the paper spec ("all"), a paper-weight-0 kind enters at
+    weight 1, an unticked kind leaves its views out, and an explicit weight wins."""
+    views = [{"name": "transcript", "weight": 2.0}, {"name": "rna_contrasts", "weight": 2.0},
+             {"name": "chromatin", "weight": 0.0}, {"name": "fitness", "weight": 0.0},
+             {"name": "sequence", "weight": 1.5}, {"name": "esm", "weight": 1.0}]
+    assert LC.default_site_views(views) == ["transcript", "sequence"]
+    assert LC.site_view_spec(["transcript", "sequence"], views) == {"views": "all", "weights": {}}
+    s = LC.site_view_spec(["transcript", "sequence", "chromatin"], views)
+    assert s["views"] == ["transcript", "rna_contrasts", "chromatin", "sequence", "esm"]
+    assert s["weights"] == {"chromatin": 1.0}
+    s = LC.site_view_spec(["sequence"], views, weights={"esm": 3.0})
+    assert s == {"views": ["sequence", "esm"], "weights": {"esm": 3.0}}
+    assert LC.site_view_spec(["transcript", "sequence"], views, weights={"esm": 2.5})["weights"] == {"esm": 2.5}
+    with pytest.raises(LC.SpecError):
+        LC.site_view_spec([], views)
+
+
+def test_infomap_is_offered_only_where_installed(inp):
+    """Infomap is a spec algorithm everywhere, but runs only where its library is installed; elsewhere the
+    request is refused with the list of what is available."""
+    import importlib.util
+    s = LC.validate({"algorithm": "infomap"}, inp)
+    assert (s["k"], s["resolution"]) == (15, 1.0)
+    if importlib.util.find_spec("infomap") is None:
+        assert "infomap" not in LC.available_algorithms()
+        with pytest.raises(LC.SpecError, match="not installed"):
+            LC.compute({"algorithm": "infomap", "knn": 0}, inp)
+    else:
+        part = np.asarray(LC.compute({"algorithm": "infomap", "consensus": 1, "knn": 0}, inp)["partition"])
+        assert (part >= 0).all()

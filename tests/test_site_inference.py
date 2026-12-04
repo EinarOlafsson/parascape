@@ -82,3 +82,11 @@ def test_compact_form():
     c = SI.compact(SI.infer_label(cl, vals))
     assert len(c["i"]) == len(cl) and len(c["c"]) == len(cl)
     assert all(-1 <= x <= 100 for x in c["c"])
+
+
+def test_positive_only_with_no_cluster_above_the_bar_calls_nothing():
+    """Every positive sits in clusters where every member is already positive: nothing to call, no error."""
+    cl = np.repeat(np.arange(10), 10)
+    v = np.array(["pos" if c < 3 else None for c in cl], dtype=object)
+    r = SI.infer_label(cl, v, min_calibration=5)
+    assert (r["inf"] == -1).all() and r["calibration"]["status"].startswith("calibrated")

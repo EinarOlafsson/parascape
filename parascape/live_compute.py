@@ -25,7 +25,7 @@ Spec (every key optional except none; unknown keys and values are rejected, `val
   exclude_studies    studies whose columns are left out (study ids of the export, `studies`)
   weights            {view: weight 0-4} over the paper weights
   feature_step       profile the clusters and neighbours are computed on (a_whitened424 = the paper)
-  algorithm          leiden | leiden_cpm | louvain | hdbscan
+  algorithm          leiden | leiden_cpm | louvain | hdbscan | infomap (where installed; resolution = Markov time)
   k, resolution, consensus, seed    graph methods (paper: 15, 0.005, 5, 0)
   min_cluster_size, min_samples     hdbscan
   map_method         UMAP | densMAP | PaCMAP | TriMap | MDE | PHATE | none, with map_params and map_feature_step
@@ -51,8 +51,11 @@ from . import cluster_all as CA
 from . import cluster_search as CS
 
 FEATURE_STEPS = tuple(CS.INPUTS)
-ALGORITHMS = tuple(CS.APP_METHODS)
-GRAPH_ALGORITHMS = tuple(a for a in ALGORITHMS if a in CA.METHODS)
+#: Infomap (`cluster_search.infomap`, optional library `infomap`) runs where it is installed: its `resolution`
+#: is the Markov time, and its seed runs are joined by `cluster_all.consensus_of_runs` as in the search grid
+ALGORITHMS = tuple(CS.APP_METHODS) + ("infomap",)
+GRAPH_ALGORITHMS = tuple(a for a in ALGORITHMS if a in CA.METHODS or a == "infomap")
+OPTIONAL_ALGORITHMS = {"infomap": "infomap"}
 #: map method -> {parameter: (type, low, high, default)}; the defaults are the paper map's where it has one
 MAP_PARAMS = {
     "UMAP": {"n_neighbors": (int, 2, 200, 30), "min_dist": (float, 0.0, 1.0, 0.1)},
@@ -74,7 +77,8 @@ PAPER_SPEC = {"views": "all", "exclude_studies": [], "weights": {}, "feature_ste
               "knn": 10}
 GRAPH_DEFAULTS = {"leiden_cpm": {"k": CA.default_knn("leiden_cpm"), "resolution": CA.RESOLUTION["leiden_cpm"]},
                   "leiden": {"k": CA.default_knn("leiden"), "resolution": CA.RESOLUTION["leiden"]},
-                  "louvain": {"k": CA.default_knn("louvain"), "resolution": CA.RESOLUTION["louvain"]}}
+                  "louvain": {"k": CA.default_knn("louvain"), "resolution": CA.RESOLUTION["louvain"]},
+                  "infomap": {"k": 15, "resolution": 1.0}}
 HDBSCAN_DEFAULTS = {"min_cluster_size": 20, "min_samples": 0}
 COMMON_KEYS = {"views", "exclude_studies", "weights", "feature_step", "algorithm", "map_method", "map_params",
                "map_feature_step", "knn"}
@@ -88,6 +92,77 @@ MIN_PLACED = 50
 
 class SpecError(ValueError):
     """A request that names an unknown key, view, study, method or an out-of-range value."""
+
+
+class Cancelled(RuntimeError):
+    """`compute` was asked to stop (its `cancel` callable returned True) between two of its steps."""
+
+
+def _check(cancel, step: str) -> None:
+    if cancel is not None and cancel():
+        raise Cancelled(f"stopped before {step}")
+
+
+#: The nine kinds of data the web page and the app offer as tick boxes ("Data used in the clustering"), each
+#: standing for the export views it groups (`scripts/site/build_view_subsets.py` GROUPS, the same table).
+#: Chromatin and CRISPR fitness carry weight 0 in the paper strategy, so they start unticked and, when ticked,
+#: enter at weight 1 (`site_view_spec`).
+SITE_VIEWS = (("transcript", "RNA-seq"), ("translation", "ribosome profiling"), ("chromatin", "chromatin"),
+              ("protein_abundance", "protein abundance"), ("fitness", "CRISPR fitness"),
+              ("interaction", "interaction partners"), ("sequence", "sequence"),
+              ("structure_computed", "predicted structure"), ("conservation", "conservation"))
+SITE_GROUPS = {"transcript": ("transcript", "rna_centred", "rna_contrasts", "rna_samples", "rna_conditions"),
+               "translation": ("translation",), "chromatin": ("chromatin",),
+               "protein_abundance": ("protein_abundance", "modification"),
+               "fitness": ("fitness", "phenotype", "host_response"), "interaction": ("interaction",),
+               "sequence": ("sequence", "esm", "secondary_structure", "domain"),
+               "structure_computed": ("structure_computed", "structure_measured", "3di"),
+               "conservation": ("conservation", "strain_variation", "lineage", "place")}
+#: weight a paper-weight-0 view enters with when the user ticks it
+ADDED_VIEW_WEIGHT = 1.0
+
+
+def site_group(view: str) -> str | None:
+    """The site tick box an export view belongs to (None for a view no box names)."""
+    for group, members in SITE_GROUPS.items():
+        if view in members:
+            return group
+    return None
+
+
+def default_site_views(views: list) -> list:
+    """The tick boxes ticked by default for an export's views: every group with a view of nonzero paper weight."""
+    on = {site_group(v["name"]) for v in views if float(v.get("weight", 0)) > 0}
+    return [g for g, _ in SITE_VIEWS if g in on]
+
+
+def site_view_spec(ticked, views: list, weights: dict | None = None) -> dict:
+    """The `views` and `weights` part of a spec for a set of ticked site groups.
+
+    `views` is the export view list (`LiveInputs.views`). The default ticks with no weight changes give
+    {"views": "all", "weights": {}}, so they hit the same cache entry as the paper spec. A ticked group whose
+    views have paper weight 0 enters at `ADDED_VIEW_WEIGHT`; `weights` ({view: weight}) overrides any view.
+    Raises SpecError when nothing is ticked."""
+    ticked = [g for g, _ in SITE_VIEWS if g in set(ticked)]
+    if not ticked:
+        raise SpecError("tick at least one kind of data")
+    weights = {k: float(v) for k, v in (weights or {}).items()}
+    paper = {v["name"]: float(v.get("weight", 0)) for v in views}
+    if set(ticked) == set(default_site_views(views)):
+        changed = {k: w for k, w in weights.items() if k in paper and w != paper[k]}
+        if not changed:
+            return {"views": "all", "weights": {}}
+    chosen = [v["name"] for v in views if site_group(v["name"]) in ticked]
+    if not chosen:
+        raise SpecError("the ticked kinds of data have no columns in this export")
+    w = {}
+    for name in chosen:
+        if name in weights:
+            if weights[name] != paper[name]:
+                w[name] = weights[name]
+        elif paper[name] == 0:
+            w[name] = ADDED_VIEW_WEIGHT
+    return {"views": chosen, "weights": w}
 
 
 @dataclass
@@ -288,6 +363,7 @@ def encode_result(result: dict) -> bytes:
 
 
 def decode_result(blob: bytes) -> dict:
+    """A result from its gzipped JSON (the inverse of `encode_result`)."""
     import gzip
     return json.loads(gzip.decompress(blob))
 
@@ -298,9 +374,11 @@ class ResultCache:
     `LRUCache` (memory, in front of another cache); the Space adds a Hugging Face dataset store."""
 
     def get(self, key: str):
+        """The gzipped result stored under `key`, or None."""
         raise NotImplementedError
 
     def put(self, key: str, blob: bytes, record: dict) -> None:
+        """Store a gzipped result under `key`, with its index line `record`."""
         raise NotImplementedError
 
 
@@ -312,11 +390,13 @@ class DirCache(ResultCache):
         os.makedirs(os.path.join(root, "results"), exist_ok=True)
 
     def path(self, key):
+        """The file of a cache key (refuses anything that is not a 64-character hex key)."""
         if not all(c in "0123456789abcdef" for c in key) or len(key) != 64:
             raise ValueError("not a cache key")
         return os.path.join(self.root, "results", key + ".json.gz")
 
     def get(self, key):
+        """The stored gzipped result, or None."""
         p = self.path(key)
         if not os.path.exists(p):
             return None
@@ -324,6 +404,7 @@ class DirCache(ResultCache):
             return fh.read()
 
     def put(self, key, blob, record):
+        """Write the result atomically and append its index line."""
         p = self.path(key)
         tmp = p + ".tmp"
         with open(tmp, "wb") as fh:
@@ -347,6 +428,7 @@ class LRUCache(ResultCache):
             self.items.popitem(last=False)
 
     def get(self, key):
+        """From memory, else from the backing cache (then kept in memory)."""
         if key in self.items:
             self.items.move_to_end(key)
             return self.items[key]
@@ -356,6 +438,7 @@ class LRUCache(ResultCache):
         return blob
 
     def put(self, key, blob, record):
+        """Keep in memory and store in the backing cache."""
         self._keep(key, blob)
         if self.backing:
             self.backing.put(key, blob, record)
@@ -368,18 +451,26 @@ def index_record(result: dict) -> dict:
             "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "runtime_s": m["runtime_s"]["total"]}
 
 
-def cached_compute(spec: dict, inputs: "LiveInputs", cache: ResultCache, log=None) -> tuple:
+def cached_compute(spec: dict, inputs: "LiveInputs", cache: ResultCache, log=None, cancel=None) -> tuple:
     """(gzipped result, cached?) for a spec: the stored result when the key is known, else `compute` and store.
-    The spec is validated first, so an invalid request never reaches the cache."""
+    The spec is validated first, so an invalid request never reaches the cache; a cancelled compute stores
+    nothing."""
     s = validate(spec, inputs)
     key = spec_key(s, inputs.version)
     blob = cache.get(key)
     if blob is not None:
         return blob, True
-    result = compute(s, inputs, log=log)
+    result = compute(s, inputs, log=log, cancel=cancel)
     blob = encode_result(result)
     cache.put(key, blob, index_record(result))
     return blob, False
+
+
+def available_algorithms() -> list:
+    """The clustering algorithms whose library this environment has."""
+    import importlib.util
+    return [a for a in ALGORITHMS if a not in OPTIONAL_ALGORITHMS or
+            importlib.util.find_spec(OPTIONAL_ALGORITHMS[a]) is not None]
 
 
 def available_map_methods() -> list:
@@ -465,17 +556,29 @@ def neighbours(F: np.ndarray, k: int) -> tuple:
     return out_i, out_s
 
 
-def compute(spec: dict, inputs: LiveInputs, log=None) -> dict:
-    """Clusters, map and nearest neighbours of the spec on the exported inputs (see the module docstring)."""
+def compute(spec: dict, inputs: LiveInputs, log=None, cancel=None) -> dict:
+    """Clusters, map and nearest neighbours of the spec on the exported inputs (see the module docstring).
+
+    `cancel`: an optional callable; when it returns True, `Cancelled` is raised before the next step (profile,
+    clustering, map, neighbours), so the desktop app can stop a run it no longer wants."""
     log = log or (lambda *_a: None)
     t = {"start": time.time()}
     spec = validate(spec, inputs)
+    _check(cancel, "the profile")
+    log("step 1 of 4: preparing the profile")
     blocks, w, rows, steps, ncols = profile(spec, inputs)
     t["profile"] = time.time()
+    _check(cancel, "the clustering")
     F = steps[spec["feature_step"]].astype(np.float64)
     n = len(inputs.genes)
-    log(f"profile: {len(rows)} genes, {F.shape[1]} components ({spec['feature_step']})")
-    if spec["algorithm"] in GRAPH_ALGORITHMS:
+    log(f"step 2 of 4: clustering {len(rows)} genes on {F.shape[1]} components ({spec['feature_step']})")
+    if spec["algorithm"] not in available_algorithms():
+        raise SpecError(f"{spec['algorithm']} is not installed here; available: {', '.join(available_algorithms())}")
+    if spec["algorithm"] == "infomap":
+        A = CA.knn_graph(F, min(spec["k"], len(F) - 1))
+        part_r = CA.consensus_of_runs([CS.infomap(A, spec["resolution"], spec["seed"] + 97 * b)
+                                       for b in range(spec["consensus"])])
+    elif spec["algorithm"] in GRAPH_ALGORITHMS:
         part_r, _conf, _coh = CA.consensus_partition(F, spec["k"], spec["resolution"], spec["consensus"], spec["seed"],
                                                      spec["algorithm"])
     else:
@@ -484,8 +587,10 @@ def compute(spec: dict, inputs: LiveInputs, log=None) -> dict:
     part = np.full(n, -1, int)
     part[rows] = part_r
     t["cluster"] = time.time()
+    _check(cancel, "the map")
     x = y = None
     if spec["map_method"] != "none":
+        log(f"step 3 of 4: {spec['map_method']} map")
         if spec["map_method"] not in available_map_methods():
             raise SpecError(f"map method {spec['map_method']} is not installed here; available: "
                             f"{', '.join(available_map_methods())}")
@@ -496,8 +601,10 @@ def compute(spec: dict, inputs: LiveInputs, log=None) -> dict:
         for r, (a, b) in zip(rows, Y):
             x[int(r)], y[int(r)] = round(float(a), 2), round(float(b), 2)
     t["map"] = time.time()
+    _check(cancel, "the neighbours")
     knn = [[] for _ in range(n)]
     if spec["knn"] > 0:
+        log("step 4 of 4: nearest neighbours")
         ind, sim = neighbours(F, spec["knn"])
         for r, (ii, ss) in enumerate(zip(ind, sim)):
             knn[int(rows[r])] = [[int(rows[j]), round(float(s), 4)] for j, s in zip(ii, ss)]

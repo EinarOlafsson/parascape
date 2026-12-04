@@ -181,6 +181,10 @@ class InferModule(QtCore.QObject):
         # like them, with the labels you require as a filter on who may be a candidate.
         from .seed_sets_panel import install as install_seed_sets
         install_seed_sets(self)
+        # Labels on the map (Einar 2026-12-04, instruction 105): the web page View panel -- map, clustering,
+        # colour by any label, known / inferred / confidence, legend, edges, gene card -- computing locally.
+        from .label_map_panel import install as install_label_map
+        install_label_map(self)
 
         # What follows an answer (instruction 98, WP11, found by rendering the two side by
         # side). Infer and Predict are the two halves of one thing -- a question whose holdout
@@ -215,6 +219,7 @@ class InferModule(QtCore.QObject):
         self.cluster_all.add_actions()
         self.label_predict.add_actions()
         self.seed_sets.add_actions()
+        self.label_map.add_actions()
         shell.borrow("Console and AI chat", [("Console", getattr(window, "console_dock", None)),
                                              ("AI chat", getattr(window, "chat_dock", None))],
                      folded=True)

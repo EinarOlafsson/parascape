@@ -49,6 +49,7 @@ def map_spread(x: np.ndarray, y: np.ndarray, idx) -> dict:
 
 
 def clustering_together(cl: np.ndarray, idx) -> dict:
+    """cl: cluster per gene (-1 = unclustered); idx: gene indices of the set -> placed, together, chance, fold."""
     cl = np.asarray(cl)
     idx = np.asarray(list(idx), int)
     n = idx.size
@@ -75,6 +76,7 @@ def rank_maps(maps: dict, idx) -> list:
 
 
 def rank_clusterings(parts: dict, idx) -> list:
+    """parts: {id: cluster per gene} -> [(id, result)] highest fold first."""
     out = [(k, clustering_together(cl, idx)) for k, cl in parts.items()]
     out = [o for o in out if o[1]["fold"] is not None]
     return sorted(out, key=lambda o: (-o[1]["fold"], -o[1]["together"], o[0]))
