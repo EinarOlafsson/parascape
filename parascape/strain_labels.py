@@ -90,6 +90,8 @@ STRAIN_SPELLINGS: Mapping[str, str] = {
 #: the loci where the ALLELE, not the expression level, is the known difference between lineages.
 @dataclass(frozen=True)
 class VirulenceAllele:
+    """A locus where a published ALLELE (not its expression) separates lineages, with the PMID reporting it."""
+
     gene_id: str
     gene_name: str
     lineages: tuple
@@ -482,6 +484,7 @@ def sidecar(name: str, kind: str, method: str, thresholds: Mapping, counts: Mapp
 
 
 def write_label(out_dir: str, stem: str, table: pd.DataFrame, meta: dict) -> str:
+    """Write a label table as `<stem>.parquet` and its metadata as `<stem>.json` in `out_dir`; returns the parquet path."""
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, f"{stem}.parquet")
     # `attrs` travels into the parquet metadata as JSON, and the working tables carry whole frames

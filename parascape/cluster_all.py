@@ -10,11 +10,15 @@ genes it had never seen (E15, `scripts/infer_bench/e15_global_search.py`, 2026-1
   columns measured), z-scored, then scaled by ``weight / sqrt(columns)`` so a kind with many
   columns does not outvote one with few;
 * the blocks side by side, PCA-whitened to 99 % of the variance;
-* a cosine 10-nearest-neighbour graph, Louvain at resolution 3.97 with 5 seeds, and the consensus
-  cut from the co-association of the seeds (average linkage on 1 - co-association).
+* a cosine k-nearest-neighbour graph, community detection with 5 seeds, and the consensus cut from
+  the co-association of the seeds (average linkage on 1 - co-association). The default
+  (`DEFAULT_METHOD`) is Leiden CPM at resolution 0.005 on 15 neighbours, chosen by the
+  clustering-settings search (`cluster_search`, Infer benchmark E24); E15's Louvain at resolution
+  3.97 on 10 neighbours remains available as ``method="louvain"``.
 
 E15 chose the weights for the kinds it tested; every kind it did not test (place, modification,
-domain, measured structure, host response, phenotype) starts at 1. All are adjustable.
+domain, measured structure, host response, phenotype) starts at `NEW_VIEW_WEIGHT` (0.5, chosen on
+development genes). All are adjustable.
 
 Never features: names and accessions (`identity`), study effort (`attention`), what a protein is
 held to do (`function`, a label), the literature findings and their counts (``lit_*``), and every

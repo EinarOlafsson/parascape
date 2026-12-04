@@ -153,6 +153,7 @@ def classify_function(product, interpro_desc, ec_number) -> str:
 
 
 def function_labels(nodes: pd.DataFrame) -> pd.DataFrame:
+    """One function class per gene (`classify_function` on product, InterPro text and EC number), as (gene_id, value)."""
     vals = [classify_function(p, d, e) for p, d, e in zip(nodes["product"], nodes["interpro_desc"], nodes["ec_number"])]
     return pd.DataFrame({"gene_id": nodes["gene_id"].values, "value": vals})
 
@@ -205,11 +206,13 @@ def structural_labels(nodes: pd.DataFrame, clusters: pd.DataFrame, plddt: dict[s
 
 
 def counts(df: pd.DataFrame) -> dict:
+    """Genes per label value, missing values counted as "None"; the numbers written into each sidecar."""
     vc = df["value"].fillna("None").value_counts()
     return {str(k): int(v) for k, v in vc.items()}
 
 
 def write_sidecar(path: str, **kw) -> None:
+    """Write a label's metadata (name, evidence, sources, method, counts) as the JSON sidecar beside its table."""
     with open(path, "w") as fh:
         json.dump(kw, fh, indent=2)
 
@@ -237,6 +240,11 @@ SRC_STAGE = [
 
 
 def build(out=OUT, nodes_path=NODES, cluster_tsv=None, runtime=None) -> dict:
+    """Write all four labels and their sidecars into `out` from the nodes table; returns the counts per label.
+
+    Workstation build step (the default paths are the workstation ones); the tables it writes are what
+    the web page and the inference read, so it is not needed to use the labels.
+    """
     import os
     nodes = pd.read_parquet(nodes_path)
     nodes["gene_id"] = nodes["gene_id"].astype(str)

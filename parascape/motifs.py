@@ -152,6 +152,11 @@ def _gpi_hit(seq: str, has_sp: bool, n_tm) -> list[tuple]:
 
 
 def scan_custom(seq: str, has_sp: bool, n_tm=None) -> list[tuple]:
+    """Hits of the apicomplexan classes ELM lacks (`CUSTOM_CLASSES`) as (class id, start, end, match), 1-based.
+
+    Classes that need a signal peptide are skipped without one; a class with a `window` only counts a
+    match starting inside it; the GPI anchor is a C-terminal heuristic rather than a regex.
+    """
     hits = []
     for c in CUSTOM_CLASSES:
         if c["id"] == "APICO_GPI_CTERM_HEURISTIC":
@@ -168,15 +173,22 @@ def scan_custom(seq: str, has_sp: bool, n_tm=None) -> list[tuple]:
 
 
 def is_escrt(class_id: str) -> bool:
+    """True for the ELM classes that bind the ESCRT machinery (the ids in `ESCRT_ELM_IDS` or with an ESCRT prefix)."""
     return class_id in ESCRT_ELM_IDS or class_id.startswith(ESCRT_ELM_PREFIXES)
 
 
 def shuffled(seq: str, rng) -> str:
+    """The sequence with its residues permuted (same composition): the null each class's expected hits come from."""
     a = np.array(list(seq))
     return "".join(a[rng.permutation(len(a))])
 
 
 def run(out_dir: Path = SITE_LABELS, nodes: Path = NODES) -> dict:
+    """Scan every protein in `nodes`, write the hit, per-gene and per-class tables into `out_dir`, return a summary.
+
+    Each protein is also scanned once shuffled (seed 0) to give every class its expected hits and an
+    observed/expected ratio. Downloads the ELM class table on first use (cached in `ELM_DIR`).
+    """
     import pandas as pd
     from collections import Counter
     df = pd.read_parquet(nodes, columns=["gene_id", "sequence", "has_signal_peptide", "n_tm"])
