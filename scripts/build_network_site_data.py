@@ -55,6 +55,11 @@ FIELDS = {
     "ees_vs_tachyzoite_log2": ("ees", "f2"),
     "sexual_stage_8dpi_log2fc": ("sx8", "f2"),
     "mero_vs_tachy_log2": ("mero", "f2"),
+    # in vivo bradyzoites from mouse brain (its own study, no tachyzoite reference): the study's centred
+    # log2 level, mean of the replicates at each time point -- a level relative to the other genes
+    "bz28": ("bz28", "f2"),
+    "bz90": ("bz90", "f2"),
+    "bz120": ("bz120", "f2"),
 }
 
 
@@ -78,11 +83,15 @@ MAP_1A = "/media/carruthers/mnt2/parascape/cluster_fig_v14/data/map.csv"
 
 
 def build(umap_path: str, map_path: str = MAP_1A) -> dict:
-    derived = {"mero_vs_tachy_log2"}
+    derived = {"mero_vs_tachy_log2", "bz28", "bz90", "bz120"}
+    bz = {"bz28": ["invivo_BZ_28DPI_1", "invivo_BZ_28DPI_3"], "bz90": ["invivo_BZ_90DPI_1", "invivo_BZ_90DPI_2"],
+          "bz120": ["invivo_BZ_120DPI_2", "invivo_BZ_120DPI_3"]}
     mero_cols = [f"rna51780_mero_r{r}" for r in (3, 4, 5, 6)]
     tachy_cols = [f"rna51780_tachy_r{r}" for r in (1, 2)]
     n = pd.read_parquet(NODES, columns=["gene_id", "product"] + [c for c in FIELDS if c not in derived]
-                        + mero_cols + tachy_cols)
+                        + mero_cols + tachy_cols + [c for cols in bz.values() for c in cols])
+    for k, cols in bz.items():
+        n[k] = n[cols].mean(axis=1)
     # merozoites (feline, GSE51780) against the tachyzoites on the same arrays: mean log2 difference
     n["mero_vs_tachy_log2"] = n[mero_cols].mean(axis=1) - n[tachy_cols].mean(axis=1)
     n["gene_id"] = n["gene_id"].astype(str)
