@@ -23,3 +23,5 @@ labels are categorical targets the inference predicts and the benchmarks score. 
 categories, with their numbers kept as features.
 
 Einar 2026-12-04: approved the label list ("that looks good!"): existing 12 labels; to add GO process / function / component by evidence and by orthology, host-facing extended with sub-types, complexes measured in T. gondii, gene family, author-called essentiality, Plasmodium-ortholog location and essentiality, structure-based copies, structural domain, motif. Topology, disorder, conservation class, expression timing, stage specificity and effect on host are features, not labels.
+
+Einar 2026-12-04: "make sure to clearly mark what is from 3Di (3D structure based annotation with foldseek) and what is from protein sequence (2D structure based annotation), and what is from DNA orthology (alignment on the DNA level for example)". -> every label carries a ROUTE: measured / papers / protein sequence (OrthoMCL, InterPro, motifs, sequence-based GO) / 3D structure (Foldseek 3Di) / DNA level (synteny, genome alignment); shown in the label name, the legend source box and the app.
