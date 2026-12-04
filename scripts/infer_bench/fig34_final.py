@@ -35,6 +35,7 @@ from fig34_v19 import (sfs, HS, letter, tilt, key_in_axes, square_heat, cbar, p_
                        TYPE_SHORT, LABELS8, FDR_HEADLINE, FDR_HELDOUT, is_uncharacterised, style,
                        p_secretory_auc)
 import matplotlib  # noqa: E402
+import matplotlib.patches  # noqa: E402
 V.NO_BAR_NUMBERS = True
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.colors import Normalize  # noqa: E402
@@ -70,6 +71,80 @@ def gene_name(D, g):
 
 
 # ------------------------------------------------- the standing network + heatmap pattern (round 11)
+#: Pale hull behind the established members of a module (Lourido XL-MS preprint, figs 4A and 5A:
+#: a grey hull behind each complex with the complex NAME OUTSIDE it). It separates "already known"
+#: from "proposed" by position as well as by node colour, so the panel reads at a glance.
+#: Their other device -- a numbered disc on each called-out node, decoded in the legend -- is NOT
+#: used: it works there because their network is hundreds of nodes with six call-outs in open space,
+#: whereas ours is about twenty nodes in 1.45 in, where a readable 8 pt number does not fit. The
+#: join from a node to its heatmap column therefore stays colour, which is what Einar specified.
+#: A hull is drawn only when the established members are genuinely more COMPACT than the network as
+#: a whole: at most this fraction of the full layout's hull area. Drawn unconditionally it covers the
+#: whole panel wherever the known members are dispersed -- which greys the drawing and says nothing.
+#: Measured on the four clusters of figure 3: the beta-adaptin and ribosome-biogenesis cores sit well
+#: under this, the apical and 39S modules fill their panels and get no hull.
+HULL_FILL, HULL_PAD, HULL_MAX_SHARE = "#E6E6E6", 0.16, 0.55
+
+
+def _hull_area(P):
+    """Area of the convex hull of P, or 0 when fewer than three points or degenerate."""
+    P = np.asarray(P, float)
+    if len(P) < 3:
+        return 0.0
+    from scipy.spatial import ConvexHull
+    try:
+        return float(ConvexHull(P).volume)       # 'volume' is the AREA in two dimensions
+    except Exception:
+        return 0.0
+
+
+def module_hull(ax, points, label=None, color=HULL_FILL, pad=HULL_PAD, label_color=None,
+                among=None, max_share=HULL_MAX_SHARE):
+    """Draw a padded convex hull around `points` and put `label` outside its top-left.
+
+    `among` is every node position in the panel. When the hull of `points` covers more than
+    `max_share` of it, NOTHING is drawn and None is returned: a hull that contains the whole network
+    separates nothing, and shading the panel to say so costs contrast and gains no information.
+
+    Fewer than three points cannot make a hull; a circle is drawn instead, which is the honest
+    rendering of "this module has one or two established members" rather than nothing.
+    """
+    P = np.asarray([p for p in points], float)
+    if len(P) == 0:
+        return None
+    if among is not None and len(P) >= 3:
+        total = _hull_area(list(among))
+        if total > 0 and _hull_area(P) / total > max_share:
+            return None
+    span = max(P.max(axis=0) - P.min(axis=0)) if len(P) > 1 else 1.0
+    r = pad * (span or 1.0)
+    if len(P) < 3:
+        c = P.mean(axis=0)
+        patch = matplotlib.patches.Circle(c, r, facecolor=color, edgecolor="none", zorder=0, alpha=0.85)
+        ax.add_patch(patch)
+        top = (c[0] - r, c[1] + r)
+    else:
+        from scipy.spatial import ConvexHull
+        try:
+            h = ConvexHull(P)
+        except Exception:                      # pragma: no cover - degenerate (collinear) layout
+            return None
+        V = P[h.vertices]
+        cen = V.mean(axis=0)
+        d = V - cen
+        n = np.hypot(d[:, 0], d[:, 1])
+        n[n == 0] = 1.0
+        V = V + d / n[:, None] * r
+        patch = matplotlib.patches.Polygon(V, closed=True, facecolor=color, edgecolor="none",
+                                           zorder=0, alpha=0.85)
+        ax.add_patch(patch)
+        top = (V[:, 0].min(), V[:, 1].max())
+    if label:
+        ax.text(top[0], top[1] + 0.04 * (span or 1.0), label, fontsize=sfs.FONT_PT,
+                ha="left", va="bottom", color=label_color or NET_KNOWN, zorder=6)
+    return patch
+
+
 def network_heat(fig, x, y, D, g, genes, net=1.45, cell=0.16, title=None, max_known=30, fade=False,
                  label=None):
     """A cluster as a network, and beside it the per-data-type confidence of the proposed members.
@@ -105,6 +180,7 @@ def network_heat(fig, x, y, D, g, genes, net=1.45, cell=0.16, title=None, max_kn
     for _, e in E[E["kind"] != "profile"].iterrows():
         axN.plot(*zip(pos[e["a"]], pos[e["b"]]), color="black", lw=sfs.LINE_PT,
                  alpha=min(al(e["a"], 0.2, 1.0), al(e["b"], 0.2, 1.0)), zorder=2)
+    module_hull(axN, [pos[n] for n in known if n in pos], label=None, among=list(pos.values()))
     axN.scatter([pos[n][0] for n in known], [pos[n][1] for n in known], s=11, color=NET_KNOWN,
                 lw=0, zorder=3, alpha=0.95)
     genes = list(genes)[:len(NODE_COLS)]
@@ -538,6 +614,7 @@ def _host_network_heat(fig, x, y, D, sub, kn, new, genes, net, cell):
     for a, b in G.edges():
         axN.plot(*zip(pos[a], pos[b]), color=GREY, lw=sfs.LINE_PT, alpha=0.45, zorder=1)
     kk = [m for m in members if m in set(kn)]
+    module_hull(axN, [pos[m] for m in kk], label=None, among=list(pos.values()))
     axN.scatter([pos[m][0] for m in kk], [pos[m][1] for m in kk], s=11, color=NET_KNOWN, lw=0,
                 zorder=3)
     shown = {gn: NODE_COLS[i] for i, gn in enumerate(genes)}
