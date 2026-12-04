@@ -3,8 +3,7 @@ Einar 2026-12-04: "dont forget to add as many biological labels as possible to t
 STATE 2026-12-04 — built: hyperLOPIT, hyperLOPIT by orthology, compartment (papers), host-facing (papers), cell-cycle phase, EC class, STRING measured / by orthology, CORUM by orthology, KEGG by orthology, life-cycle stage, function class, sequence domain (InterPro), strain-biased expression, presence across strains, motifs (360 ELM + apicomplexan classes; dataset only). Queued/running: structural domain (Foldseek, sched 5923), divergent allele (sched 5922), GO process by evidence / by orthology (agent).
 TO ADD (each with evidence type kept separate: observed / copied by orthology / read from papers):
 - GO molecular function and GO cellular component, by evidence and by orthology (same machinery as GO process)
-- Essentiality / fitness class (tachyzoite CRISPR fitness bins; in vivo fitness; per-condition screens: macrophage, glucose, lipid, density, oxidative stress)
-- ESCRT recruitment screen hits (Einar's spaCR screen, permutation regression; see 110)
+- Essentiality class ONLY where a screen's authors made the call (the screen scores themselves are features, not labels)
 - PTM presence: phosphorylation, palmitoylation, ubiquitination, acetylation, m6A on the transcript where measured
 - Protein complexes measured in Toxoplasma (crosslinking MS, IP-MS bait groups)
 - Conservation class (eukaryote-wide / apicomplexan / coccidian / Toxoplasma-specific) from orthology profiles
@@ -16,3 +15,9 @@ TO ADD (each with evidence type kept separate: observed / copied by orthology / 
 - Structure-based copies: hyperLOPIT / CORUM / KEGG / STRING transferred through Foldseek structural matches (separate from sequence orthology)
 - Motif as a selectable label on the page and in the app (pick a class; positive-only)
 DONE WHEN: every label has a catalogue entry (evidence type, sources with PMID), a parquet + sidecar, appears in labels.json, the page and the app, and its inference is calibrated.
+
+Einar 2026-12-04: "isnt this [ESCRT recruitment screen hits] a feature in parascape not a label?" -- yes: measurements
+(screen coefficients, fitness scores, expression values) are FEATURES (profile columns, gene card, colour gradient);
+labels are categorical targets the inference predicts and the benchmarks score. The ESCRT screen stays a feature
+(see 110); fitness scores stay features; derived categories (stage specificity, timing) are labels only as
+categories, with their numbers kept as features.
