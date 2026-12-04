@@ -36,6 +36,17 @@ MIN_TRAIN = 3
 #: RNA-seq representations: b centred within study, c against matched controls, d both, m median/MAD
 RNA = {"b": ["rna_centred"], "c": ["rna_contrasts"], "d": ["rna_centred", "rna_contrasts"], "m": ["rna_median_mad"]}
 RNA_NAMES = {"b": "centred", "c": "vs control", "d": "centred + vs control (current)", "m": "median/MAD"}
+#: Study-identity correction arms (Infer benchmark E23, `batch_methods.ARMS`). Only scored when the
+#: context built them (`BenchmarkContext(..., extra_rna=True)`); absent otherwise, so the default
+#: benchmark is unchanged. Per-sample SCALING arms are deliberately not here: `cluster_all.block`
+#: z-scores every column across genes, so housekeeping, upper-quartile, median-of-ratios and TMM are
+#: absorbed exactly and cannot differ (`tests/test_batch_methods.py`).
+try:  # pragma: no cover - import guard only
+    from .batch_methods import ARMS as _E23_ARMS
+except Exception:  # pragma: no cover
+    _E23_ARMS = {}
+RNA.update({k: [v[0]] for k, v in _E23_ARMS.items()})
+RNA_NAMES.update({k: v[1] for k, v in _E23_ARMS.items()})
 #: data type -> (table views, table columns, extra views); RNA-seq is handled through RNA
 TYPES = {
     "ribosome profiling": (("translation",), (), ()),
@@ -269,6 +280,8 @@ def build_inputs(ctx: "IB.BenchmarkContext", log=print) -> dict:
                 names.append(f"{t}:{x}")
         members[t] = [n for n in names if (~np.isnan(blocks[n]).any(axis=1)).sum() >= CA.MIN_GENES]
     rep_name = {"b": "rna_centred", "c": "rna_contrasts", "m": "rna_median_mad"}
+    # E23 arms only when the context built them; a missing arm is skipped, not faked.
+    rep_name.update({k: v[0] for k, v in _E23_ARMS.items() if k in ctx.reps})
     for k, nm in rep_name.items():
         frame, scale = ctx.reps[k]
         X = EV.as_view(frame, scale, ctx.ids)
@@ -289,7 +302,9 @@ def configs(D: dict) -> dict:
     """{configuration: block names}: all combined and RNA-seq alone per representation, each data type alone."""
     allt = [n for t in TYPES for n in D["members"][t]]
     out = {}
-    for k in ("b", "c", "d", "m"):
+    arms = [k for k in ("b", "c", "d", "m") if all(n in D["blocks"] for n in RNA[k])]
+    arms += [k for k in _E23_ARMS if all(n in D["blocks"] for n in RNA[k])]
+    for k in arms:
         out[f"all combined | RNA {RNA_NAMES[k]}"] = allt + RNA[k]
         out[f"RNA-seq only | {RNA_NAMES[k]}"] = RNA[k]
     for t in TYPES:

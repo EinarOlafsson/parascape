@@ -196,8 +196,17 @@ def _study_scale(columns, cond: pd.DataFrame) -> np.ndarray:
     return (1.0 / np.sqrt(st.map(st.value_counts()))).to_numpy(float)
 
 
-def representations(M, R, cond_mat, cond, keep_genes, controls) -> dict:
-    """{name: (genes x columns DataFrame, per-column scale or None)} for a, a2, b, c."""
+def representations(M, R, cond_mat, cond, keep_genes, controls, extra=False, design=None,
+                    log=None) -> dict:
+    """{name: (genes x columns DataFrame, per-column scale or None)} for a, a2, b, c, m.
+
+    `extra=True` adds the study-identity correction arms of `batch_methods` (quantile, ComBat,
+    removeBatchEffect; Infer benchmark E23). They are opt-in because they cost minutes and because
+    none of them is the default: representation b already shows that removing study identity
+    completely costs held-out label recovery. `design` holds the covariate columns to protect
+    (`batch_methods.design_from_samples`); without it the design-aware arms fall back to design-free,
+    which is the arm that removes the biology.
+    """
     genes = keep_genes
     out = {}
     runs = R.index[R["pass"]]
@@ -223,6 +232,11 @@ def representations(M, R, cond_mat, cond, keep_genes, controls) -> dict:
     Fm = pd.concat(F, axis=1)
     out["c"] = (Fm, _study_scale(Fm.columns, cond))
     out["m"] = median_mad(M, R, cond_mat, cond, keep_genes, controls)
+    if extra:
+        from . import batch_methods as BM
+        if design is None:
+            design = pd.DataFrame(index=cond.index)
+        out.update(BM.extra_representations(C, cond, design, _study_scale(C.columns, cond), log=log))
     return out
 
 

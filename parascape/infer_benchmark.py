@@ -305,7 +305,7 @@ class BenchmarkContext:
 
     (Was `scripts/infer_bench/cluster_fig_v2.Ctx`.)"""
 
-    def __init__(self, log=print):
+    def __init__(self, log=print, extra_rna: bool = False):
         from . import cluster_all as CA
         from . import expression_views as EV
         self.CA, self.EV, self.log = CA, EV, log
@@ -326,7 +326,16 @@ class BenchmarkContext:
         self.gf = EV.gene_filter(self.C, self.cond)
         ctl = EV.control_columns(self.cond, EV._read(decisions_file()),
                                  EV._read(os.path.join(rna, "sample_design.tsv")))
-        self.reps = EV.representations(M, self.R, self.C, self.cond, self.gf.index[self.gf["keep"]], ctl)
+        design = None
+        if extra_rna:
+            from . import batch_methods as BM
+            design = BM.design_from_samples(EV._read(os.path.join(rna, "sample_design.tsv")),
+                                            self.cond, self.R[self.R["pass"]])
+            log(f"E23 lineage design: {list(design.columns)}, "
+                f"{int((design.sum(axis=1) > 0).sum()) if design.shape[1] else 0} of "
+                f"{len(self.cond)} conditions placed")
+        self.reps = EV.representations(M, self.R, self.C, self.cond, self.gf.index[self.gf["keep"]], ctl,
+                                       extra=extra_rna, design=design, log=log if extra_rna else None)
         self.M = M
         self.cfg = json.load(open(os.path.join(select_dir(), "final.json")))["chosen"]
         views = {"current": [], "b": ["rna_centred"], "c": ["rna_contrasts"], "d": ["rna_centred", "rna_contrasts"]}
