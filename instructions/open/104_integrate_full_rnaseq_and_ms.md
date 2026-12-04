@@ -210,3 +210,5 @@ Asked: show the stacked label-transfer predictions, with calibrated confidence, 
       - confounder D halves under the Leiden CPM default.
 - [ ] Einar: accept the computed cluster names, or pin the names and the chosen map. Then update the legends of
       fig2, the hyperparameter supplement and the confounder supplement.
+
+2026-12-04: three MS searches hung (PXD043539, PXD008574, PXD024491: no I/O or CPU for hours, threads in futex wait). All held in held.json for a later retry. autoheal.sh (mnt2/parascape/watchdog, every 15 min) now holds and kills a search automatically when status.json is >90 min old and the search shows no I/O or CPU over 30 s. TO DO: find the root cause (urllib fallback read or a thread-pool deadlock in ms_uniform_search.py) and retry the held projects.
