@@ -1,5 +1,12 @@
 name: Documentation
 
+# One GitHub Pages site holds two builds side by side:
+#   https://einarolafsson.github.io/parascape/          the released package, built from main
+#   https://einarolafsson.github.io/parascape/nightly/  the development version, built from nightly
+# A push to either branch rebuilds and deploys both, so neither overwrites the other. The nightly
+# pages carry a "development version" banner and the release pages a link to the nightly docs
+# (scripts/build_docs.py --channel / --mark). Pull requests build their own docs as a check only.
+
 on:
   push:
     branches: [main, nightly]
@@ -10,11 +17,16 @@ permissions:
   contents: read
 
 concurrency:
-  group: docs-${{ github.ref }}
+  group: ${{ github.event_name == 'pull_request' && format('docs-pr-{0}', github.ref) || 'docs-pages' }}
   cancel-in-progress: true
 
+env:
+  QT_QPA_PLATFORM: offscreen
+  PYQTGRAPH_QT_LIB: PySide6
+
 jobs:
-  build:
+  check:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,15 +37,62 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libdbus-1-3 libxkbcommon-x11-0 libxcb-cursor0
       - run: python -m pip install '.[docs]'
       - run: python scripts/build_docs.py
+
+  build:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: release
+      - uses: actions/checkout@v4
+        with:
+          ref: nightly
+          path: nightly
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Qt system libraries
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libdbus-1-3 libxkbcommon-x11-0 libxcb-cursor0
+      # pdoc imports the package from the checkout it runs in, so each build documents its own
+      # branch; the install provides the dependencies of that branch.
+      - name: Build the release docs (main)
+        working-directory: release
+        run: |
+          python -m pip install '.[docs]'
+          python scripts/build_docs.py
+      - name: Build the nightly docs
+        id: nightly
+        continue-on-error: true
+        working-directory: nightly
+        run: |
+          python -m pip install '.[docs]'
+          python scripts/build_docs.py --channel nightly
+      - name: Put both builds in one site
         env:
-          QT_QPA_PLATFORM: offscreen
-          PYQTGRAPH_QT_LIB: PySide6
+          NIGHTLY_OK: ${{ steps.nightly.outcome == 'success' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          mkdir -p _site/nightly
+          cp -a release/docs/site/. _site/
+          python nightly/scripts/build_docs.py --mark _site --channel release
+          if [ "$NIGHTLY_OK" = "true" ]; then
+            cp -a nightly/docs/site/. _site/nightly/
+          else
+            # A broken nightly build must not take the release docs down with it.
+            printf '%s\n' '<!doctype html><meta charset="utf-8"><title>ParaScape nightly docs</title>' \
+              '<p>The development (nightly) documentation failed to build in' \
+              "<a href=\"$RUN_URL\">this run</a>." \
+              '<p>The released documentation is at <a href="../">einarolafsson.github.io/parascape</a>.' \
+              > _site/nightly/index.html
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: docs/site
+          path: _site
 
   deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     permissions:
