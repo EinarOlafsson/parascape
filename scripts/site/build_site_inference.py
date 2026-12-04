@@ -97,6 +97,33 @@ def label_table(nodes: pd.DataFrame) -> tuple:
     return rows, values
 
 
+SITE_LABELS = "/media/carruthers/mnt2/parascape/site_labels"
+#: further single-valued labels written by their own modules (gene_class_labels, strain_labels), each a
+#: parquet (gene_id, value) with a JSON sidecar giving its name, evidence and sources; read when present
+EXTRA_LABELS = [("stage", "Life-cycle stage (expression)"), ("function_class", "Function class"),
+                ("seq_domain", "Sequence domain (InterPro)"), ("struct_domain", "Structural domain (Foldseek)"),
+                ("strain_expression", "Strain-biased expression"), ("strain_presence_summary", "Presence across strains"),
+                ("strain_allele_summary", "Divergent allele (strain)")]
+
+
+def extra_labels(ids: list) -> list:
+    rows = []
+    for key, short in EXTRA_LABELS:
+        p = os.path.join(SITE_LABELS, key + ".parquet")
+        if not os.path.exists(p):
+            continue
+        t = pd.read_parquet(p)
+        col = "value" if "value" in t.columns else [c for c in t.columns if c != "gene_id"][0]
+        v = t.drop_duplicates("gene_id").set_index("gene_id")[col].reindex(ids).astype(object)
+        v = v.where(v.notna() & ~v.astype(str).isin(["", "None", "nan", "unknown", "not assessed"]), None).to_numpy(object)
+        side = {}
+        sp = os.path.join(SITE_LABELS, key + ".json")
+        if os.path.exists(sp):
+            side = json.load(open(sp))
+        rows.append((key, short, v, side))
+    return rows
+
+
 def default_clustering(ids: list) -> tuple:
     g = pd.read_csv(f"{V14}/data/genes.csv").set_index("gene_id")["cluster"]
     cl = g.reindex(ids).fillna(-1).astype(int).to_numpy()
@@ -220,6 +247,14 @@ def main(argv=None) -> int:
     nodes = pd.read_parquet(NODES)
     ids = nodes["gene_id"].astype(str).tolist()
     labels, values = label_table(nodes)
+    for key, short, v, side in extra_labels(ids):
+        r = SI.infer_label(np.zeros(len(v), int) - 1, v)
+        values[key] = v
+        labels.append({"name": key, "short": short, "evidence": side.get("evidence", ""),
+                       "values": r["values"], "display": r["values"], "known": r["known"].tolist(),
+                       "sources": [{k: s.get(k) for k in ("name", "citation", "pmid", "url")}
+                                   for s in side.get("sources", []) if isinstance(s, dict)]})
+        print("label", key, len(r["values"]), "values", int((r["known"] >= 0).sum()), "genes", flush=True)
     json.dump({"genes": len(ids), "labels": labels}, open(os.path.join(a.out, "labels.json"), "w"),
               separators=(",", ":"))
     index = []
