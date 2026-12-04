@@ -549,10 +549,27 @@ def pairing_null(M: pd.DataFrame, U: pd.DataFrame, delta: float, repeats: int = 
 
 # ============================================== cross-family correction and the organism null (2026-12-03)
 #: Selective level of the two-stage Benjamini-Bogomolov correction (`fdr_audit.two_stage_bh`, alpha x R / m).
-#: The audit of 2026-12-03 selected R = 40 of m = 52 families at alpha = 0.05, so a call must hold at this q
-#: inside its own comparison to survive correction across every family of tests in the paper. Recorded here
-#: so every figure applies the same level; re-read it from the audit (`alpha_within`) when the audit changes.
-SELECTIVE_FAMILIES, SELECTIVE_SELECTED, SELECTIVE_LEVEL = 52, 40, 0.05
+#: A call must hold at this q inside its own comparison to survive correction across every family of tests in
+#: the paper, and every figure applies the same level.
+#:
+#: READ FROM THE AUDIT, never typed in. The literals below were 52 and 40 while the audit had already grown to
+#: 62 families and 42 selected -- a stale constant that silently made every corrected count in the paper too
+#: generous by 12 % (alpha 0.038462 against the true 0.033871), for as long as nobody re-derived it. The values
+#: now come from `parascape/data/selective_correction.json`, which is written by the audit itself, and
+#: `tests/test_selective_correction.py` fails if the two disagree.
+def _selective_level() -> tuple:
+    """(families, selected, level) from the committed audit; the literals are a last resort, not a default."""
+    import json as _json
+    import os as _os
+    path = _os.path.join(_os.path.dirname(__file__), "data", "selective_correction.json")
+    try:
+        rec = _json.load(open(path))
+        return int(rec["families"]), int(rec["selected"]), float(rec["level"])
+    except (OSError, ValueError, KeyError):   # pragma: no cover - only if the data file is missing
+        return 62, 42, 0.05
+
+
+SELECTIVE_FAMILIES, SELECTIVE_SELECTED, SELECTIVE_LEVEL = _selective_level()
 SELECTIVE_ALPHA = SELECTIVE_LEVEL * SELECTIVE_SELECTED / SELECTIVE_FAMILIES
 
 

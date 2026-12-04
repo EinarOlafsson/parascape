@@ -1,0 +1,8 @@
+{
+ "audit": "fdr_audit_2026_12_04",
+ "families": 62,
+ "selected": 42,
+ "level": 0.05,
+ "alpha_within": 0.033870967742,
+ "note": "Benjamini-Bogomolov two-stage selective level, alpha * R / m, read from the audit that computed it. Regenerate both files with scripts/infer_bench/fdr_audit_run.py and let the test fail if they disagree."
+}

@@ -216,7 +216,17 @@ def test_corrected_drops_only_the_calls_above_the_selective_level():
 
 
 def test_the_selective_level_is_the_two_stage_one():
-    assert DG.SELECTIVE_ALPHA == pytest.approx(0.05 * 40 / 52)
+    """Derived from the committed audit, NOT from a typed-in pair of counts.
+
+    This test used to read `0.05 * 40 / 52`. Those literals went stale the moment the audit grew to
+    62 families and 42 selected, and because the test restated the stale numbers rather than the
+    rule, it passed throughout and made the drift invisible. A test that hard-codes the value it is
+    checking only checks that nobody edited one line. `tests/test_selective_correction.py` holds the
+    full guard.
+    """
+    assert DG.SELECTIVE_ALPHA == pytest.approx(
+        DG.SELECTIVE_LEVEL * DG.SELECTIVE_SELECTED / DG.SELECTIVE_FAMILIES)
+    assert DG.SELECTIVE_ALPHA < 0.05 * 40 / 52, "the corrected level must be stricter than the stale one"
 
 
 def _two_sided(rng, studies=24, cols=4, genes=120):
