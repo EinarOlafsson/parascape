@@ -1,0 +1,3 @@
+# 114 Release-triggered rebuild of the web data
+Einar 2026-12-04: "with each release the web version will be updated with new data. and if we find better ways of clustering (that predict known clusters even better than now) the webpage will be updated to use those"; users who want their own clustering use the app.
+TO DO: WS timer polling ParaScape GitHub releases → low-priority sched job: build_site_inference (labels, clusterings, maps, subsets), build_network_site_data, profile kNN, cocluster, dataset tally → copy into site-src → commit + push (allowed rules exist) → log. Re-run when the clustering search finds a better default.

@@ -1,0 +1,18 @@
+# 107 As many biological labels as possible in the label catalogue
+Einar 2026-12-04: "dont forget to add as many biological labels as possible to the label catalog"; "proteins in different pathways like oxidative phosphorylation or autophagy, or exocytosis — by evidence and by orthology (separate)"; motifs "cover as many as possible: ESCRT (PTAP/PSAP …), FFAT and so on"; "Life cycle stage, Type (I, II, III + atypical), Motif, 2D domain, 3D domain, Function (kinase, chaperone …), copied labels also by tertiary-structure orthology".
+STATE 2026-12-04 — built: hyperLOPIT, hyperLOPIT by orthology, compartment (papers), host-facing (papers), cell-cycle phase, EC class, STRING measured / by orthology, CORUM by orthology, KEGG by orthology, life-cycle stage, function class, sequence domain (InterPro), strain-biased expression, presence across strains, motifs (360 ELM + apicomplexan classes; dataset only). Queued/running: structural domain (Foldseek, sched 5923), divergent allele (sched 5922), GO process by evidence / by orthology (agent).
+TO ADD (each with evidence type kept separate: observed / copied by orthology / read from papers):
+- GO molecular function and GO cellular component, by evidence and by orthology (same machinery as GO process)
+- Essentiality / fitness class (tachyzoite CRISPR fitness bins; in vivo fitness; per-condition screens: macrophage, glucose, lipid, density, oxidative stress)
+- ESCRT recruitment screen hits (Einar's spaCR screen, permutation regression; see 110)
+- PTM presence: phosphorylation, palmitoylation, ubiquitination, acetylation, m6A on the transcript where measured
+- Protein complexes measured in Toxoplasma (crosslinking MS, IP-MS bait groups)
+- Conservation class (eukaryote-wide / apicomplexan / coccidian / Toxoplasma-specific) from orthology profiles
+- Gene family (OrthoMCL / named families: SRS, ROPK, AP2, TgPKs …)
+- Membrane topology class (SP, TM, GPI, SP+TM) and intrinsic disorder class (pLDDT bins)
+- Expression timing (cell-cycle peak cluster) and stage specificity
+- Effect on host (host transcription screen), host-facing (papers) extended (see 112)
+- Plasmodium ortholog location (Pf LOPIT) and essentiality (PlasmoGEM, by orthology)
+- Structure-based copies: hyperLOPIT / CORUM / KEGG / STRING transferred through Foldseek structural matches (separate from sequence orthology)
+- Motif as a selectable label on the page and in the app (pick a class; positive-only)
+DONE WHEN: every label has a catalogue entry (evidence type, sources with PMID), a parquet + sidecar, appears in labels.json, the page and the app, and its inference is calibrated.
