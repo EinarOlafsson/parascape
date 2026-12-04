@@ -98,8 +98,13 @@ def build(umap_path: str, map_path: str = MAP_1A) -> dict:
     ident = pd.read_csv(IDENTITY, sep="\t").set_index("gene_id")
     u = pd.read_csv(umap_path).set_index("gene_id")          # E22: cluster + alternative layout
     m = pd.read_csv(map_path).set_index("gene_id")           # figure 1A: default layout
+    # Einar's ESCRT recruitment screen (a feature): permutation-regression effects and BH q per model
+    esc_path = "/media/carruthers/mnt2/parascape/site_features/escrt_screen.parquet"
+    esc = pd.read_parquet(esc_path).set_index("gene_id") if os.path.exists(esc_path) else None
 
     out = {"ids": [], "n": [], "p": [], "x": [], "y": [], "x2": [], "y2": [], "k": []}
+    for k in ("xe", "xq", "xh", "me", "mq", "mh"):
+        out[k] = []
     for key, _kind in FIELDS.values():
         out[key] = []
     for _, r in n.iterrows():
@@ -124,6 +129,17 @@ def build(umap_path: str, map_path: str = MAP_1A) -> dict:
             out["x2"].append(None)
             out["y2"].append(None)
             out["k"].append(None)
+        for k, col, kind in (("xe", "escrt_xgb_effect", "f3"), ("xq", "escrt_xgb_q", "q"), ("xh", "escrt_xgb_hit", "b"),
+                             ("me", "escrt_maxvit_effect", "f3"), ("mq", "escrt_maxvit_q", "q"), ("mh", "escrt_maxvit_hit", "b")):
+            val = esc[col].get(g) if esc is not None and g in esc.index else None
+            if val is None or (isinstance(val, float) and not np.isfinite(val)):
+                out[k].append(None)
+            elif kind == "f3":
+                out[k].append(round(float(val), 3))
+            elif kind == "q":
+                out[k].append(float(f"{float(val):.3g}"))
+            else:
+                out[k].append(1 if bool(val) else 0)
         for col, (key, kind) in FIELDS.items():
             v = _clean(r[col], kind)
             if key == "dom" and v:
