@@ -4,8 +4,19 @@ Install the application, analysis modules, and bundled data with `pip install pa
 The analysis modules can be used without creating a Qt application.
 
 The [generated module reference](api/parascape.html) includes signatures,
-docstrings, and source links. This page covers common entry points. ParaScape is
-pre-1.0, so pin the package version when preserving a reproducible analysis.
+docstrings, and source links for every public module. This page covers common entry points,
+grouped by the question each one answers. ParaScape is pre-1.0, so pin the package version when
+preserving a reproducible analysis.
+
+Two versions of these pages are published side by side: the documentation of the released
+package at <https://einarolafsson.github.io/parascape/>, and the development version, built
+from the `nightly` branch, at <https://einarolafsson.github.io/parascape/nightly/>. A module
+named here that your installed version lacks is newer than your release; the nightly pages
+carry a banner saying so.
+
+The examples run in order on one Python session: later ones reuse `nodes` from the first.
+Each was run against the bundled data. A few need files that are not in the wheel or the data
+download; those say so above the code.
 
 ## Read the bundled gene table
 
@@ -103,6 +114,9 @@ records source declarations, installed tables, retained refusals, input hashes,
 JSON/Parquet exports and an executed reconciliation notebook.
 
 ## Trace a measurement to its source
+
+Run this from a repository checkout: the `results/` folder is not part of the wheel or the data
+download, and `verify()` re-hashes the recorded source files, which must be present.
 
 ```python
 from parascape.provenance import read_traces
@@ -211,7 +225,10 @@ m = g.load("Tg", "family_fitness")        # rows, xyz (float32), clusters
 scores = g.scores("Tg")                   # the label x map table
 print(G.describe(scores, "compartment"))
 
-# The same scores for your own clustered map:
+# The same scores for your own clustered map (the clustering of the previous section):
+import numpy as np
+rows = np.flatnonzero(np.asarray(kept_rows))     # positions in the gene table
+clusters = np.asarray(labels)                    # one cluster per placed gene, -1 = noise
 ctx = S.shipped("Tg")
 table = G.score_map(ctx, rows, clusters, columns=feature_names)
 G.per_category(ctx.truth("compartment").iloc[rows], clusters)
@@ -230,6 +247,8 @@ flag maps built from a column in the label's leakage closure.
 ```python
 from parascape.importer import read_any, preprocess, merge_into
 
+# A made-up two-column table, so that the example runs; use your own file here.
+nodes[["gene_id"]].head(200).assign(score=range(200)).to_csv("screen.csv", index=False)
 screen = read_any("screen.csv")
 imported, provenance = preprocess(
     screen,
@@ -361,18 +380,20 @@ for key in ("feature_knn", "supervised_classifier", "stacking"):
     t = S.get(key).test(ctx, target="compartment")
     print(key, t.verdict, round(t.scorecard["macro_f1"], 3))
 
-mine = S.Context(my_nodes, organism="Tg")        # any gene x column table with a gene_id column
+mine = S.Context(nodes.copy(), organism="Tg")    # any gene x column table with a gene_id column
 ```
 
 The scorecard functions work on predictions from anywhere, so a method outside ParaScape can be
 scored exactly as the strategies are:
 
 ```python
+import numpy as np
 from parascape import scorecard as SC
 
-SC.label_calls(predicted_labels, true_labels, positions)   # NaN = no call, counted as wrong
-SC.ranking(scores, is_positive)                             # higher score = more likely positive
-SC.values(predicted, measured)
+truth = np.array(["a", "a", "b", "b"], object)
+SC.label_calls(np.array(["a", np.nan, "b", "a"], object), truth, np.arange(4))  # NaN = no call
+SC.ranking(np.array([0.9, 0.2, 0.7, 0.1]), np.array([True, False, True, False]))  # higher = positive
+SC.values(np.array([1.0, 2.0, 3.0, 4.0]), np.array([1.1, 1.9, 3.2, 3.8]))     # predicted, measured
 ```
 
 ## Gene-gene links and their provenance
@@ -392,7 +413,7 @@ idx.add(E.shipped_edges("Tg", ctx.gene_ids))               # the shipped strateg
 result = S.run("link_prediction", ctx=ctx, layer="xlms")
 idx.add(E.edges_from_result(result, ctx, run="mine"))      # any run of your own
 links = idx.touching(ctx.index["TGME49_208830"])           # one gene's links, with `other`
-nodes, edges = E.star(idx, ctx.index["TGME49_208830"], depth=2, per_group=6)
+star_nodes, star_links = E.star(idx, ctx.index["TGME49_208830"], depth=2, per_group=6)
 ```
 
 Each link has `kind`, `group`, `source`, `how` (layer, pair, module, seed, label or
@@ -401,12 +422,346 @@ and `note`. The bounds are module constants (`MODULE_K`, `SEED_K`, `LABEL_K`,
 `PARTNER_MAX`, `MAX_EDGES_PER_RUN`). `UserEdgeStore` keeps the application's runs on
 disk. `scripts/build_star_edges.py` rebuilds `data/star_edges.parquet`.
 
+## Where each column comes from, and what kind of knowledge it is
+
+```python
+from parascape import datasets, information_categories as IC
+
+ds = datasets.provenance("compartment")          # the registry entry that produced a column
+print(ds.key, ds.name, ds.level, ds.kind, ds.citation)
+dna = datasets.registry(level="DNA")             # every entry, or filtered by level / kind
+lopit = datasets.get("lopit_tgon")
+
+print(IC.categories_of("compartment"))           # ('place',)
+circular = IC.excluded_for("place", list(nodes.columns))
+assert not IC.unannotated(list(nodes.columns))   # every shipped column has a category
+review = IC.categories_table(list(nodes.columns)[:20])
+```
+
+[`datasets`](api/parascape/datasets.html) is the one record of what ParaScape is built from:
+level, kind, citation, PubMed id, the columns each dataset provides and its download location.
+`unresolved()` lists entries whose citation is not yet confirmed, so they cannot reach a manuscript
+unchecked. The [dataset catalogue](datasets.md) is generated from it.
+
+[`information_categories`](api/parascape/information_categories.html) gives every column the kind
+of knowledge it carries (`place`, `transcript`, `fitness`, `interaction`, ...), derived from that
+provenance rather than from column names. Inferring a label of category X leaves out every column
+of category X by default, which is what stops circular inference; `excluded_for` is that rule.
+`check_ingest` refuses a table with a column no category can be stated for. `categories_table`
+is the reviewable form, with how each category was derived and how confident that is.
+
+## Cluster genes on all the information
+
+```python
+from parascape import cluster_all as CA
+
+everything = CA.cluster_all(nodes, views="all", extras={}, expression=())   # about 20 s
+print(everything.settings)                   # method, resolution, kNN, genes clustered, components
+per_gene = everything.genes(nodes["gene_id"])            # cluster and confidence per gene
+everything.table.head()                      # one row per cluster: size, cohesion, top labels, drivers
+everything.enrichment.head()                 # known labels read against the clusters
+i = int(nodes.index[nodes["gene_id"] == "TGME49_308090"][0])     # a position in the gene table
+CA.gene_evidence(everything, [i])        # which views pull the gene toward its cluster
+```
+
+[`cluster_all`](api/parascape/cluster_all.html) clusters genes on every numeric column of the gene
+table, grouped into kinds of information (one block per kind, median-filled where covered,
+z-scored, scaled by `weight / sqrt(columns)`), whitened to 99 % of the variance, then a cosine
+k-nearest-neighbour graph with a 5-seed consensus. The default method and settings are the ones
+the Infer benchmark chose on held-out genes; `views` takes `"all"`, `"relevant"`, a label name or
+a list, `weights` overrides per view (0 leaves one out) and `method` picks `leiden_cpm`, `leiden`
+or `louvain`. Names, study effort, function labels, literature counts and non-feature slots are
+never inputs: labels are read against the clusters, not used to make them. `extras={}` skips the
+protein-language and structure views and `expression=()` the RNA-seq run views; leave them at
+their defaults (`None`) to load those when the data release holds them.
+
+The app runs the same function in Infer, "Cluster all information"
+([`cluster_all_panel`](api/parascape/cluster_all_panel.html)).
+
+## Search clustering settings by known interactions
+
+```python
+from parascape import cluster_search as CS
+
+known = CA.known_labels(nodes)                           # {label: values per gene}
+enriched = CS.cluster_enrichment(everything.partition, known)  # every (cluster, label, class) at BH q < 0.05
+names = CS.cluster_names(everything.partition, known, enr=enriched)   # a short name per cluster
+```
+
+[`cluster_search`](api/parascape/cluster_search.html) is the search behind "Search clustering
+settings" in Infer and behind the paper's clustering figure and hyperparameter supplement: one
+implementation for the app, the benchmark scripts and the figures. It tries feature steps
+(whitened PCA, plain PCA, typical-variation normalisation, top 50 components), graph clusterings
+(Leiden, Leiden-CPM, Louvain, Infomap, nested SBM) over a grid of k and resolutions, PHATE-graph
+Leiden and HDBSCAN, and maps (PHATE, UMAP, densMAP, PaCMAP, TriMap, MDE). `Scorer` scores each
+partition by how well known interacting pairs and known label sets end up together, chosen on
+development genes and reported on held-out genes. `run_grid_search(out_dir, jobs=...)` runs the
+whole grid and takes hours; a method whose optional library is missing is recorded in
+`failures.log`, not silently skipped.
+
+## Call labels from a clustering, with a calibrated confidence
+
+```python
+import numpy as np
+from parascape import site_inference as SI, umap_gallery as G
+
+m = G.shipped().load("Tg", "all_nn10")           # a pregenerated map: rows, xyz, clusters
+cl = np.full(len(nodes), -1)
+cl[m["rows"]] = m["clusters"]                    # one cluster per gene of the table, -1 = none
+
+# "unassigned" is not a compartment: make it unknown so those genes can be called
+values = nodes["compartment"].where(nodes["compartment"] != "unassigned").to_numpy(object)
+res = SI.infer_label(cl, values)                 # min_known=3, min_calibration=20, enrich=3.0
+print(res["calibration"])                        # hidden-gene calls, how many were right, status
+called = np.flatnonzero(res["inf"] >= 0)
+for i in called[np.argsort(-res["conf"][called])][:5]:
+    print(nodes.gene_id[i], res["values"][res["inf"][i]], round(res["conf"][i], 2))
+```
+
+[`site_inference`](api/parascape/site_inference.html) answers: for a gene without a known value,
+what does its cluster suggest, and how often is such a call right? A gene is given its cluster's
+most frequent known value when at least `min_known` members are known. The confidence is not the
+raw share: every known gene is hidden in turn and called from the rest of its cluster, and an
+isotonic curve from share to "the call was right" is fitted over those hidden genes, so a
+confidence of 0.7 means about 70 % of such calls were right. A label with fewer than
+`min_calibration` hidden-gene calls gets no calls at all. A label with a single value
+(positive-only, such as host-facing from papers) treats members without it as unlabelled, and
+calls a gene only when its cluster's share is at least `enrich` times the base rate. `infer_all`
+runs every label of a dict; `compact` gives the web page form.
+
+## Find where a set of genes clusters
+
+```python
+from parascape import gene_set_search as GS
+
+gallery = G.shipped()
+maps, parts = {}, {}
+for mid in ("all_nn10", "family_fitness", "family_transcription", "family_localization"):
+    mm = gallery.load("Tg", mid)
+    x = np.full(len(nodes), np.nan); y = x.copy()
+    x[mm["rows"]], y[mm["rows"]] = mm["xyz"][:, 0], mm["xyz"][:, 1]
+    maps[mid] = (x, y)
+    parts[mid] = np.full(len(nodes), -1)
+    parts[mid][mm["rows"]] = mm["clusters"]
+
+genes = np.flatnonzero(nodes["product"].str.contains("rhoptry neck", case=False, na=False))
+for mid, r in GS.rank_maps(maps, genes):          # tightest first: spread 0.2 = 5x closer than random
+    print(mid, r)
+for cid, r in GS.rank_clusterings(parts, genes):  # by fold: together / chance
+    print(cid, r)
+```
+
+[`gene_set_search`](api/parascape/gene_set_search.html) answers "on which map, and in which
+clustering, do these genes sit most tightly together?". A map's spread is the median distance
+between the set's genes over the median distance between 5,000 fixed reference pairs (1 = no
+closer than random). A clustering's fold is the share of the set's pairs that share a cluster over
+the share expected from the cluster sizes; unclustered genes count as apart, so a clustering
+cannot win by leaving the set out. The app (Labels on the map, "Find where my genes cluster") and
+the web page run it over every map and clustering on offer.
+
+## The Clusters view: round layout, enrichment and layers
+
+```python
+from parascape import cluster_view as CV
+
+x, y = maps["all_nn10"]
+lay = CV.round_grid_layout(cl, x, y)          # u, v per gene; disc ids, n, centres cx, cy, radii r
+enr = CV.enrichment(cl, res["known"], len(res["values"]))   # clusters x values: a, fold, p, q, conf
+v = res["values"].index("micronemes")
+micronemes = CV.layer(cl, enr, v, min_fold=2.0, min_conf=0.95)   # genes of the enriched clusters
+not_nuclear = CV.combine([micronemes], [CV.layer(cl, enr, res["values"].index("nucleus - chromatin"),
+                                                 2.0, 0.95)])
+summary = CV.enriched_categories(enr, 2.0, 0.95)  # per value: clusters passing, best fold
+hist = CV.histograms(enr, v)                     # log2 fold and confidence counts, for the sliders
+```
+
+[`cluster_view`](api/parascape/cluster_view.html) is the computation behind the "Clusters" view.
+Each cluster is a disc whose area is its number of genes, packed round the largest; inside a disc
+the genes keep their arrangement on the map (a balanced k-d match onto lattice anchors, no
+rotation). `enrichment` is a one-sided hypergeometric test of every cluster for every value of a
+label, among its known members, with Benjamini-Hochberg q over the tested pairs and
+`conf = 1 - q`. A layer is the genes of the clusters passing a fold and confidence threshold;
+`combine` keeps genes in every plus layer and in no minus layer.
+
+## Labels on the map
+
+Needs the web page data: the folder built by `scripts/site/build_site_inference.py`
+(`nodes.json`, `inference_v2/`, `subsets/`), named by `$PARASCAPE_LABEL_MAP_DATA`. It is not in
+the wheel or the data download.
+
+```python
+from parascape import label_map as LM
+
+data = LM.WebData().load()                       # genes, labels, the clusterings and maps on offer
+clustering = data.clustering(data.default_clustering_id())
+label = data.label("hyperLOPIT niche")
+cache = LM.CallCache()
+calls = cache.get(clustering, label, LM.DEFAULT_CALLING)   # site_inference, in the label's value order
+
+state = LM.ViewState(label=label.name, min_conf=50)        # toggles and the confidence floor
+drawn = LM.draw_state(state, clustering.cl, label.known, calls)   # per gene: cat, fill, ring, arc, hidden
+legend = LM.legend_rows(state, clustering.cl, label, calls)
+
+found, not_found = LM.parse_genes("TGME49_308090 ROP18 315490", data)
+card = LM.card_rows(found[0], data, clustering, cache, LM.DEFAULT_CALLING)   # the gene card's Inference
+table = LM.export_calls(data, clustering, cache, LM.DEFAULT_CALLING, "default clustering",
+                        labels=[label.name])                # known and inferred, one row per gene
+where = LM.rank_gene_set(found, data, maps=list(data.maps)[:20],
+                         clusterings=list(data.clusterings)[:50])
+```
+
+[`label_map`](api/parascape/label_map.html) is the reading behind the app's "Labels on the map"
+(Infer module) without a window: known values filled, inferred values drawn as a ring whose arc is
+the calibrated confidence, a confidence floor, the legend, the gene card, evidence or
+most-similar-profile partners, the export of the calls, and the gene-set search. It holds no Qt and
+implements no inference of its own: calls are `site_inference.infer_label`, the search is
+`gene_set_search`, and a clustering computed on this machine is `live_compute.cached_compute`
+(`compute_cached`, keyed by the spec). [`label_map_panel`](api/parascape/label_map_panel.html) is
+the Qt section: the web page View panel, plus "Your own clustering, computed here" (any kinds of
+data and weights, studies left out, every clustering and map setting) and "How labels are called".
+It runs computations as jobs (shown in Jobs, stoppable) and paints the map in software.
+
+## Compute a clustering live: spec, cache and cancel
+
+Needs the exported study blocks written by `scripts/site/export_live_inputs.py` (a folder with
+`manifest.json`, `genes.parquet`, `columns.parquet` and `blocks.npz`, named by
+`$PARASCAPE_LIVE_INPUTS`). They are not in the wheel or the data download.
+
+```python
+from parascape import live_compute as LC
+
+inputs = LC.load_inputs(LM.live_inputs_dir())
+spec = {"algorithm": "leiden_cpm", "k": 15, "resolution": 0.005, "map_method": "UMAP",
+        "map_params": {"n_neighbors": 30, "min_dist": 0.1}, "exclude_studies": []}
+full = LC.validate(spec, inputs)                 # defaults filled in, or SpecError naming the problem
+key = LC.spec_key(full, inputs.version)          # sha256 of the canonical spec and the export version
+
+cache = LC.LRUCache(64, backing=LC.DirCache("live_cache"))
+blob, was_cached = LC.cached_compute(spec, inputs, cache, log=print)
+result = LC.decode_result(blob)                  # partition, map, knn (nearest profiles), meta
+
+stop = {"now": False}
+try:
+    LC.compute(spec, inputs, cancel=lambda: stop["now"])   # checked between the four steps
+except LC.Cancelled:
+    pass                                                 # a cancelled run stores nothing
+```
+
+[`live_compute`](api/parascape/live_compute.html) is the computation of the web page compute
+service (the Hugging Face Space `einarolafsson/parascape-compute`) and of the app's local
+clustering: remove kinds of data or single studies and recompute the clusters, the 2-D map and each
+gene's nearest neighbours. It reuses `cluster_all` and `cluster_search` and implements nothing of
+its own. The spec is strict: unknown keys, keys that do not apply to the chosen algorithm, unknown
+views, studies or methods and out-of-range values raise `SpecError`. `PAPER_SPEC` holds the paper
+settings; `available_algorithms()` and `available_map_methods()` say what this environment has
+installed. Results are stored by `spec_key`, so the same request later is loaded rather than
+recomputed, and a new export never hits old entries. `site_view_spec(ticked, inputs.views)` turns
+the page's "Data used in the clustering" tick boxes into a spec.
+
+## The label catalogue and the label builders
+
+```python
+import pandas as pd
+from parascape import infer_benchmark as IB, label_catalogue
+from parascape import gene_class_labels as GCL, strain_labels as SL, motifs
+
+imap = pd.read_parquet(paths.cache_file("information_map/values.parquet"))
+L = IB.information_labels(nodes, imap)           # {label: (values, kind, target columns)}
+cat = label_catalogue.catalogue(L)               # evidence type, sources, how made, what is left out
+label_catalogue.source_record("lopit_tgon")      # name, citation, PubMed id, URL
+
+stage = GCL.stage_labels(nodes)                  # life-cycle stage, a restatement of expression
+function = GCL.function_labels(nodes)            # first matching rule of FUNCTION_RULES
+family = GCL.domain_summary(nodes)               # the most widespread InterPro entry per gene
+
+SL.lineage_of("RH"), SL.strain_from_text("strain ME49 tachyzoites")   # ('I', 'ME49')
+
+row = nodes.iloc[0]
+motifs.scan_custom(row["sequence"].rstrip("*"), bool(row["has_signal_peptide"]), row["n_tm"])
+```
+
+[`label_catalogue`](api/parascape/label_catalogue.html) answers "where does this label come from
+and how was it made?": for every label the Infer benchmark scores, its evidence type (observed in
+Toxoplasma, copied by orthology, or read from papers), the source datasets (resolved through
+`datasets`, so citations are never typed twice), the steps that made it and the feature columns
+left out to avoid circularity. Every benchmark run writes it beside its results (`write`).
+
+The label builders make the per-gene colour-by labels of the web page and the app, each written
+with a JSON sidecar recording its method, thresholds and counts:
+[`gene_class_labels`](api/parascape/gene_class_labels.html) (life-cycle stage, sequence domain
+family, function class and structural domain from Foldseek clusters),
+[`strain_labels`](api/parascape/strain_labels.html) (which lineage expresses a gene highest,
+compared within studies; which lineages carry a divergent or a published virulence allele; whether
+the gene exists in each lineage's genome) and [`motifs`](api/parascape/motifs.html) (every ELM
+short linear motif class plus apicomplexan signals ELM lacks, each with the hits expected in a
+shuffled copy of the protein). `motifs.run()` downloads the ELM class table on first use; the
+`build`/`run` functions default to workstation paths and are build steps, not needed to read the
+labels.
+
+## Co-expression networks and study effects
+
+```python
+import numpy as np
+import pandas as pd
+from parascape import coexpression_network as CN, batch_methods as BM, toxocen_overlap as TO
+
+# A made-up genes x runs matrix from three studies; use log expression of real runs here.
+rng = np.random.default_rng(0)
+genes = [f"g{i}" for i in range(60)]
+runs = [f"r{j}" for j in range(24)]
+M = pd.DataFrame(rng.normal(size=(60, 24)), index=genes, columns=runs)
+M.iloc[:20] += rng.normal(size=24)                       # a co-expressed module
+study = pd.Series(np.repeat(["S1", "S2", "S3"], 8), index=runs)
+
+net, n_studies = CN.per_study_spearman(M, study)         # Spearman within each study, then the mean
+ranked = CN.rank_network(net)
+per_label = CN.neighbour_voting_auroc(ranked, {"module": genes[:20]}, genes)   # with the degree null
+CN.summarise(per_label)
+
+quantiles = BM.quantile_normalise(M)                     # not absorbed by per-column z-scoring
+adjusted = BM.combat(M, study)                           # parametric ComBat, covariates kept via design=
+
+hits = TO.load_hits_frame(pd.DataFrame({"gene_id_1": ["a", "a"], "gene_id_2": ["b", "d"],
+                                        "coexp_score": [0.9, 0.95]}))
+groups = pd.DataFrame({"group": ["G1"], "label": ["L"], "known_genes": ["b;c"],
+                       "proposed_genes": ["a;e"], "scope": ["integration_only"]})
+TO.compare_groups(groups, TO.partner_map(hits))          # is each proposal already co-expressed?
+```
+
+[`coexpression_network`](api/parascape/coexpression_network.html) builds the co-expression network
+the CryptoCEN way (correlation inside each study, then averaged, so the between-study offset is
+never admitted) and scores networks by neighbour-voting AUROC beside the AUROC node degree alone
+would earn. [`batch_methods`](api/parascape/batch_methods.html) holds the study-identity
+normalisations that are not absorbed by the clustering's own per-column scaling (quantile, quantile
+within study, ComBat, limma-style removal) and reports study variance beside held-out label
+recovery, choosing on the latter: removing study identity completely also removes the biology it is
+confounded with. [`toxocen_overlap`](api/parascape/toxocen_overlap.html) asks how much of what
+ParaScape proposes transcript co-expression (ToxoCEN) already links to the same module, in both
+directions: proposals co-expression does not reach, and co-expressed genes ParaScape did not
+propose.
+
+## The browser ports
+
+The web page computes in the browser with JavaScript ports of three modules, in `parascape/web/`
+in the repository (not in the wheel):
+
+| Browser file | Python module | Held equal by |
+|---|---|---|
+| [`site_inference.js`](https://github.com/EinarOlafsson/parascape/blob/main/parascape/web/site_inference.js) (`siInfer`) | [site_inference](api/parascape/site_inference.html) | `tests/test_site_inference_js.py`: the same calls and confidences, gene by gene, on the real data |
+| [`gene_set_search.js`](https://github.com/EinarOlafsson/parascape/blob/main/parascape/web/gene_set_search.js) (`gsMapSpread`, `gsClusteringTogether`) | [gene_set_search](api/parascape/gene_set_search.html) | `tests/test_gene_set_search.py`, with the same 5,000 reference pairs |
+| [`cluster_view.js`](https://github.com/EinarOlafsson/parascape/blob/main/parascape/web/cluster_view.js) (`cvLayout`, `cvEnrichment`, `cvLayer`, `cvCombine`, ...) | [cluster_view](api/parascape/cluster_view.html) | `tests/test_cluster_view.py`: layout bit for bit, p and q to 1e-9, layers, categories, histograms |
+
+The tests run each port under Node.js on the same input as the Python and compare the answers;
+they are skipped where `node` is not installed. Any change to one side goes into both files.
+The web page loads these files; `scripts/site/build_site_inference.py` writes the clusterings,
+maps and labels they read.
+
 ## Module map
 
 | Task | Modules |
 |---|---|
 | Resolve data and user state | [paths](api/parascape/paths.html) |
-| Inspect datasets and biological evidence groups | [datasets](api/parascape/datasets.html), [slots](api/parascape/slots.html) |
+| The dataset registry, and biological evidence groups | [datasets](api/parascape/datasets.html), [slots](api/parascape/slots.html) |
 | Import gene-level measurements | [importer](api/parascape/importer.html) |
 | Select features and embed | [embedding](api/parascape/embedding.html) |
 | Cluster and score associations | [clustering](api/parascape/clustering.html) |
@@ -426,6 +781,21 @@ disk. `scripts/build_star_edges.py` rebuilds `data/star_edges.parquet`.
 | One neighbour space over every layer; learned edge strengths | [graphspace](api/parascape/graphspace.html) |
 | Gene-gene links with provenance (the star map) | [star_edges](api/parascape/star_edges.html), [star_map](api/parascape/star_map.html) |
 | Deposited datasets, derived into columns | [deposits](api/parascape/deposits.html) |
+| What kind of knowledge each column carries; the rule against circular inference | [information_categories](api/parascape/information_categories.html) |
+| Cluster genes on all the information, and the app section that does it | [cluster_all](api/parascape/cluster_all.html), [cluster_all_panel](api/parascape/cluster_all_panel.html) |
+| Search clustering and map settings by known interactions | [cluster_search](api/parascape/cluster_search.html) |
+| Label calls from a clustering, with a calibrated confidence | [site_inference](api/parascape/site_inference.html) |
+| Where a set of genes clusters most tightly | [gene_set_search](api/parascape/gene_set_search.html) |
+| The Clusters view: round layout, enrichment with FDR, layers | [cluster_view](api/parascape/cluster_view.html) |
+| Labels on the map (Infer), with and without a window | [label_map](api/parascape/label_map.html), [label_map_panel](api/parascape/label_map_panel.html) |
+| Live clustering, map and neighbours: spec, compute, cache, cancel | [live_compute](api/parascape/live_compute.html) |
+| Where each benchmark label comes from and how it was made | [label_catalogue](api/parascape/label_catalogue.html) |
+| Per-gene colour-by labels: stage, domain, function, structure, strain, motifs | [gene_class_labels](api/parascape/gene_class_labels.html), [strain_labels](api/parascape/strain_labels.html), [motifs](api/parascape/motifs.html) |
+| Co-expression networks, study-effect normalisations, overlap with ToxoCEN | [coexpression_network](api/parascape/coexpression_network.html), [batch_methods](api/parascape/batch_methods.html), [toxocen_overlap](api/parascape/toxocen_overlap.html) |
+| The Infer benchmark labels and views | [infer_benchmark](api/parascape/infer_benchmark.html) |
+
+Every other public module, including the application panels, is listed in the
+[module index](api/parascape.html).
 
 `app.Window(species=...)` requires an existing `PySide6.QtWidgets.QApplication`.
 Call it on the GUI thread. `app.main()` owns the application event loop and is
