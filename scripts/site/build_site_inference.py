@@ -37,16 +37,28 @@ NODES = "/media/carruthers/mnt1/parascape_data/stage-0.0.15.0/nodes.parquet"
 V14 = "/media/carruthers/mnt2/parascape/cluster_fig_v14"
 
 LABEL_SHORT = {
-    "hyperLOPIT niche": "hyperLOPIT niche",
-    "hyperLOPIT niche (copied by orthology)": "hyperLOPIT niche, copied by orthology",
-    "compartment (papers)": "Compartment from papers",
-    "host-facing (papers)": "Host-facing, from papers",
-    "cell-cycle phase": "Cell-cycle phase",
-    "enzymatic function (EC class)": "Enzyme class",
-    "interaction module (STRING, measured in Toxoplasma)": "Interaction module, measured in Toxoplasma",
-    "interaction module (STRING, copied by orthology)": "Interaction module, copied by orthology",
-    "complex (CORUM human, copied by orthology)": "Protein complex, copied by orthology",
-    "KEGG pathway (copied by orthology)": "KEGG pathway, copied by orthology",
+    "hyperLOPIT niche": "hyperLOPIT niche · measured",
+    "hyperLOPIT niche (copied by orthology)": "hyperLOPIT niche · copied via protein sequence (OrthoMCL)",
+    "compartment (papers)": "Compartment · from papers",
+    "host-facing (papers)": "Host-facing · from papers",
+    "cell-cycle phase": "Cell-cycle phase · measured",
+    "enzymatic function (EC class)": "Enzyme class · protein sequence (ToxoDB EC)",
+    "interaction module (STRING, measured in Toxoplasma)": "Interaction module · measured in Toxoplasma (STRING)",
+    "interaction module (STRING, copied by orthology)": "Interaction module · copied via protein sequence (STRING)",
+    "complex (CORUM human, copied by orthology)": "Protein complex · copied via protein sequence (CORUM, OrthoMCL)",
+    "KEGG pathway (copied by orthology)": "KEGG pathway · copied via protein sequence (KEGG)",
+}
+#: how each label reached a Toxoplasma gene (Einar 2026-12-04: mark 3Di vs protein sequence vs DNA level)
+ROUTE = {
+    "hyperLOPIT niche": "measured", "cell-cycle phase": "measured", "interaction module (STRING, measured in Toxoplasma)": "measured",
+    "compartment (papers)": "papers", "host-facing (papers)": "papers",
+    "hyperLOPIT niche (copied by orthology)": "protein sequence", "interaction module (STRING, copied by orthology)": "protein sequence",
+    "complex (CORUM human, copied by orthology)": "protein sequence", "KEGG pathway (copied by orthology)": "protein sequence",
+    "enzymatic function (EC class)": "protein sequence",
+    "stage": "measured", "function_class": "protein sequence", "seq_domain": "protein sequence",
+    "struct_domain": "3D structure (Foldseek 3Di)", "strain_expression": "measured",
+    "strain_presence_summary": "DNA level (synteny)", "strain_allele_summary": "DNA level (genome alignment)",
+    "go_process_evidence": "measured", "go_process_orthology": "protein sequence",
 }
 NICHE = {"apical_secretory": "apical secretory", "pellicle_PM_IMC": "pellicle / plasma membrane / IMC",
          "golgi_secretory_vesicular": "Golgi / secretory vesicles", "ribosome_RNP": "ribosome / RNP"}
@@ -90,7 +102,7 @@ def label_table(nodes: pd.DataFrame) -> tuple:
     for name, v in L.items():
         r = SI.infer_label(np.zeros(len(v), int) - 1, v)          # only for the value order and known index
         values[name] = v
-        rows.append({"name": name, "short": LABEL_SHORT.get(name, name),
+        rows.append({"name": name, "short": LABEL_SHORT.get(name, name), "route": ROUTE.get(name, ""),
                      "evidence": LC.ENTRIES.get(name, {}).get("evidence", ""),
                      "values": r["values"], "display": [display(name, x) for x in r["values"]],
                      "known": r["known"].tolist(), "sources": sources(name)})
@@ -100,12 +112,14 @@ def label_table(nodes: pd.DataFrame) -> tuple:
 SITE_LABELS = "/media/carruthers/mnt2/parascape/site_labels"
 #: further single-valued labels written by their own modules (gene_class_labels, strain_labels, process_labels), each a
 #: parquet (gene_id, value) with a JSON sidecar giving its name, evidence and sources; read when present
-EXTRA_LABELS = [("stage", "Life-cycle stage (expression)"), ("function_class", "Function class"),
-                ("seq_domain", "Sequence domain (InterPro)"), ("struct_domain", "Structural domain (Foldseek)"),
-                ("strain_expression", "Strain-biased expression"), ("strain_presence_summary", "Presence across strains"),
-                ("strain_allele_summary", "Divergent allele (strain)"),
-                ("go_process_evidence", "Process, by evidence (GO)"),
-                ("go_process_orthology", "Process, copied by orthology or predicted (GO)")]
+EXTRA_LABELS = [("stage", "Life-cycle stage · measured"), ("function_class", "Function class · protein sequence"),
+                ("seq_domain", "Sequence domain · protein sequence (InterPro)"),
+                ("struct_domain", "Structural domain · 3D structure (Foldseek 3Di)"),
+                ("strain_expression", "Strain-biased expression · measured"),
+                ("strain_presence_summary", "Presence across strains · DNA level (synteny)"),
+                ("strain_allele_summary", "Divergent allele · DNA level (genome alignment)"),
+                ("go_process_evidence", "Biological process (GO) · by experimental evidence"),
+                ("go_process_orthology", "Biological process (GO) · copied via protein sequence or predicted")]
 
 
 def extra_labels(ids: list) -> list:
@@ -252,7 +266,7 @@ def main(argv=None) -> int:
     for key, short, v, side in extra_labels(ids):
         r = SI.infer_label(np.zeros(len(v), int) - 1, v)
         values[key] = v
-        labels.append({"name": key, "short": short, "evidence": side.get("evidence", ""),
+        labels.append({"name": key, "short": short, "route": ROUTE.get(key, ""), "evidence": side.get("evidence", ""),
                        "values": r["values"], "display": r["values"], "known": r["known"].tolist(),
                        "sources": [{k: s.get(k) for k in ("name", "citation", "pmid", "url")}
                                    for s in side.get("sources", []) if isinstance(s, dict)]})
