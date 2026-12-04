@@ -7,7 +7,8 @@ set -euo pipefail
 ENV=/home/carruthers/anaconda3/envs/parascape-chromatin/bin
 FASTP=/home/carruthers/anaconda3/envs/parascape-quant/bin/fastp
 export PATH=$ENV:$PATH
-IDX=/nas_mnt/carruthers/Einar/parascape_omics/references/ME49/bowtie2/ME49
+# Index prefix: ME49 unless the caller names another (instruction 109, Plasmodium).
+IDX=${PARASCAPE_CHROMATIN_INDEX:-/nas_mnt/carruthers/Einar/parascape_omics/references/ME49/bowtie2/ME49}
 D=$1; LAYOUT=$2; T=${3:-8}
 RUN=$(basename "$D")
 cd "$D"

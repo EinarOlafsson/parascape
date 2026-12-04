@@ -68,6 +68,8 @@ def apply_affinity(cgroup: Path, cores: set[int], proc_root: Path = Path('/proc'
 
 
 APP_SLICE = Path('/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice')
+#: Species slices (instruction 109: parascape-pf.slice holds the Plasmodium units); their CPU counts as ParaScape's own.
+SPECIES_SLICES = Path('/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/parascape.slice')
 
 
 class OtherLoad:
@@ -82,7 +84,7 @@ class OtherLoad:
         fields = [int(v) for v in Path('/proc/stat').read_text().splitlines()[0].split()[1:]]
         busy = (sum(fields[:8]) - fields[3] - fields[4]) / os.sysconf('SC_CLK_TCK')   # minus idle, iowait
         ours = {}
-        for unit in APP_SLICE.glob('parascape-*.service'):
+        for unit in [*APP_SLICE.glob('parascape-*.service'), *SPECIES_SLICES.glob('*.slice/parascape-*.service')]:
             try:
                 stat = dict(line.split() for line in (unit / 'cpu.stat').read_text().splitlines())
                 ours[unit.name] = int(stat['usage_usec']) / 1e6

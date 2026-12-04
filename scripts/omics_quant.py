@@ -103,6 +103,38 @@ HOST_REFERENCES = {
 HOST_SPECIES = {"Homo sapiens": "ME49_host", "Mus musculus": "ME49_host", "Sus scrofa": "ME49_pig",
                 "Bos taurus": "ME49_cow", "Felis catus": "ME49_cat", "Mesocricetus auratus": "ME49_hamster",
                 "Rattus norvegicus": "ME49_rat"}
+
+#: Organisms the quantifier serves (Einar 2026-11-30: "Make pipeline organism-aware"). Each has its own
+#: parasite-only and competitive references and its own ENA scientific-name filter; a run is quantified only
+#: against references of its own organism, and its results go to that organism's snapshot. The Toxoplasma
+#: entries are the settings used before; P. falciparum 3D7 (Ensembl Genomes release 63) is built with human
+#: cDNA + ncRNA as its one competitive host (scripts/discovery/oneoff/build_pf_refs.py).
+ORGANISM_REFERENCES = {"toxoplasma": ("ME49", "ME49_host"), "pf": ("Pf3D7", "Pf3D7_host")}
+ORGANISM_NAMES = {"toxoplasma": "Toxoplasma", "pf": "Plasmodium falciparum"}
+#: ENA host scientific name -> competitive host reference, per organism.
+HOST_SPECIES_BY_ORGANISM = {"toxoplasma": HOST_SPECIES, "pf": {"Homo sapiens": "Pf3D7_host"}}
+#: Further Plasmodium species (instruction 109, 2026-12-04). Their runs are planned by scripts/plasmodium/pf_store.py
+#: into a separate plan and store (PARASCAPE_OMICS=/nas_mnt/carruthers/Einar/parascape_omics_plasmodium), whose
+#: references/ folder points at references/Plasmodium/<name>; built there by `pf_store.py references`.
+for _key, _ref, _name, _host in (("pv", "PvP01", "Plasmodium vivax", "Homo sapiens"),
+                                 ("pb", "PbANKA", "Plasmodium berghei", "Mus musculus"),
+                                 ("py", "Py17X", "Plasmodium yoelii", "Mus musculus"),
+                                 ("pc", "PcAS", "Plasmodium chabaudi", "Mus musculus"),
+                                 ("pk", "PkH", "Plasmodium knowlesi", "Homo sapiens"),
+                                 ("pcy", "PcyB", "Plasmodium cynomolgi", "Homo sapiens")):
+    ORGANISM_REFERENCES[_key] = (_ref, f"{_ref}_host")
+    ORGANISM_NAMES[_key] = _name
+    HOST_SPECIES_BY_ORGANISM[_key] = {_host: f"{_ref}_host"}
+PF_REFERENCES = {"Pf3D7": (f"{ENSEMBL}/plasmodium_falciparum/cdna/Plasmodium_falciparum.GCA000002765v3.cdna.all.fa.gz",
+                           f"{ENSEMBL}/plasmodium_falciparum/dna/Plasmodium_falciparum.GCA000002765v3.dna.toplevel.fa.gz")}
+
+
+def organism_of(references) -> str:
+    """The organism of a planned run, from its references; builds of two organisms are refused."""
+    found = {name for name, refs in ORGANISM_REFERENCES.items() if name != "toxoplasma" and set(references) & set(refs)}
+    if len(found) > 1 or (found and set(references) - set(ORGANISM_REFERENCES[next(iter(found))])):
+        raise ValueError(f"references of more than one organism: {sorted(references)}")
+    return found.pop() if found else "toxoplasma"
 #: Gene identifiers given to host transcripts, so a matrix can drop them (and report the host share).
 HOST_PREFIX = "HOST:"
 
@@ -298,7 +330,10 @@ def geo_project(gse: str) -> str | None:
     return f"PRJNA{bp}" if bp and str(bp).isdigit() else bp
 
 
-def plan(studies: list, strain_studies: set) -> None:
+def plan(studies: list, strain_studies: set, organism: str = "toxoplasma") -> None:
+    if organism != "toxoplasma" and strain_studies:
+        raise ValueError("strain references exist for Toxoplasma only")
+    base, name = list(ORGANISM_REFERENCES[organism]), ORGANISM_NAMES[organism]
     path = os.path.join(NAS, "catalogue", "plan.jsonl")
     done = set()
     if os.path.exists(path):
@@ -312,10 +347,10 @@ def plan(studies: list, strain_studies: set) -> None:
                 continue
             time.sleep(0.4)
             runs = ena_runs(acc)
-            refs = ["ME49", "ME49_host"] + (["GT1", "VEG"] if study in strain_studies else [])
+            refs = base + (["GT1", "VEG"] if study in strain_studies else [])
             n = 0
             for r in runs:
-                if r["run_accession"] in done or "Toxoplasma" not in r.get("scientific_name", "Toxoplasma"):
+                if r["run_accession"] in done or name not in r.get("scientific_name", name):
                     continue
                 if r.get("library_strategy", "RNA-Seq") not in ("RNA-Seq", "OTHER", "Ribo-Seq", ""):
                     continue
@@ -358,7 +393,8 @@ EXTRA_RANK = 0          # set in an extra worker: 1 for the first extra, 2 for t
 #: once no run is left without them. Settings and outputs are unchanged; only the order is. The reads are not
 #: kept between the passes (all queued runs together hold ~3.5 TB of reads); the later pass re-derives them
 #: from the archive and checks that fastp keeps the same number of reads. Empty: one pass, as before.
-HOST_SALMON_LATER = {ref.strip() for ref in os.environ.get("PARASCAPE_HOST_SALMON_LATER", "ME49_host").split(",")
+#: Pf3D7_host (P. falciparum + human, 2026-11-30) is the same kind of large competitive index.
+HOST_SALMON_LATER = {ref.strip() for ref in os.environ.get("PARASCAPE_HOST_SALMON_LATER", "ME49_host,Pf3D7_host").split(",")
                      if ref.strip()}
 #: Studies whose host salmon goes to the later pass (comma-separated); empty means every study (the decision of
 #: Einar). Re-deriving the reads costs more than host salmon itself for most projects (216 against 347 M
@@ -408,9 +444,10 @@ def _still_planned(run_acc: str) -> bool:
     if time.time() - _PLANNED["epoch"] > 600:
         try:
             mtime = os.stat(PLAN).st_mtime_ns
-            if _PLANNED["mtime"] is None:
-                _PLANNED["mtime"] = mtime            # the plan this worker started from: nothing to skip
-            elif mtime != _PLANNED["mtime"]:
+            # Always read the run set, also on the first check: the queue this worker holds need not come from
+            # the plan file as it is now (2026-11-28: a run removed from the plan kept being retried every
+            # 2 min because the first check assumed "nothing to skip").
+            if mtime != _PLANNED["mtime"]:
                 with open(PLAN) as fh:
                     _PLANNED["runs"] = {json.loads(line)["run_accession"] for line in fh if line.strip()}
                 _PLANNED["mtime"] = mtime
@@ -696,6 +733,22 @@ def _worker(k: int, todo: list, limit: int | None, base: str, claims: str) -> No
     _run_phases(todo, limit)
 
 
+def _qualities_absent(path: str, reads: int = 2000) -> bool:
+    """True when the first reads' quality strings are all '!' (Q0), i.e. the deposit has no base qualities."""
+    import gzip
+    opener = gzip.open if path.endswith(".gz") else open
+    seen = set()
+    with opener(path, "rt") as fh:
+        for i, line in enumerate(fh):
+            if i % 4 == 3:
+                seen.update(line.strip())
+                if seen - {"!"}:
+                    return False
+            if i >= 4 * reads:
+                break
+    return seen == {"!"}
+
+
 def _trim(run_acc: str, local: list) -> tuple:
     """Cut adapters before quantification (Einar 2026-11-04).
 
@@ -706,6 +759,13 @@ def _trim(run_acc: str, local: list) -> tuple:
     report = os.path.join(SCRATCH, f"{run_acc}.fastp.json")
     out = [os.path.join(SCRATCH, f"{run_acc}_trimmed_{i + 1}.fastq.gz") for i in range(len(local))]
     command = [os.path.join(BIN, "fastp"), "-w", str(min(4, THREADS)), "-l", "20", "-j", report, "-h", "/dev/null"]
+    # Some deposits carry no base qualities: SRA serves every base as '!' (Q0). fastp's quality filter then drops
+    # every read and salmon fails on an empty file (PRJNA433960, 2026-11-28: "mean read length 75 -> 0"). For
+    # those runs only the quality filter is switched off; adapter and length trimming still apply.
+    no_quality = _qualities_absent(local[0])
+    if no_quality:
+        command.append("-Q")
+        log(f"{run_acc}: no base qualities in the deposit (all Q0); fastp quality filter off")
     if len(local) == 2:
         command += ["-i", local[0], "-I", local[1], "-o", out[0], "-O", out[1], "--detect_adapter_for_pe"]
     else:
@@ -717,7 +777,8 @@ def _trim(run_acc: str, local: list) -> tuple:
     kept = dict(fastp=version("fastp"), reads_before=before["total_reads"], reads_after=after["total_reads"],
                 read1_mean_length_before=before.get("read1_mean_length"),
                 read1_mean_length_after=after.get("read1_mean_length"),
-                adapter_trimmed_reads=summary.get("adapter_cutting", {}).get("adapter_trimmed_reads"))
+                adapter_trimmed_reads=summary.get("adapter_cutting", {}).get("adapter_trimmed_reads"),
+                quality_scores="absent (filter off)" if no_quality else "present")
     share = (kept["adapter_trimmed_reads"] or 0) / max(1, before["total_reads"])
     log(f"{run_acc}: trimmed adapters from {share:.1%} of reads; mean read length "
         f"{kept['read1_mean_length_before']} -> {kept['read1_mean_length_after']}")
@@ -1074,7 +1135,16 @@ def _reads(r: dict) -> list:
     local = []
     for u in pairs:
         dest = os.path.join(SCRATCH, os.path.basename(u))
-        fetch("https://" + u if not u.startswith("http") else u, dest)
+        # ENA's https front end refused connections on 2026-12-04 while ftp:// served the same files
+        # (instruction 109); try https first as before, then ftp.
+        sources = [u] if u.startswith(("http", "ftp://")) else ["https://" + u, "ftp://" + u]
+        for k, source in enumerate(sources):
+            try:
+                fetch(source, dest, tries=5 if k == len(sources) - 1 else 2)
+                break
+            except RuntimeError:
+                if k == len(sources) - 1:
+                    raise
         i = urls.index(u)
         if i < len(md5s):
             md5 = hashlib.md5()
@@ -1181,6 +1251,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("runs")
     p.add_argument("studies", nargs="+")
     p.add_argument("--strain", nargs="*", default=[], help="studies to also quantify per strain")
+    p.add_argument("--organism", choices=sorted(ORGANISM_REFERENCES), default="toxoplasma")
     h = sub.add_parser("host-references", help="build further single-host competitive references")
     h.add_argument("names", nargs="*", help="default: every name in HOST_REFERENCES except ME49_host")
     q = sub.add_parser("quantify")
@@ -1196,7 +1267,7 @@ def main(argv=None) -> int:
         for name in args.names or [n for n in HOST_REFERENCES if n != "ME49_host"]:
             host_reference(name)
     elif args.cmd == "runs":
-        plan(args.studies, set(args.strain))
+        plan(args.studies, set(args.strain), args.organism)
     elif args.cmd == "requantify":
         requantify(args.limit, wait=not args.now)
     else:

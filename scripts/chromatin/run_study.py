@@ -29,11 +29,15 @@ import urllib.request
 ENV = pathlib.Path('/home/carruthers/anaconda3/envs/parascape-chromatin/bin')
 FASTP = '/home/carruthers/anaconda3/envs/parascape-quant/bin/fastp'
 ARIA2C = '/home/carruthers/anaconda3/envs/parascape-ms/bin/aria2c'  # binary only; env untouched
-REF = pathlib.Path('/nas_mnt/carruthers/Einar/parascape_omics/references/ME49/bowtie2')
-SCRATCH = pathlib.Path('/media/carruthers/mnt2/parascape/chromatin_scratch')
-OUTROOT = pathlib.Path('/nas_mnt/carruthers/Einar/parascape_omics/chromatin')
+# Reference, output root, scratch and threads are parameters so another species' queue runs this same driver
+# (instruction 109: scripts/plasmodium/pf_store.py chromatin sets them per study); the defaults are ME49.
+REF = pathlib.Path(os.environ.get('PARASCAPE_CHROMATIN_REF', '/nas_mnt/carruthers/Einar/parascape_omics/references/ME49/bowtie2'))
+SCRATCH = pathlib.Path(os.environ.get('PARASCAPE_CHROMATIN_SCRATCH', '/media/carruthers/mnt2/parascape/chromatin_scratch'))
+OUTROOT = pathlib.Path(os.environ.get('PARASCAPE_CHROMATIN_OUTROOT', '/nas_mnt/carruthers/Einar/parascape_omics/chromatin'))
 HERE = pathlib.Path(__file__).resolve().parent
-THREADS = 8
+THREADS = int(os.environ.get('PARASCAPE_CHROMATIN_THREADS', '8'))
+#: ENA https refused connections on 2026-12-04; ftp:// serves the same FASTQ (tried after https).
+FASTQ_SCHEMES = [s for s in os.environ.get('PARASCAPE_CHROMATIN_SCHEMES', 'https,ftp').split(',') if s]
 PROMOTER = {'upstream': 1000, 'downstream': 200, 'anchor': "5' end of the Ensembl r63 gene model"}
 os.environ['PATH'] = f"{ENV}:{os.environ['PATH']}"
 
@@ -105,7 +109,8 @@ def step_download(study, sd):
                 subprocess.run([ARIA2C, '-q', '-x', '8', '-s', '8', '-k', '16M', '--lowest-speed-limit=50K',
                                 '--max-tries=0', '--retry-wait=10', '--timeout=60', '-c',
                                 '--auto-file-renaming=false', '--allow-overwrite=true',
-                                '-d', str(fq), '-o', dst.name, 'https://' + url])
+                                '-d', str(fq), '-o', dst.name,
+                                f'{FASTQ_SCHEMES[attempt % len(FASTQ_SCHEMES)]}://' + url])
                 size = dst.stat().st_size if dst.exists() else 0
                 if size == int(nb) and not dst.with_name(dst.name + '.aria2').exists() and md5(dst) == m:
                     ok.write_text(m + '\n')
@@ -122,7 +127,8 @@ def step_download(study, sd):
 def step_align(study, sd):
     for r in read_runs(sd):
         rd = sd / 'runs' / r['run_accession']
-        sh(['bash', HERE / 'process_run.sh', rd, r['library_layout'], str(THREADS)])
+        sh(['bash', HERE / 'process_run.sh', rd, r['library_layout'], str(THREADS)],
+           env={**os.environ, 'PARASCAPE_CHROMATIN_INDEX': os.environ.get('PARASCAPE_CHROMATIN_INDEX', str(REF / 'ME49'))})
 
 
 def sample_bam(sd, s):
@@ -178,7 +184,7 @@ def step_genes(study, sd):
     ss = samples(read_runs(sd))
     prom = pd.read_csv(REF / 'promoters.bed', sep='\t', header=None,
                        names=['contig', 'start', 'end', 'gene_id', 'score', 'strand'])
-    sizes = dict((l.split()[0], int(l.split()[1])) for l in open(REF / 'ME49.chrom.sizes'))
+    sizes = dict((l.split()[0], int(l.split()[1])) for l in open(next(REF.glob('*.chrom.sizes'))))
     # shuffled-window control: same contig, same width, random position (seed 0)
     rng = np.random.default_rng(0)
     w = (prom.end - prom.start).to_numpy()

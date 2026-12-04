@@ -11,6 +11,7 @@ import fcntl
 import gzip
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -25,6 +26,12 @@ except ImportError:
 SERVICES = ('parascape-downloads.service', 'parascape-resource-guard.service',
             'parascape-quant-cached.service')
 TIMER = 'parascape-queue.timer'
+# A second queue (Plasmodium, instruction 109) names its own units: helpers first, the quantifier last.
+if os.environ.get('PARASCAPE_QUEUE_SERVICES'):
+    SERVICES = tuple(u.strip() for u in os.environ['PARASCAPE_QUEUE_SERVICES'].split(',') if u.strip())
+    TIMER = os.environ.get('PARASCAPE_QUEUE_TIMER', TIMER)
+WORKER = SERVICES[-1]
+HELPERS = SERVICES[:-1]
 HEADERS = {'salmon': b'Name\tLength\tEffectiveLength\tTPM\tNumReads',
            'kallisto': b'target_id\tlength\teff_length\test_counts\ttpm'}
 
@@ -148,9 +155,9 @@ class Services:
         result = subprocess.run(['systemctl', '--user', 'show', unit, '-p', 'ActiveState', '--value'],
                                 capture_output=True, text=True, check=True, timeout=30)
         state = result.stdout.strip()
-        if unit == SERVICES[2]:
+        if unit == WORKER:
             self.worker_unit = unit
-        if unit == SERVICES[2] and state not in ('active', 'activating', 'reloading'):
+        if unit == WORKER and WORKER == 'parascape-quant-cached.service' and state not in ('active', 'activating', 'reloading'):
             # Claude may have resumed the original transient worker after handoff.
             # Adopt its activity rather than starting a second output writer.
             legacy = subprocess.run(['systemctl', '--user', 'show', 'parascape-quant.service',
@@ -168,8 +175,15 @@ class Services:
 
     def worker_status(self) -> str:
         """Expose signal-paused processes without overriding another operator's pause."""
-        unit = getattr(self, 'worker_unit', SERVICES[2])
+        unit = getattr(self, 'worker_unit', WORKER)
         group = Path('/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice') / unit
+        try:   # a unit in its own slice (parascape-pf.slice) lives elsewhere in the tree
+            cg = subprocess.run(['systemctl', '--user', 'show', unit, '-p', 'ControlGroup', '--value'],
+                                capture_output=True, text=True, timeout=30).stdout.strip()
+            if cg:
+                group = Path('/sys/fs/cgroup') / cg.lstrip('/')
+        except (OSError, subprocess.SubprocessError):
+            pass
         try:
             for pid in (group / 'cgroup.procs').read_text().split():
                 text = (Path('/proc') / pid / 'stat').read_text()
@@ -186,10 +200,10 @@ def recover(services, previous: dict, completed: int, now: float) -> dict:
     if completed > state.get('last_completed', -1):
         state.update(attempt=0, retry_at=0)
     state['last_completed'] = completed
-    for unit in SERVICES[:2]:
+    for unit in HELPERS:
         if services.state(unit) not in ('active', 'activating', 'reloading'):
             services.command('start', unit)
-    worker = SERVICES[2]
+    worker = WORKER
     if services.state(worker) in ('active', 'activating', 'reloading'):
         state['worker'] = services.worker_status() if hasattr(services, 'worker_status') else 'running'
     elif now >= state.get('retry_at', 0):
@@ -226,7 +240,7 @@ def tick(plan: Path, outputs: Path, folder: Path, services=None) -> dict:
         if process_alive and active.get('run'):
             active_runs.add(f"{active['study']}/{active['run']}" if active.get('study') else active['run'])
     active_run = active_runs or None
-    if active_run is None:
+    if active_run is None and WORKER == 'parascape-quant-cached.service':
         legacy = Path('/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/parascape-quant.service/cgroup.procs')
         try:
             for pid in legacy.read_text().split():
@@ -264,7 +278,7 @@ def tick(plan: Path, outputs: Path, folder: Path, services=None) -> dict:
     status = {'phase': 'running' if pending else 'complete', 'planned': len(rows),
               'verified_complete': len(accepted), 'remaining': len(pending),
               'pending': pending, 'updated_epoch': time.time(),
-              'processing_service': getattr(services, 'worker_unit', SERVICES[2])}
+              'processing_service': getattr(services, 'worker_unit', WORKER)}
     if pending:
         (folder / 'completion.json').unlink(missing_ok=True)
         recovery = recover(services, recovery, len(accepted), time.time())

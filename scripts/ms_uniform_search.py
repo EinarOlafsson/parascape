@@ -22,12 +22,16 @@ import subprocess
 import time
 import urllib.request
 
+import os
+
 BIN = Path.home() / 'anaconda3/envs/parascape-ms/bin'
-NAS = Path('/nas_mnt/carruthers/Einar/parascape_omics')
+# Store root and scratch are parameters (instruction 109: the Plasmodium queue sets PARASCAPE_MS_ROOT and
+# PARASCAPE_MS_SCRATCH and passes --fasta); the defaults are the Toxoplasma store, unchanged.
+NAS = Path(os.environ.get('PARASCAPE_MS_ROOT', '/nas_mnt/carruthers/Einar/parascape_omics'))
 PLAN = NAS / 'published_pride/acquisition_plan.json'
 EXTRA = NAS / 'processing_audit/pride_ms_uniform_extra_files.json'
-FASTA = NAS / 'references/ms_fasta/parascape_ms_ME49_human_mouse_contaminants.fasta'
-SCRATCH = NAS / 'ms_raw_scratch'
+FASTA = Path('/nas_mnt/carruthers/Einar/parascape_omics/references/ms_fasta/parascape_ms_ME49_human_mouse_contaminants.fasta')
+SCRATCH = Path(os.environ.get('PARASCAPE_MS_SCRATCH', str(NAS / 'ms_raw_scratch')))
 OUT = NAS / 'prepared_ms_uniform'
 
 
@@ -103,7 +107,14 @@ def fetch(url: str, dest: Path, size: int) -> None:
             # FTP first: faster and far more reliable here. HTTPS stays as the fallback, and the last
             # attempts use a single plain connection, which is what the server is most willing to serve.
             source = ftp if attempt < 4 and ftp != url else url
-            if (BIN / 'aria2c').exists() and attempt < 3:
+            if source.startswith('ftp://massive-ftp.ucsd.edu/'):
+                # MassIVE serves FTP only over TLS ("421 TLS is required") and aria2c has no FTPS. curl does, but
+                # MassIVE's certificate chain does not verify here, so -k (Einar 2026-11-29: allow unverified TLS
+                # for massive-ftp only); the declared size below still guards the bytes. -C - resumes.
+                subprocess.run(['curl', '-sS', '--ssl-reqd', '-k', '-C', '-', '--speed-limit', '30720',
+                                '--speed-time', '120', '--connect-timeout', '60', '-o', str(part), source],
+                               check=True)
+            elif (BIN / 'aria2c').exists() and attempt < 3:
                 # One PRIDE connection gives ~1 MB/s; a few ranged connections give several times that. More
                 # than about a dozen at once, counting every file in flight, earns a refusal.
                 # --continue resumes the ranged parts already on disk. PRIDE's HTTP endpoint flaps on a
@@ -271,7 +282,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('project')
     parser.add_argument('--threads', type=int, default=8)
+    parser.add_argument('--fasta', type=Path, default=None, help='protein database (default: the Toxoplasma one)')
     args = parser.parse_args()
+    global FASTA
+    if args.fasta:
+        if not args.fasta.exists():
+            raise FileNotFoundError(args.fasta)
+        FASTA = args.fasta
     project = args.project
     out = OUT / project
     if (out / 'done.json').exists() or (out / 'unsupported.json').exists():
@@ -279,6 +296,14 @@ def main():
     files = raw_files(project)
     if not files:
         raise ValueError(f'{project}: no RAW files in the PRIDE plan')
+    # Single files a reader cannot read, left out with their reason (processing_audit/ms_uniform_file_exclusions.json,
+    # {project: {filename: reason}}). 2026-11-29: one PXD052656 TIMS run crashes Sage 0.14.6 and 0.15.0-beta.2
+    # alike although its archive is intact, so the project runs on its other files instead of not at all.
+    exclusions_path = NAS / 'processing_audit' / 'ms_uniform_file_exclusions.json'
+    excluded = json.loads(exclusions_path.read_text()).get(project, {}) if exclusions_path.exists() else {}
+    if excluded:
+        files = [f for f in files if f['filename'] not in excluded]
+        print(json.dumps(dict(project=project, excluded_files=excluded)), flush=True)
     scratch = SCRATCH / project
     shutil.rmtree(scratch, ignore_errors=True); scratch.mkdir(parents=True)
     spectra = out / 'spectra'; spectra.mkdir(parents=True, exist_ok=True)
@@ -357,7 +382,15 @@ def main():
         config = sage_config(mzmls, analyser, target)
         (target / 'config.json').write_text(json.dumps(config, indent=2) + '\n')
         # Sage holds a whole batch of runs' spectra in memory; very large runs go one at a time.
-        largest = max((p.stat().st_size if p.is_file() else 0) for p in mzmls)
+        # A timsTOF run is a .d DIRECTORY, not a file, so `is_file()` reported 0 bytes for every run of
+        # such a project: `largest` came out 0, the batch stayed 4, and Sage loaded four ~1.6 GB runs at
+        # once and was OOM-killed. PXD045018 looped on that for 15 hours (restart counter 20) on
+        # 2026-11-09, finishing nothing. Measure a directory by what it contains.
+        def _run_bytes(path):
+            if path.is_file():
+                return path.stat().st_size
+            return sum(f.stat().st_size for f in path.rglob('*') if f.is_file())
+        largest = max((_run_bytes(p) for p in mzmls), default=0)
         batch = '1' if largest > 400e6 else '4'
         subprocess.run([str(BIN / 'sage'), '--batch-size', batch, str(target / 'config.json')], check=True,
                        env={'RAYON_NUM_THREADS': str(args.threads), 'PATH': '/usr/bin:/bin'})
