@@ -134,10 +134,10 @@ def default_clustering(ids: list) -> tuple:
     return cl, {str(k): v for k, v in nm.items()}, meta
 
 
-INPUT_NAME = {"a_whitened424": "PCA 99 %, whitened", "b_pca99": "PCA 99 %", "c_tvn": "TVN (Brieflow)",
+INPUT_NAME = {"a_whitened424": "PCA 99 %, whitened", "b_pca99": "PCA 99 %", "c_tvn": "typical-variation normalisation",
               "d_top50": "first 50 PCs", "d_top50w": "first 50 PCs, whitened"}
 ALGO_NAME = {"leiden": "Leiden (modularity)", "leiden_cpm": "Leiden (CPM)", "louvain": "Louvain",
-             "infomap": "Infomap", "nsbm": "nested SBM", "leiden_phate": "Leiden on PHATE graph (Brieflow)",
+             "infomap": "Infomap", "nsbm": "nested SBM", "leiden_phate": "Leiden on the PHATE graph",
              "hdbscan": "HDBSCAN"}
 
 
