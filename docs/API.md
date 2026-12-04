@@ -692,7 +692,10 @@ with a JSON sidecar recording its method, thresholds and counts:
 family, function class and structural domain from Foldseek clusters),
 [`strain_labels`](api/parascape/strain_labels.html) (which lineage expresses a gene highest,
 compared within studies; which lineages carry a divergent or a published virulence allele; whether
-the gene exists in each lineage's genome) and [`motifs`](api/parascape/motifs.html) (every ELM
+the gene exists in each lineage's genome), [`process_labels`](api/parascape/process_labels.html)
+(biological process or pathway from Gene Ontology, in two separate labels: by experimental evidence,
+and copied by orthology or predicted, never counting the same gene-process pair twice) and
+[`motifs`](api/parascape/motifs.html) (every ELM
 short linear motif class plus apicomplexan signals ELM lacks, each with the hits expected in a
 shuffled copy of the protein). `motifs.run()` downloads the ELM class table on first use; the
 `build`/`run` functions default to workstation paths and are build steps, not needed to read the
@@ -790,7 +793,7 @@ maps and labels they read.
 | Labels on the map (Infer), with and without a window | [label_map](api/parascape/label_map.html), [label_map_panel](api/parascape/label_map_panel.html) |
 | Live clustering, map and neighbours: spec, compute, cache, cancel | [live_compute](api/parascape/live_compute.html) |
 | Where each benchmark label comes from and how it was made | [label_catalogue](api/parascape/label_catalogue.html) |
-| Per-gene colour-by labels: stage, domain, function, structure, strain, motifs | [gene_class_labels](api/parascape/gene_class_labels.html), [strain_labels](api/parascape/strain_labels.html), [motifs](api/parascape/motifs.html) |
+| Per-gene colour-by labels: stage, domain, function, structure, strain, GO process, motifs | [gene_class_labels](api/parascape/gene_class_labels.html), [strain_labels](api/parascape/strain_labels.html), [process_labels](api/parascape/process_labels.html), [motifs](api/parascape/motifs.html) |
 | Co-expression networks, study-effect normalisations, overlap with ToxoCEN | [coexpression_network](api/parascape/coexpression_network.html), [batch_methods](api/parascape/batch_methods.html), [toxocen_overlap](api/parascape/toxocen_overlap.html) |
 | The Infer benchmark labels and views | [infer_benchmark](api/parascape/infer_benchmark.html) |
 

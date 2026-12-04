@@ -145,13 +145,40 @@ ENTRIES: dict = {
               "a complex needs 2 mapped orthogroups; each gene takes the most specific complex that keeps "
               "10 Toxoplasma genes. Overlapping CORUM entries (spliceosome A/B/C) stay separate classes."),
         left_out="nothing; families (orthogroups) keep paralogs in one fold"),
+    "Process, by evidence (GO)": dict(
+        evidence=OBSERVED, sources=("toxodb_go", "goa_quickgo", "go_ontology"),
+        column="site_labels/go_process_evidence.parquet (long table go_process_evidence_long.parquet)",
+        made=("Gene Ontology biological-process annotations of ME49 genes (ToxoDB GOTerms snapshot 2026-12-02; "
+              "UniProt-GOA via QuickGO, ME49 entries plus the non-IEA rows of other T. gondii strain entries mapped "
+              "to TGME49) with an EXPERIMENTAL code (EXP IDA IPI IMP IGI IEP HTP HDA HMP HGI HEP); each of ~50 "
+              "curated processes (parascape/process_labels.py PROCESS_TERMS) is GO terms plus all descendants "
+              "(is_a, part_of). One value per gene for colouring: its least common process in this label."),
+        left_out="nothing (GO annotations are not features)"),
+    "Process, copied by orthology or predicted (GO)": dict(
+        evidence=COPIED, sources=("toxodb_go", "goa_quickgo", "go_ontology"),
+        column="site_labels/go_process_orthology.parquet (long table go_process_orthology_long.parquet)",
+        made=("The same GO sources and processes as 'Process, by evidence (GO)', but only gene-process pairs "
+              "supported by similarity, phylogenetic or electronic codes (ISS ISO ISA ISM IGC IBA IBD IKR IRD RCA "
+              "IEA: InterPro2GO, PANTHER TreeGrafter, UniProt keyword/rule transfers) and WITHOUT experimental "
+              "support for the same pair, so no pair is in both labels. A claim about the family, not an "
+              "experiment on the Toxoplasma protein."),
+        left_out="nothing (GO annotations are not features)"),
 }
 
-# Sources that are not datasets of the node table are described here (none at present: STRING and CORUM
+# Sources that are not datasets of the node table are described here (KEGG, orthoLOPIT, the GO files; STRING and CORUM
 # joined the dataset registry for release 0.0.14.0).
 EXTRA_SOURCES: dict = {
     "kegg_tgo": dict(name="KEGG PATHWAY, Toxoplasma gondii ME49 (tgo)", citation="Kanehisa M et al. Nucleic Acids Res "
                      "2023;51:D587-D592", pmid="36300620", url="https://rest.kegg.jp/link/pathway/tgo"),
+    "toxodb_go": dict(name="ToxoDB GO terms (GOTerms table, Toxoplasma gondii ME49; snapshot 2026-12-02)",
+                      citation="Alvarez-Jarreta J et al. Nucleic Acids Res 2024;52:D808-D816", pmid="37953350",
+                      url="https://toxodb.org/toxo/service"),
+    "goa_quickgo": dict(name="UniProt-GOA annotations via QuickGO (T. gondii taxa 508771, 5811, 507601, 432359, 383379)",
+                        citation="Huntley RP et al. Nucleic Acids Res 2015;43:D1057-D1063", pmid="25378336",
+                        url="https://www.ebi.ac.uk/QuickGO/annotations?taxonId=508771&taxonUsage=exact"),
+    "go_ontology": dict(name="Gene Ontology (go-basic.obo, release 2026-07-26)",
+                        citation="The Gene Ontology Consortium. Genetics 2023;224:iyad031", pmid="36866529",
+                        url="http://purl.obolibrary.org/obo/go/go-basic.obo"),
     "ortholopit": dict(name="hyperLOPIT niches transferred from orthologs (ParaScape localization.py)",
                        citation="", pmid="", url=""),
 }

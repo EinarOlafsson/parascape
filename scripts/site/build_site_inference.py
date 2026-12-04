@@ -98,12 +98,14 @@ def label_table(nodes: pd.DataFrame) -> tuple:
 
 
 SITE_LABELS = "/media/carruthers/mnt2/parascape/site_labels"
-#: further single-valued labels written by their own modules (gene_class_labels, strain_labels), each a
+#: further single-valued labels written by their own modules (gene_class_labels, strain_labels, process_labels), each a
 #: parquet (gene_id, value) with a JSON sidecar giving its name, evidence and sources; read when present
 EXTRA_LABELS = [("stage", "Life-cycle stage (expression)"), ("function_class", "Function class"),
                 ("seq_domain", "Sequence domain (InterPro)"), ("struct_domain", "Structural domain (Foldseek)"),
                 ("strain_expression", "Strain-biased expression"), ("strain_presence_summary", "Presence across strains"),
-                ("strain_allele_summary", "Divergent allele (strain)")]
+                ("strain_allele_summary", "Divergent allele (strain)"),
+                ("go_process_evidence", "Process, by evidence (GO)"),
+                ("go_process_orthology", "Process, copied by orthology or predicted (GO)")]
 
 
 def extra_labels(ids: list) -> list:

@@ -21,3 +21,5 @@ Einar 2026-12-04: "isnt this [ESCRT recruitment screen hits] a feature in parasc
 labels are categorical targets the inference predicts and the benchmarks score. The ESCRT screen stays a feature
 (see 110); fitness scores stay features; derived categories (stage specificity, timing) are labels only as
 categories, with their numbers kept as features.
+
+Einar 2026-12-04: approved the label list ("that looks good!"): existing 12 labels; to add GO process / function / component by evidence and by orthology, host-facing extended with sub-types, complexes measured in T. gondii, gene family, author-called essentiality, Plasmodium-ortholog location and essentiality, structure-based copies, structural domain, motif. Topology, disorder, conservation class, expression timing, stage specificity and effect on host are features, not labels.
