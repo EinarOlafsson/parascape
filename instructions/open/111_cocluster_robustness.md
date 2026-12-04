@@ -2,3 +2,7 @@
 Einar 2026-12-04 (GRA8 is host-facing but outside the host-facing cluster): add "co-clustering across all clusterings"; "is this calculated by permutation?"; "is 1,000 shuffles enough … I'd like to do 200,000".
 Design: observed = mean over the 905 clusterings of the share of a category's other members in the gene's cluster; null = the same with the category reshuffled (same size, same random set in every clustering); adaptive permutations 1k → 200k for pairs still significant; fold, p, BH q; shown per label on the gene card and in the app.
 STATE: agent building parascape/cocluster.py (pilot, then sched P3). GRA8: with ≥50 % of host-facing in 304 / 663 clusterings where clustered.
+
+STATE 2026-12-04: parascape/cocluster.py + tests (be958936); adaptive Besag-Clifford to 200,000 shuffles, shared seeded blocks; host-facing + hyperLOPIT computed, the rest queued (sched 5931, ~3 h). GRA8 host-facing: 44 % of 663 clusterings, chance 31 %, 1.42x, p 5e-6, q 1.8e-4.
+Einar 2026-12-04: display rule on the gene card = FDR <= 5 % AND >= 1.5x chance (values below shown greyed with their numbers; every value kept in the data).
+TO DO: gene card section "Co-clustering across all clusterings" per label; same in the app.
