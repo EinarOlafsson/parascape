@@ -1,0 +1,20 @@
+# Pinned to the versions of the desktop environment the paper partition was computed with (starplast env).
+numpy==2.4.6
+scipy==1.18.0
+scikit-learn==1.9.0
+pandas==3.0.5
+pyarrow==25.0.1
+threadpoolctl==3.6.0
+numba==0.66.0
+llvmlite==0.48.0
+umap-learn==0.5.12
+pynndescent==0.6.0
+igraph==1.0.0
+leidenalg==0.12.0
+networkx==3.7
+joblib==1.5.3
+fastapi==0.165.1
+# fastapi 0.165 calls opentelemetry._logs.get_logger with the pre-1.46 signature
+opentelemetry-api==1.45.3
+uvicorn==0.55.0
+huggingface_hub==0.36.2

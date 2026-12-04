@@ -1,0 +1,148 @@
+"""Live compute for the web page (`parascape.live_compute`): strict spec, the package pipeline, and the paper partition."""
+import os
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from parascape import live_compute as LC
+
+EXPORT = os.environ.get("PARASCAPE_LIVE_INPUTS", "/media/carruthers/mnt2/parascape/live_inputs")
+PAPER_GENES = os.environ.get("PARASCAPE_LIVE_PAPER_GENES",
+                             "/media/carruthers/mnt2/parascape/cluster_fig_v14/data/genes.csv")
+
+
+def synthetic(n=240, seed=0) -> LC.LiveInputs:
+    """Three groups of genes in two table views (two studies) and one scaled extra view (two studies)."""
+    rng = np.random.default_rng(seed)
+    g = np.repeat([0, 1, 2], n // 3)
+    centre = rng.normal(0, 3, (3, 30))
+    def view(cols, lo):
+        return (centre[g][:, lo:lo + cols] + rng.normal(0, 1, (n, cols))).astype(np.float32)
+    mats = {"translation": view(8, 0), "sequence": view(6, 8), "rna_contrasts": view(10, 14)}
+    mats["translation"][rng.random((n, 8)) < 0.1] = np.nan
+    rows = ([{"view": "translation", "column": f"t{j}", "study": "S1" if j < 4 else "S2", "scale": np.nan}
+             for j in range(8)]
+            + [{"view": "sequence", "column": f"s{j}", "study": "computed:sequence", "scale": np.nan} for j in range(6)]
+            + [{"view": "rna_contrasts", "column": f"R{j // 5}|c{j}", "study": f"R{j // 5}", "scale": 1 / np.sqrt(5)}
+               for j in range(10)])
+    cols = pd.DataFrame(rows).assign(study_name=lambda d: d["study"], accession="")
+    views = [{"name": "translation", "mode": "table", "fill": True, "weight": 2.0},
+             {"name": "sequence", "mode": "table", "fill": True, "weight": 1.5},
+             {"name": "rna_contrasts", "mode": "extra", "fill": True, "weight": 2.0}]
+    return LC.LiveInputs(np.array([f"G{i}" for i in range(n)]), views, mats, cols, {"source_commit": "test"})
+
+
+@pytest.fixture(scope="module")
+def inp():
+    return synthetic()
+
+
+@pytest.mark.parametrize("spec, words", [
+    ({"bogus": 1}, "unknown or inapplicable keys"),
+    ({"algorithm": "kmeans"}, "unknown algorithm"),
+    ({"algorithm": "hdbscan", "k": 10}, "inapplicable"),
+    ({"views": ["translation", "nope"]}, "unknown views"),
+    ({"views": []}, "non-empty"),
+    ({"exclude_studies": ["S9"]}, "unknown studies"),
+    ({"k": 1}, "between"),
+    ({"k": 10.5}, "whole number"),
+    ({"resolution": "high"}, "must be a number"),
+    ({"knn": 51}, "between"),
+    ({"map_method": "tSNE"}, "unknown map_method"),
+    ({"map_method": "UMAP", "map_params": {"perplexity": 30}}, "unknown map_params"),
+    ({"map_method": "UMAP", "map_params": {"min_dist": 2}}, "between"),
+    ({"feature_step": "c_tvn"}, "unknown feature_step"),
+    ({"weights": {"translation": 9}}, "between"),
+    ({"weights": {"nope": 1}}, "unknown views"),
+])
+def test_spec_is_strict(inp, spec, words):
+    with pytest.raises(LC.SpecError, match=words):
+        LC.validate(spec, inp)
+
+
+def test_defaults_are_the_paper_settings(inp):
+    s = LC.validate({}, inp)
+    assert (s["algorithm"], s["k"], s["resolution"], s["consensus"], s["feature_step"]) == \
+        ("leiden_cpm", 15, 0.005, 5, "a_whitened424")
+    assert LC.spec_key(s) == LC.spec_key(LC.validate({"k": 15}, inp))
+
+
+def test_compute_recovers_groups_and_shapes(inp):
+    from sklearn.metrics import adjusted_rand_score
+    truth = np.repeat([0, 1, 2], 80)
+    r = LC.compute({"algorithm": "leiden", "k": 10, "resolution": 0.5, "consensus": 2, "knn": 5, "feature_step": "b_pca99",
+                    "map_method": "none"}, inp)
+    part = np.asarray(r["partition"])
+    assert len(part) == len(inp.genes) and (part >= 0).all()
+    assert adjusted_rand_score(truth, part) > 0.9
+    assert r["map"] is None and all(len(k) == 5 for k in r["knn"])
+    # neighbours are other genes, mostly of the same group, similarity falls with rank
+    for i, nb in enumerate(r["knn"][:20]):
+        idx = [a for a, _s in nb]
+        sims = [s for _a, s in nb]
+        assert i not in idx and sims == sorted(sims, reverse=True)
+        assert np.mean(truth[idx] == truth[i]) >= 0.8
+    assert r["meta"]["genes_placed"] == len(part) and r["meta"]["clusters"] == len(set(part))
+
+
+def test_excluding_studies_and_views(inp):
+    r = LC.compute({"views": ["translation", "transcript"], "exclude_studies": ["S1"], "algorithm": "hdbscan",
+                    "min_cluster_size": 10, "knn": 0}, inp)
+    used = r["meta"]["views_used"]
+    assert set(used) == {"translation", "rna_contrasts"} and used["translation"]["columns"] == 4
+    with pytest.raises(LC.SpecError, match="no information left"):
+        LC.compute({"views": ["translation"], "weights": {"translation": 0}, "knn": 0}, inp)
+
+
+def test_map_rescaled(inp):
+    if "UMAP" not in LC.available_map_methods():
+        pytest.skip("umap-learn is not installed")
+    r = LC.compute({"algorithm": "louvain", "k": 10, "resolution": 1.0, "consensus": 1, "knn": 0,
+                    "map_method": "UMAP", "map_params": {"n_neighbors": 15, "min_dist": 0.1}}, inp)
+    x, y = np.array(r["map"]["x"], float), np.array(r["map"]["y"], float)
+    assert x.min() >= 0 and max(x.max(), y.max()) <= 1000.0 + 1e-6
+    assert np.isclose(max(x.max() - x.min(), y.max() - y.min()), 1000.0, atol=0.1)
+
+
+def test_paper_partition_reproduced():
+    """The paper settings on every view reproduce the published clusters (cluster_fig_v14 genes.csv)."""
+    if not os.path.exists(os.path.join(EXPORT, "manifest.json")):
+        pytest.skip(f"the live-inputs export is not here ({EXPORT}); it is private data on Hugging Face")
+    if not os.path.exists(PAPER_GENES):
+        pytest.skip(f"the paper partition is not here ({PAPER_GENES})")
+    from sklearn.metrics import adjusted_rand_score
+    inputs = LC.load_inputs(EXPORT)
+    spec = {**LC.PAPER_SPEC, "map_method": "none", "map_params": {}, "knn": 0}
+    spec.pop("map_feature_step")
+    r = LC.compute(spec, inputs)
+    paper = pd.read_csv(PAPER_GENES).set_index("gene_id")["cluster"].reindex(inputs.genes).to_numpy()
+    part = np.asarray(r["partition"])
+    assert np.array_equal(part < 0, paper < 0)
+    assert adjusted_rand_score(paper[paper >= 0], part[paper >= 0]) >= 0.99
+
+
+def test_cache_key_is_canonical_and_versioned(inp):
+    a = LC.validate({"views": ["sequence", "translation"], "exclude_studies": ["S2", "S1"], "resolution": 0.0050}, inp)
+    b = LC.validate({"exclude_studies": ["S1", "S2"], "views": ["translation", "sequence"], "resolution": 5e-3,
+                     "k": 15.0}, inp)
+    assert LC.spec_key(a, "v1") == LC.spec_key(b, "v1") != LC.spec_key(a, "v2")
+    assert LC.spec_key(a, "v1") != LC.spec_key(LC.validate({"resolution": 0.006}, inp), "v1")
+
+
+def test_cached_compute_loads_instead_of_recomputing(inp, tmp_path, monkeypatch):
+    disk = LC.DirCache(str(tmp_path))
+    cache = LC.LRUCache(2, backing=disk)
+    spec = {"algorithm": "louvain", "k": 10, "resolution": 1.0, "consensus": 1, "knn": 3}
+    blob, hit = LC.cached_compute(spec, inp, cache)
+    assert not hit
+    calls = []
+    monkeypatch.setattr(LC, "compute", lambda *a, **k: calls.append(1))
+    blob2, hit2 = LC.cached_compute(dict(reversed(list(spec.items()))), inp, LC.LRUCache(2, backing=disk))
+    assert hit2 and blob2 == blob and not calls
+    r = LC.decode_result(blob)
+    assert len(r["partition"]) == len(inp.genes)
+    index = (tmp_path / "index.jsonl").read_text().splitlines()
+    assert len(index) == 1 and r["meta"]["cache_key"] in index[0]
+    with pytest.raises(ValueError):
+        disk.get("../../etc/passwd")

@@ -1,0 +1,514 @@
+"""Live clustering, map and nearest neighbours of a chosen part of the paper profile (web page compute service).
+
+The ParaScape web page lets a reader remove kinds of information (views) or single studies and recompute the
+clusters, the 2-D map and each gene's nearest neighbours. This module is that computation, run by the Hugging Face
+Space `einarolafsson/parascape-compute` and testable on the desktop. It reuses the package code the app and the
+paper use, and implements nothing of its own:
+
+  views prepared        `cluster_all.view_blocks` (median fill, z-score, per-column scale), `cluster_all._covered`
+  profile               `cluster_search.weighted_blocks` + `cluster_search.profile_inputs` (feature steps
+                        a_whitened424 = `cluster_all.embed`, b_pca99, d_top50, d_top50w)
+  clusters              `cluster_all.consensus_partition` (cosine kNN graph `cluster_all.knn_graph`, Leiden /
+                        Leiden-CPM / Louvain, seed consensus) or `cluster_search.hdbscan_partition`
+  map                   `cluster_search.embed_map` (UMAP, densMAP, PaCMAP, TriMap, MDE, PHATE)
+
+Saved results (Einar 2026-12-04: the same request from any user later is loaded, not recomputed): `spec_key` =
+sha256 of the canonical validated spec (`canonical_spec`) and the inputs version (`inputs_version`, a hash of the
+export, so a new release never hits old entries); `cached_compute` looks the key up in a `ResultCache` and stores the
+gzipped result after computing. `DirCache` (results/<key>.json.gz + index.jsonl) is the layout of the private
+Hugging Face dataset `einarolafsson/parascape-live-cache` the Space writes; `LRUCache` sits in front of it.
+
+Inputs are the study-level blocks written by `scripts/site/export_live_inputs.py` (`load_inputs`).
+
+Spec (every key optional except none; unknown keys and values are rejected, `validate`):
+  views              "all" or a list of view names (a view kind such as "transcript" takes its RNA-seq run views)
+  exclude_studies    studies whose columns are left out (study ids of the export, `studies`)
+  weights            {view: weight 0-4} over the paper weights
+  feature_step       profile the clusters and neighbours are computed on (a_whitened424 = the paper)
+  algorithm          leiden | leiden_cpm | louvain | hdbscan
+  k, resolution, consensus, seed    graph methods (paper: 15, 0.005, 5, 0)
+  min_cluster_size, min_samples     hdbscan
+  map_method         UMAP | densMAP | PaCMAP | TriMap | MDE | PHATE | none, with map_params and map_feature_step
+  knn                neighbours listed per gene (0-50)
+
+Result (`compute`): {"partition": cluster per gene in the order of the release nodes.parquet (-1 = unplaced),
+"map": {"x": [...], "y": [...]} rescaled to 0-1000 (None = unplaced), "knn": [[[gene index, cosine similarity],
+...] per gene], "meta": {...}}.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import time
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+
+from . import cluster_all as CA
+from . import cluster_search as CS
+
+FEATURE_STEPS = tuple(CS.INPUTS)
+ALGORITHMS = tuple(CS.APP_METHODS)
+GRAPH_ALGORITHMS = tuple(a for a in ALGORITHMS if a in CA.METHODS)
+#: map method -> {parameter: (type, low, high, default)}; the defaults are the paper map's where it has one
+MAP_PARAMS = {
+    "UMAP": {"n_neighbors": (int, 2, 200, 30), "min_dist": (float, 0.0, 1.0, 0.1)},
+    "densMAP": {"n_neighbors": (int, 2, 200, 30), "min_dist": (float, 0.0, 1.0, 0.1)},
+    "PaCMAP": {"n_neighbors": (int, 2, 200, 10)},
+    "TriMap": {"n_inliers": (int, 2, 100, 10)},
+    "MDE": {"n_neighbors": (int, 2, 200, 10)},
+    "PHATE": {"knn": (int, 2, 100, 10), "t": ("auto_or_int", 1, 200, "auto"), "gamma": (float, -1.0, 1.0, 1.0),
+              "decay": (int, 1, 200, 40)},
+    "none": {},
+}
+MAP_MODULES = {"UMAP": "umap", "densMAP": "umap", "PaCMAP": "pacmap", "TriMap": "trimap", "MDE": "pymde",
+               "PHATE": "phate", "none": None}
+#: the paper clustering and map (cluster_fig_v14: Leiden-CPM 0.005, k 15, 5-seed consensus on the whitened
+#: profile; map d_top50 UMAP n_neighbors 30, min_dist 0.1)
+PAPER_SPEC = {"views": "all", "exclude_studies": [], "weights": {}, "feature_step": "a_whitened424",
+              "algorithm": "leiden_cpm", "k": 15, "resolution": 0.005, "consensus": 5, "seed": 0,
+              "map_method": "UMAP", "map_params": {"n_neighbors": 30, "min_dist": 0.1}, "map_feature_step": "d_top50",
+              "knn": 10}
+GRAPH_DEFAULTS = {"leiden_cpm": {"k": CA.default_knn("leiden_cpm"), "resolution": CA.RESOLUTION["leiden_cpm"]},
+                  "leiden": {"k": CA.default_knn("leiden"), "resolution": CA.RESOLUTION["leiden"]},
+                  "louvain": {"k": CA.default_knn("louvain"), "resolution": CA.RESOLUTION["louvain"]}}
+HDBSCAN_DEFAULTS = {"min_cluster_size": 20, "min_samples": 0}
+COMMON_KEYS = {"views", "exclude_studies", "weights", "feature_step", "algorithm", "map_method", "map_params",
+               "map_feature_step", "knn"}
+GRAPH_KEYS = {"k", "resolution", "consensus", "seed"}
+HDBSCAN_KEYS = {"min_cluster_size", "min_samples"}
+MAX_KNN = 50
+MAX_WEIGHT = 4.0
+#: fewest genes a profile may cover to be clustered
+MIN_PLACED = 50
+
+
+class SpecError(ValueError):
+    """A request that names an unknown key, view, study, method or an out-of-range value."""
+
+
+@dataclass
+class LiveInputs:
+    """The exported study-level blocks (`scripts/site/export_live_inputs.py`)."""
+    genes: np.ndarray                 # gene ids, nodes.parquet order
+    views: list                       # [{"name", "mode": table|extra, "fill", "weight", ...}] in profile order
+    mats: dict                        # view -> genes x columns float32 (raw values)
+    columns: pd.DataFrame             # view, column, study, study_name, accession, scale (rows in matrix order)
+    manifest: dict
+    version: str = ""                 # sha256 of the export files (`inputs_version`): part of every cache key
+
+    @property
+    def view_names(self) -> list:
+        return [v["name"] for v in self.views]
+
+    def studies(self) -> pd.DataFrame:
+        """One row per study: id, name, accession, views and columns."""
+        g = self.columns.groupby("study", sort=True)
+        return pd.DataFrame({"study": list(g.groups), "study_name": g["study_name"].first().to_numpy(),
+                             "accession": g["accession"].first().to_numpy(),
+                             "views": g["view"].agg(lambda s: sorted(set(s))).to_numpy(),
+                             "columns": g.size().to_numpy()})
+
+
+def load_inputs(directory: str) -> LiveInputs:
+    """Read an export directory (manifest.json, genes.parquet, columns.parquet, blocks.npz)."""
+    manifest = json.load(open(os.path.join(directory, "manifest.json")))
+    genes = pd.read_parquet(os.path.join(directory, "genes.parquet"))["gene_id"].astype(str).to_numpy()
+    columns = pd.read_parquet(os.path.join(directory, "columns.parquet"))
+    with np.load(os.path.join(directory, "blocks.npz")) as z:
+        mats = {v["name"]: z[v["name"]].astype(np.float32) for v in manifest["views"]}
+    version = inputs_version(directory)
+    for v in manifest["views"]:
+        n = int((columns["view"] == v["name"]).sum())
+        if mats[v["name"]].shape != (len(genes), n):
+            raise ValueError(f"export is inconsistent: view {v['name']} has shape {mats[v['name']].shape}, "
+                             f"{n} columns listed")
+    return LiveInputs(genes, manifest["views"], mats, columns, manifest, version)
+
+
+INPUT_FILES = ("manifest.json", "genes.parquet", "columns.parquet", "blocks.npz")
+
+
+def inputs_version(directory: str) -> str:
+    """sha256 over the export files: a new export (new release) gives a new version, so old cache entries are
+    simply not hit."""
+    h = hashlib.sha256()
+    for name in INPUT_FILES:
+        h.update(name.encode() + b"\0")
+        with open(os.path.join(directory, name), "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+    return h.hexdigest()
+
+
+# ============================================================================================ spec
+def _number(name, x, kind, lo, hi):
+    if kind == "auto_or_int":
+        if x == "auto":
+            return x
+        kind = int
+    if isinstance(x, bool) or not isinstance(x, (int, float)):
+        raise SpecError(f"{name} must be a number, got {x!r}")
+    if kind is int:
+        if float(x) != int(x):
+            raise SpecError(f"{name} must be a whole number, got {x!r}")
+        x = int(x)
+    else:
+        x = float(x)
+        if not math.isfinite(x):
+            raise SpecError(f"{name} must be finite")
+    if not lo <= x <= hi:
+        raise SpecError(f"{name} must be between {lo} and {hi}, got {x}")
+    return x
+
+
+def validate(spec: dict, inputs: LiveInputs) -> dict:
+    """The complete spec (defaults filled in) or SpecError naming the first problem. Rejects unknown keys,
+    keys that do not apply to the chosen algorithm or map, unknown views, studies and methods, and values out
+    of range."""
+    if not isinstance(spec, dict):
+        raise SpecError("the spec must be a JSON object")
+    algorithm = spec.get("algorithm", PAPER_SPEC["algorithm"])
+    if algorithm not in ALGORITHMS:
+        raise SpecError(f"unknown algorithm {algorithm!r}; choose from {', '.join(ALGORITHMS)}")
+    allowed = COMMON_KEYS | (GRAPH_KEYS if algorithm in GRAPH_ALGORITHMS else HDBSCAN_KEYS)
+    unknown = sorted(set(spec) - allowed)
+    if unknown:
+        raise SpecError(f"unknown or inapplicable keys for {algorithm}: {', '.join(unknown)}")
+    out = {"algorithm": algorithm}
+    # views
+    views = spec.get("views", "all")
+    available = inputs.view_names
+    if views == "all":
+        out["views"] = "all"
+    elif isinstance(views, list) and views and all(isinstance(v, str) for v in views):
+        kinds = {"transcript"} if any(v.startswith("rna_") for v in available) else set()
+        bad = sorted(set(views) - set(available) - kinds)
+        if bad:
+            raise SpecError(f"unknown views: {', '.join(bad)}; available: {', '.join(available)}")
+        if len(set(views)) != len(views):
+            raise SpecError("views are listed twice")
+        out["views"] = [v for v in available if v in views] + sorted(set(views) & kinds - set(available))
+    else:
+        raise SpecError('views must be "all" or a non-empty list of view names')
+    # studies
+    ex = spec.get("exclude_studies", [])
+    if not isinstance(ex, list) or not all(isinstance(s, str) for s in ex):
+        raise SpecError("exclude_studies must be a list of study ids")
+    bad = sorted(set(ex) - set(inputs.columns["study"]))
+    if bad:
+        raise SpecError(f"unknown studies: {', '.join(bad[:10])}")
+    out["exclude_studies"] = sorted(set(ex))
+    # weights
+    w = spec.get("weights", {})
+    if not isinstance(w, dict):
+        raise SpecError("weights must be an object {view: weight}")
+    bad = sorted(set(w) - set(available))
+    if bad:
+        raise SpecError(f"weights name unknown views: {', '.join(bad)}")
+    out["weights"] = {v: _number(f"weights.{v}", x, float, 0.0, MAX_WEIGHT) for v, x in sorted(w.items())}
+    # profile
+    for key in ("feature_step", "map_feature_step"):
+        default = PAPER_SPEC[key] if key == "feature_step" else None
+        step = spec.get(key, default)
+        if step is None:
+            continue
+        if step not in FEATURE_STEPS:
+            raise SpecError(f"unknown {key} {step!r}; choose from {', '.join(FEATURE_STEPS)}")
+        out[key] = step
+    out.setdefault("map_feature_step", out["feature_step"])
+    # clustering
+    if algorithm in GRAPH_ALGORITHMS:
+        d = GRAPH_DEFAULTS[algorithm]
+        out["k"] = _number("k", spec.get("k", d["k"]), int, 2, 100)
+        out["resolution"] = _number("resolution", spec.get("resolution", d["resolution"]), float, 1e-6, 100.0)
+        out["consensus"] = _number("consensus", spec.get("consensus", PAPER_SPEC["consensus"]), int, 1, 10)
+        out["seed"] = _number("seed", spec.get("seed", 0), int, 0, 2 ** 31 - 1)
+    else:
+        out["min_cluster_size"] = _number("min_cluster_size", spec.get("min_cluster_size",
+                                                                       HDBSCAN_DEFAULTS["min_cluster_size"]), int, 2, 1000)
+        out["min_samples"] = _number("min_samples", spec.get("min_samples", HDBSCAN_DEFAULTS["min_samples"]),
+                                     int, 0, 200)
+    # map
+    method = spec.get("map_method", "none")
+    if method not in MAP_PARAMS:
+        raise SpecError(f"unknown map_method {method!r}; choose from {', '.join(MAP_PARAMS)}")
+    params = spec.get("map_params", {})
+    if not isinstance(params, dict):
+        raise SpecError("map_params must be an object")
+    bad = sorted(set(params) - set(MAP_PARAMS[method]))
+    if bad:
+        raise SpecError(f"unknown map_params for {method}: {', '.join(bad)}")
+    out["map_method"] = method
+    out["map_params"] = {p: _number(f"map_params.{p}", params.get(p, dflt), kind, lo, hi)
+                         for p, (kind, lo, hi, dflt) in MAP_PARAMS[method].items()}
+    out["knn"] = _number("knn", spec.get("knn", PAPER_SPEC["knn"]), int, 0, MAX_KNN)
+    return out
+
+
+def _canon(x):
+    if isinstance(x, dict):
+        return {str(k): _canon(v) for k, v in sorted(x.items())}
+    if isinstance(x, (list, tuple)):
+        return [_canon(v) for v in x]
+    if isinstance(x, bool) or x is None or isinstance(x, str):
+        return x
+    if isinstance(x, (int, np.integer)):
+        return int(x)
+    if isinstance(x, (float, np.floating)):
+        f = float(f"{float(x):.12g}")
+        return int(f) if f.is_integer() and abs(f) < 2 ** 53 else f
+    raise TypeError(f"cannot canonicalise {type(x).__name__}")
+
+
+def canonical_spec(spec: dict) -> str:
+    """The validated spec as canonical JSON: sorted keys, sorted view and study lists, numbers normalised
+    (12 significant digits; a whole float equals the integer)."""
+    s = dict(spec)
+    if isinstance(s.get("views"), list):
+        s["views"] = sorted(s["views"])
+    if isinstance(s.get("exclude_studies"), list):
+        s["exclude_studies"] = sorted(s["exclude_studies"])
+    return json.dumps(_canon(s), sort_keys=True, separators=(",", ":"))
+
+
+def spec_key(spec: dict, version: str = "") -> str:
+    """Result cache key: sha256 of the canonical validated spec and the inputs version (`inputs_version`)."""
+    return hashlib.sha256((canonical_spec(spec) + "|" + version).encode()).hexdigest()
+
+
+# ============================================================================================ result cache
+def encode_result(result: dict) -> bytes:
+    """A result as gzipped compact JSON (what the cache stores and the service sends)."""
+    import gzip
+    return gzip.compress(json.dumps(result, separators=(",", ":")).encode(), compresslevel=6, mtime=0)
+
+
+def decode_result(blob: bytes) -> dict:
+    import gzip
+    return json.loads(gzip.decompress(blob))
+
+
+class ResultCache:
+    """Cache interface: get(key) -> gzipped result bytes or None; put(key, blob, record) stores it, `record` is
+    the index line (spec, key, created, runtime). Subclasses: `DirCache` (a local folder, the desktop app),
+    `LRUCache` (memory, in front of another cache); the Space adds a Hugging Face dataset store."""
+
+    def get(self, key: str):
+        raise NotImplementedError
+
+    def put(self, key: str, blob: bytes, record: dict) -> None:
+        raise NotImplementedError
+
+
+class DirCache(ResultCache):
+    """results/<key>.json.gz and index.jsonl in a folder (the layout of the Hugging Face cache dataset)."""
+
+    def __init__(self, root: str):
+        self.root = root
+        os.makedirs(os.path.join(root, "results"), exist_ok=True)
+
+    def path(self, key):
+        if not all(c in "0123456789abcdef" for c in key) or len(key) != 64:
+            raise ValueError("not a cache key")
+        return os.path.join(self.root, "results", key + ".json.gz")
+
+    def get(self, key):
+        p = self.path(key)
+        if not os.path.exists(p):
+            return None
+        with open(p, "rb") as fh:
+            return fh.read()
+
+    def put(self, key, blob, record):
+        p = self.path(key)
+        tmp = p + ".tmp"
+        with open(tmp, "wb") as fh:
+            fh.write(blob)
+        os.replace(tmp, p)
+        with open(os.path.join(self.root, "index.jsonl"), "a") as fh:
+            fh.write(json.dumps(record, sort_keys=True) + "\n")
+
+
+class LRUCache(ResultCache):
+    """In-memory LRU of up to `size` results in front of an optional `backing` cache."""
+
+    def __init__(self, size: int = 64, backing: ResultCache | None = None):
+        from collections import OrderedDict
+        self.size, self.backing, self.items = size, backing, OrderedDict()
+
+    def _keep(self, key, blob):
+        self.items[key] = blob
+        self.items.move_to_end(key)
+        while len(self.items) > self.size:
+            self.items.popitem(last=False)
+
+    def get(self, key):
+        if key in self.items:
+            self.items.move_to_end(key)
+            return self.items[key]
+        blob = self.backing.get(key) if self.backing else None
+        if blob is not None:
+            self._keep(key, blob)
+        return blob
+
+    def put(self, key, blob, record):
+        self._keep(key, blob)
+        if self.backing:
+            self.backing.put(key, blob, record)
+
+
+def index_record(result: dict) -> dict:
+    """The index.jsonl line of a result."""
+    m = result["meta"]
+    return {"key": m["cache_key"], "spec": m["spec"], "inputs_version": m["inputs"]["version"],
+            "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "runtime_s": m["runtime_s"]["total"]}
+
+
+def cached_compute(spec: dict, inputs: "LiveInputs", cache: ResultCache, log=None) -> tuple:
+    """(gzipped result, cached?) for a spec: the stored result when the key is known, else `compute` and store.
+    The spec is validated first, so an invalid request never reaches the cache."""
+    s = validate(spec, inputs)
+    key = spec_key(s, inputs.version)
+    blob = cache.get(key)
+    if blob is not None:
+        return blob, True
+    result = compute(s, inputs, log=log)
+    blob = encode_result(result)
+    cache.put(key, blob, index_record(result))
+    return blob, False
+
+
+def available_map_methods() -> list:
+    """The map methods whose library this environment has."""
+    import importlib.util
+    return [m for m, mod in MAP_MODULES.items() if mod is None or importlib.util.find_spec(mod) is not None]
+
+
+# ============================================================================================ compute
+def profile(spec: dict, inputs: LiveInputs):
+    """The chosen views and studies prepared and weighted as `cluster_all._prepare` does.
+
+    Returns (blocks, weights, rows, {feature step: genes(rows) x components}, columns used per view)."""
+    keep = ~inputs.columns["study"].isin(spec["exclude_studies"]).to_numpy()
+    table_views, extras, ncols = {}, {}, {}
+    frames = {}
+    for v in inputs.views:
+        name = v["name"]
+        m = keep[(inputs.columns["view"] == name).to_numpy()]
+        if not m.any():
+            continue
+        A = inputs.mats[name][:, m]
+        ncols[name] = int(m.sum())
+        if v["mode"] == "table":
+            cols = [f"{name}::{j}" for j in range(A.shape[1])]
+            frames[name] = pd.DataFrame(A.astype(float), columns=cols)
+            table_views[name] = cols
+        else:
+            sc = inputs.columns.loc[inputs.columns["view"] == name, "scale"].to_numpy(float)[m]
+            scale = None if np.isnan(sc).all() else sc
+            X = CA.ExtraView(A.astype(float), scale, bool(v["fill"])) if (v["fill"] or scale is not None) else \
+                A.astype(float)
+            if CA._covered(X) >= CA.MIN_GENES:
+                extras[name] = X
+    available = [v for v in inputs.view_names if v in table_views or v in extras]
+    try:
+        chosen = CA.choose_views(available, spec["views"])
+    except ValueError as error:
+        raise SpecError(str(error)) from None
+    w = {v["name"]: float(v["weight"]) for v in inputs.views}
+    w.update(spec["weights"])
+    w = {v: w[v] for v in chosen}
+    if not any(x > 0 for x in w.values()):
+        raise SpecError("no information left: every chosen view has weight 0 or no columns after the exclusions")
+    nodes = pd.concat([frames[v] for v in chosen if v in table_views], axis=1) if any(
+        v in table_views for v in chosen) else pd.DataFrame(index=range(len(inputs.genes)))
+    blocks = CA.view_blocks(nodes, {v: table_views[v] for v in chosen if v in table_views},
+                            {v: extras[v] for v in chosen if v in extras})
+    blocks = {v: blocks[v] for v in chosen}                   # profile order = export order, as the paper
+    X, rows = CS.weighted_blocks(blocks, w)
+    if len(rows) < MIN_PLACED:
+        raise SpecError(f"only {len(rows)} genes are covered by the chosen information (need {MIN_PLACED})")
+    if X.shape[1] <= 2:
+        raise SpecError("the chosen information has too few columns to build a profile")
+    steps, _evr = CS.profile_inputs(X)
+    # the whitened profile in float64 exactly as cluster_all clusters it (profile_inputs keeps float32)
+    E, rows_e = CA.embed(blocks, w)
+    if not np.array_equal(rows_e, rows):
+        raise AssertionError("cluster_all.embed and cluster_search.weighted_blocks cover different genes")
+    steps["a_whitened424"] = E
+    return blocks, w, rows, steps, {v: ncols[v] for v in chosen}
+
+
+def _rescale(Y: np.ndarray) -> np.ndarray:
+    """2-D map to 0-1000 on the longer axis, aspect kept, centred."""
+    lo, hi = Y.min(axis=0), Y.max(axis=0)
+    span = float(max((hi - lo).max(), 1e-12))
+    Z = (Y - lo) / span * 1000.0
+    Z += (1000.0 - Z.max(axis=0)) / 2.0
+    return Z
+
+
+def neighbours(F: np.ndarray, k: int) -> tuple:
+    """(indices into F's rows, cosine similarities) of each row's k nearest other rows."""
+    from sklearn.neighbors import NearestNeighbors
+    k = min(k, len(F) - 1)
+    dist, ind = NearestNeighbors(n_neighbors=k + 1, metric="cosine").fit(F).kneighbors(F)
+    out_i = np.empty((len(F), k), int)
+    out_s = np.empty((len(F), k), float)
+    for r in range(len(F)):                                   # drop the gene itself (ties may move it)
+        sel = [j for j in range(k + 1) if ind[r, j] != r][:k]
+        out_i[r], out_s[r] = ind[r, sel], 1.0 - dist[r, sel]
+    return out_i, out_s
+
+
+def compute(spec: dict, inputs: LiveInputs, log=None) -> dict:
+    """Clusters, map and nearest neighbours of the spec on the exported inputs (see the module docstring)."""
+    log = log or (lambda *_a: None)
+    t = {"start": time.time()}
+    spec = validate(spec, inputs)
+    blocks, w, rows, steps, ncols = profile(spec, inputs)
+    t["profile"] = time.time()
+    F = steps[spec["feature_step"]].astype(np.float64)
+    n = len(inputs.genes)
+    log(f"profile: {len(rows)} genes, {F.shape[1]} components ({spec['feature_step']})")
+    if spec["algorithm"] in GRAPH_ALGORITHMS:
+        part_r, _conf, _coh = CA.consensus_partition(F, spec["k"], spec["resolution"], spec["consensus"], spec["seed"],
+                                                     spec["algorithm"])
+    else:
+        Fn = F / np.linalg.norm(F, axis=1, keepdims=True)
+        part_r = CS.hdbscan_partition(Fn, spec["min_cluster_size"], spec["min_samples"])
+    part = np.full(n, -1, int)
+    part[rows] = part_r
+    t["cluster"] = time.time()
+    x = y = None
+    if spec["map_method"] != "none":
+        if spec["map_method"] not in available_map_methods():
+            raise SpecError(f"map method {spec['map_method']} is not installed here; available: "
+                            f"{', '.join(available_map_methods())}")
+        M = steps[spec["map_feature_step"]].astype(np.float64)
+        params = dict(spec["map_params"])
+        Y = _rescale(np.asarray(CS.embed_map(M, spec["map_method"], params), float))
+        x, y = [None] * n, [None] * n
+        for r, (a, b) in zip(rows, Y):
+            x[int(r)], y[int(r)] = round(float(a), 2), round(float(b), 2)
+    t["map"] = time.time()
+    knn = [[] for _ in range(n)]
+    if spec["knn"] > 0:
+        ind, sim = neighbours(F, spec["knn"])
+        for r, (ii, ss) in enumerate(zip(ind, sim)):
+            knn[int(rows[r])] = [[int(rows[j]), round(float(s), 4)] for j, s in zip(ii, ss)]
+    t["knn"] = time.time()
+    placed = part >= 0
+    meta = {"spec": spec, "cache_key": spec_key(spec, inputs.version), "genes": int(n), "genes_placed": int(placed.sum()),
+            "genes_profiled": int(len(rows)), "clusters": int(len(np.unique(part[placed]))),
+            "components": int(F.shape[1]), "views_used": {v: {"columns": ncols[v], "weight": w[v]} for v in w},
+            "runtime_s": {"profile": round(t["profile"] - t["start"], 2), "cluster": round(t["cluster"] - t["profile"], 2),
+                          "map": round(t["map"] - t["cluster"], 2), "knn": round(t["knn"] - t["map"], 2),
+                          "total": round(t["knn"] - t["start"], 2)},
+            "inputs": {"version": inputs.version, "source_commit": inputs.manifest.get("source_commit", ""),
+                       "created": inputs.manifest.get("created", "")}}
+    return {"partition": part.tolist(), "map": None if x is None else {"x": x, "y": y}, "knn": knn, "meta": meta}
