@@ -120,6 +120,12 @@ whenever an action is completed, replacing its percentage with a green tick.
 
 | # | Task |
 |---|---|
+| 121 | [Keep working on six areas; progress report on each](open/121_progress_report_six_areas.md) — **Einar 2026-12-04** · standing |
+| 120 | [Live cloud clustering — dropped; own clusterings in the app](open/120_live_cloud_clustering_dropped.md) — **Einar 2026-12-04** · CLOSED → 105/114 |
+| 119 | [Dataset tally button right of the search field + modality table](open/119_dataset_tally_button.md) — **Einar 2026-12-04** · table given; button OPEN |
+| 118 | [Gene-set search: the map where my genes sit tightest](open/118_gene_set_search.md) — **Einar 2026-12-04** · DONE web + app |
+| 117 | [Home page and ParaScape page text](open/117_home_and_parascape_page_text.md) — **Einar 2026-12-04** · DONE |
+| 116 | [Presentation slides (2, editable pptx)](open/116_presentation_slides.md) — **Einar 2026-12-04** · DONE |
 | 107 | [As many biological labels as possible in the catalogue](open/107_label_catalogue_expansion.md) — **Einar 2026-12-04** · built 15 labels + motifs dataset; queued structure / allele / GO process; to add GO function & component, essentiality, PTMs, measured complexes, conservation class, families, topology/disorder, timing, Plasmodium-ortholog labels, structure-based copies, motif picker |
 | 108 | [Clusters mode: round grid, enrichment with FDR, frozen layers](open/108_clusters_mode.md) — **Einar 2026-12-04** · web LIVE; app open |
 | 109 | [Plasmodium ParaScape (all species) and its network page](open/109_plasmodium_parascape.md) — **Einar 2026-12-04** · discovery running; 25 % share; small datasets first, DNA reseq last |

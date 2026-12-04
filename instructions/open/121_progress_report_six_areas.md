@@ -1,0 +1,3 @@
+# 121 Keep working on six areas and report progress on each
+Einar 2026-12-04: "now keep working on the home page, the application, the data download, the paper, the figures, and the data integration. give me a progress report on each of those items"; "make sure everything i have asked for today is a progress list item and saved so we know what is left to do and what is finished".
+STANDING. Areas → items: home page 117/110/119; application 105/108; data download 104/109; paper 101/106/115; figures 101; data integration 104/107/111/112. Report = table per area (finished, finished past 6 h, all, % done, time left).
