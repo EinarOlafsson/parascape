@@ -380,8 +380,15 @@ def codon_pair(a: str, b: str, ia=None, ib=None, pa: str = "", pb: str = ""):
 
 
 # ======================================================================= the divergence table
-def syntenic_map(orthologs_path: str, protein: dict) -> pd.DataFrame:
-    """ME49 gene -> its syntenic GT1 and VEG counterpart, the most identical where several exist."""
+def syntenic_map(orthologs_path: str, protein: dict,
+                 strains: tuple = ("GT1", "VEG")) -> pd.DataFrame:
+    """ME49 gene -> its syntenic counterpart in each `strains` entry, most identical where several.
+
+    `strains` defaults to the two other reference strains, which is what the three-strain
+    divergence table needs. The strain-lineage labels ask the same question of every sequenced
+    strain genome, so the organisms to keep are a parameter rather than a literal.
+    """
+    wanted = {f"Toxoplasma gondii {s}": s for s in strains}
     rows = []
     with open(orthologs_path) as fh:
         head = next(fh).rstrip("\n").split("\t")
@@ -392,8 +399,8 @@ def syntenic_map(orthologs_path: str, protein: dict) -> pd.DataFrame:
             if len(p) <= max(i_orth, i_org, i_syn) or p[i_syn].strip() != "yes":
                 continue
             org = p[i_org].strip()
-            if org in ("Toxoplasma gondii GT1", "Toxoplasma gondii VEG"):
-                rows.append((p[i_gene].strip(), org.rsplit(" ", 1)[1], p[i_orth].strip()))
+            if org in wanted:
+                rows.append((p[i_gene].strip(), wanted[org], p[i_orth].strip()))
     d = pd.DataFrame(rows, columns=["gene_id", "strain", "ortholog"])
     # Several syntenic calls for one gene: keep the one whose protein is most like the ME49 protein.
     def pick(group):
