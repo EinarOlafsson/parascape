@@ -351,11 +351,26 @@ def build_all(dataset_root: str, log=print, return_mentions: bool = False):
     liver = berghei_liver_fitness(dataset_root, log=log)
     if not liver.empty:
         nodes = nodes.merge(liver, on="gene_id", how="left")
+    # Item 125 (retain everything, filter on use): the "no power" mutants keep their value beside the
+    # default column, with the screen's own power call, as evidence columns (slot role metadata, never a
+    # feature); the default column above is unchanged.
+    liver_every = berghei_liver_fitness(dataset_root, log=lambda *a: None, keep_no_power=True)
+    if not liver_every.empty and "pb_transferred_liver_power" in liver_every:
+        nodes = nodes.merge(liver_every[["gene_id", "pb_transferred_liver_log2fc", "pb_transferred_liver_power"]]
+                            .rename(columns={"pb_transferred_liver_log2fc": "pb_transferred_liver_log2fc_any_power"}),
+                            on="gene_id", how="left")
     timing = idc_peak(dataset_root, log=log)
     if not timing.empty:
         # Left missing for a gene whose profile does not cycle: a flat series still has an angle,
         # and shipping it would put a number where there is no measurement.
         nodes = nodes.merge(timing, on="gene_id", how="left")
+    # Item 125: the first-harmonic amplitude of EVERY gene (the measurement the gate above is applied to),
+    # so another amplitude gate is a filter on this column, not a rebuild. Evidence, never a feature.
+    every = idc_peak(dataset_root, log=lambda *a: None, min_amplitude=0.0)
+    if not every.empty and "idc_cycling_amplitude" in every:
+        nodes = nodes.merge(every[["gene_id", "idc_cycling_amplitude"]]
+                            .rename(columns={"idc_cycling_amplitude": "idc_amplitude_all_genes"}),
+                            on="gene_id", how="left")
     kinase = kinase_substrates(dataset_root, log=log)
     if not kinase.empty:
         # Left-joined and not completed: a gene with no CDPK1-dependent site either has none or was
