@@ -89,10 +89,10 @@ GENE_N_FIELDS = {"n_studies_expressed": "ns", "n_runs_expressed": "nr", "n_condi
                  "n_studies": "nsm"}
 
 
-def gene_n(path: str = GENE_N):
+def gene_n(path: str | None = None):
     """The n of every gene (item 124), indexed by gene_id; None when the release has none yet."""
     try:
-        return pd.read_csv(path, sep="\t", dtype={"gene_id": str}).set_index("gene_id")
+        return pd.read_csv(path or GENE_N, sep="\t", dtype={"gene_id": str}).set_index("gene_id")
     except (OSError, ValueError):
         return None
 
