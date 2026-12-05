@@ -1031,7 +1031,7 @@ def idc_samples(path: str) -> dict:
     return out
 
 
-def idc_peak(dataset_root: str, log=print) -> pd.DataFrame:
+def idc_peak(dataset_root: str, log=print, min_amplitude: float | None = None) -> pd.DataFrame:
     """When in the 48-hour cycle each gene's transcript peaks, from a three-hourly series.
 
     The slot asks for a cell-cycle timing label, and this is the measurement behind one: sixteen
@@ -1063,7 +1063,8 @@ def idc_peak(dataset_root: str, log=print) -> pd.DataFrame:
                           for hour, reps in sorted(columns.items())})
     from . import cellcycle
     fitted = cellcycle.cyclic_phase(means, period=IDC_PERIOD)
-    timed = fitted["amplitude"] >= IDC_MIN_AMPLITUDE
+    # Item 125: the amplitude gate is a parameter (None = IDC_MIN_AMPLITUDE, 0 = place every gene).
+    timed = fitted["amplitude"] >= (IDC_MIN_AMPLITUDE if min_amplitude is None else min_amplitude)
     out = pd.DataFrame({"gene_id": means.index[timed],
                         "idc_peak_hour": fitted.loc[timed, "phase"].to_numpy().round(1),
                         "idc_cycling_amplitude": fitted.loc[timed, "amplitude"].to_numpy()})
@@ -1162,7 +1163,7 @@ PB_LIVER_TRANSITION = "SG-B2 data, normalized, BS fitness-corrected"
 PB_NO_POWER = "no power"
 
 
-def berghei_liver_fitness(dataset_root: str, log=print) -> pd.DataFrame:
+def berghei_liver_fitness(dataset_root: str, log=print, keep_no_power: bool = False) -> pd.DataFrame:
     """Liver-stage fitness of *berghei* knockouts, carried onto *falciparum* orthologs.
 
     Two things make this safe, and both are borrowed rather than invented. The falciparum id comes
@@ -1193,10 +1194,14 @@ def berghei_liver_fitness(dataset_root: str, log=print) -> pd.DataFrame:
     gene = body.iloc[:, 0].astype(str).str.strip().map(mapping)
     value = pd.to_numeric(body.iloc[:, PB_LIVER_COLUMNS["pb_liver_log2fc"]], errors="coerce")
     power = body.iloc[:, PB_LIVER_COLUMNS["pb_liver_power"]].astype(str).str.strip()
-    keep = gene.notna() & value.notna() & (power != PB_NO_POWER)
+    # Item 125: `keep_no_power=True` keeps the screen's "no power" rows with their call in
+    # `pb_transferred_liver_power` (the default leaves them out, as the node table always has).
+    keep = gene.notna() & value.notna() & (keep_no_power | (power != PB_NO_POWER))
     out = pd.DataFrame({"gene_id": gene[keep].to_numpy(),
                         "pb_transferred_liver_log2fc": value[keep].to_numpy(),
                         "pb_transferred_liver_reduced": (power[keep] == "reduced").to_numpy()})
+    if keep_no_power:
+        out["pb_transferred_liver_power"] = power[keep].to_numpy()
     out = out.drop_duplicates("gene_id").reset_index(drop=True)
     log(f"pb liver: {len(out):,} falciparum genes carry a liver-stage phenotype; "
         f"{int(out['pb_transferred_liver_reduced'].sum())} are reduced, "

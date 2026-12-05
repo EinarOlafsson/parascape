@@ -2329,6 +2329,18 @@ def test_a_gene_is_timed_by_its_phase_and_a_flat_one_is_not(tmp_path):
     assert "PF3D7_0100200" not in d.index, "a flat profile was given an hour"
 
 
+def test_the_amplitude_gate_is_a_parameter(tmp_path):
+    """Item 125: the gate is a choice of use; 0 places the flat gene too, the default does not."""
+    hours = list(range(3, 49, 3))
+    samples = {f"GSM{i}": (h, "HbAA", "3D7", [_cycle(45, [h])[0], 50.0])
+               for i, h in enumerate(hours)}
+    root = _idc(tmp_path, samples)
+    assert "PF3D7_0100200" not in set(P.idc_peak(root, log=lambda *a: None)["gene_id"])
+    every = P.idc_peak(root, log=lambda *a: None, min_amplitude=0.0).set_index("gene_id")
+    assert "PF3D7_0100200" in every.index
+    assert every.loc["PF3D7_0100200", "idc_cycling_amplitude"] < P.IDC_MIN_AMPLITUDE
+
+
 def test_a_series_too_short_to_be_a_cycle_is_refused(tmp_path):
     samples = {f"GSM{i}": (h, "HbAA", "3D7", [10.0, 5.0]) for i, h in enumerate((3, 6, 9))}
     said = []
@@ -2558,6 +2570,17 @@ def test_a_mutant_with_no_power_carries_no_liver_value(tmp_path):
     _pb_book(tmp_path, rows=[("PBANKA_0300", "PF3D7_0100300", "Slow", 0.5, 5.0)])
     d = P.berghei_liver_fitness(root, log=lambda *a: None)
     assert "PF3D7_0100300" not in set(d["gene_id"])
+
+
+def test_no_power_rows_can_be_kept_with_their_call(tmp_path):
+    """Item 125: kept on request, flagged by the screen's own power call; the default is unchanged."""
+    root = _liver_book(tmp_path)
+    _pb_book(tmp_path, rows=[("PBANKA_0100", "PF3D7_0100100", "Essential", 0.05, 6.1),
+                             ("PBANKA_0300", "PF3D7_0100300", "Slow", 0.5, 5.0)])
+    d = P.berghei_liver_fitness(root, log=lambda *a: None, keep_no_power=True).set_index("gene_id")
+    assert d.loc["PF3D7_0100300", "pb_transferred_liver_power"] == P.PB_NO_POWER
+    default = P.berghei_liver_fitness(root, log=lambda *a: None)
+    assert list(default.columns) == ["gene_id", "pb_transferred_liver_log2fc", "pb_transferred_liver_reduced"]
 
 
 def test_the_liver_loader_refuses_a_sheet_whose_columns_moved(tmp_path):
