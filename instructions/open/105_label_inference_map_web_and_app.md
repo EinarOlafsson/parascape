@@ -109,3 +109,4 @@ APP, AS BUILT (2026-12-04)
       step 6 territory.
 
 STATE 2026-12-05 12:45: live-export (run outside sched) stops: the export must reproduce the paper result, but the data grew (item 125: chromatin 11->15 columns, more MS) so a block is (8140,107) vs (8140,293) in the paper pickle. Shape guard committed (clean refusal instead of a numpy crash). DECISION needed: export against current data (paper result kept frozen separately) or rebuild the paper result.
+Einar 2026-12-05 13:10: chose "Export current data". DONE: export_live_inputs exports current data by default, manifest records matches_paper / differs_from_paper (--require-paper = strict). Live export written 13:13 (/media/carruthers/mnt2/parascape/live_inputs: 16 views, 738 columns, 91 studies, 18.4 MB) incl. the item 124/125 optional files.
