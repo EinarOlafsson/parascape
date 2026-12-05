@@ -1,0 +1,114 @@
+--- refresh_rna_snapshot.py.before-123-20261205	2026-11-30 16:14:49.613182542 -0500
++++ refresh_rna_snapshot.py	2026-12-04 22:23:04.231341697 -0500
+@@ -96,6 +96,38 @@
+     return org_raw, org_plan
+ 
+ 
++#: Instruction 123 (Einar 2026-12-05): type I / III runs re-quantified against their own strain (GT1 / VEG + the
++#: ME49_host hosts) and mapped to ME49 ids; a study whose own-strain runs are all verified gets
++#: matrices/<study>/<q>_own_strain.parquet beside its ME49 matrices (own_strain_matrices.py, deployed beside this
++#: worker). A newly ready study triggers a build like a newly complete one.
++OWN_STRAIN = 'own_strain'
++
++
++def _own_strain_module():
++    sys.path.insert(0, str(Path(__file__).resolve().parent))
++    import own_strain_matrices
++    return own_strain_matrices
++
++
++def own_strain_signature():
++    """Studies whose own-strain runs are all verified, with their runs, and the builder digest; None if absent."""
++    try:
++        m = _own_strain_module()
++        ready = {s: sorted(v['runs']) for s, v in m.ready(ROOT).items() if v['ready']}
++        return hashlib.sha256(json.dumps([ready, digest(Path(m.__file__)),
++                                          digest(ROOT / 'catalogue' / 'strain_reference.tsv')],
++                                         sort_keys=True).encode()).hexdigest()
++    except Exception as error:                 # no table yet, or a file mid-write: no own-strain build trigger
++        print(f'own-strain signature unavailable: {error}', flush=True)
++        return None
++
++
++def own_strain_validate(out):
++    if not any((out / 'matrices').glob(f'*/*_{OWN_STRAIN}.parquet')):
++        return {'own_strain_matrices': 0}
++    return _own_strain_module().validate(out)
++
++
+ def competitive(row, prefixes=HOST_GENE_PREFIX):
+     refs = [r for r in row['references'] if r in prefixes]
+     if len(refs) > 1:
+@@ -156,6 +188,8 @@
+     actual = set()
+     measured = 0
+     for table in sorted((out / 'matrices').glob('*/*.parquet')):
++        if table.stem.endswith('_' + OWN_STRAIN):
++            continue                                # own-strain matrices (instruction 123): checked below
+         tool, reference = table.stem.split('_', 1)
+         study = table.parent.name
+         actual.add((study, tool, reference))
+@@ -189,6 +223,7 @@
+         _check_numbers(frame, wanted, table, ('count', 'tpm', 'length'))
+     if actual != expected_bases:
+         raise ValueError('Missing or unexpected quantifier/reference matrices')
++    own_report = own_strain_validate(out) if organism == 'toxoplasma' else {}
+     if hosts != expected_hosts:
+         raise ValueError('Missing or unexpected own-species host matrices')
+     for name, wanted in manifest['outputs'].items():
+@@ -211,6 +246,7 @@
+                 matrices=len(actual), host_matrices=len(hosts), quantified_sample_conventions=measured,
+                 excluded_verified_runs=len(excluded),
+                 own_species_host_studies=sorted({s for s, _t, _r in hosts}),
++                **own_report,
+                 checked_outputs=len(manifest['outputs']))
+ 
+ 
+@@ -308,8 +344,10 @@
+     code = {str(path.relative_to(REPO)): digest(path) for path in sources}
+     # The same evidence built by the same code and worker is the same snapshot; new code (here: own-species
+     # host builds) must rebuild even when no run was added, or the admitted studies would wait for new runs.
++    own_signature = own_strain_signature() if organism == 'toxoplasma' else None
+     same = (previous.get('evidence_sha256') == hashlib.sha256(raw).hexdigest()
+             and previous.get('code_sha256') == code
++            and previous.get('own_strain_signature') == own_signature
+             and previous.get('snapshot_worker_sha256') == digest(Path(__file__)))
+     totals = Counter(row['study'] for row in rows)
+     current = Counter(key.split('/')[0] for key in evidence)
+@@ -320,7 +358,7 @@
+     newly_complete = sorted(study for study, total in totals.items()
+                             if current[study] == total and prior_studies.get(study, 0) < total)
+     attempt = dict(evidence_sha256=hashlib.sha256(raw).hexdigest(), code_sha256=code,
+-                   snapshot_worker_sha256=digest(Path(__file__)))
++                   snapshot_worker_sha256=digest(Path(__file__)), own_strain_signature=own_signature)
+     status_path = STATE / 'status.json'
+     last = json.loads(status_path.read_text()) if status_path.exists() else {}
+     if not force and last.get('phase') == 'build_failed' and last.get('attempt') == attempt:
+@@ -329,7 +367,8 @@
+         return
+     code_changed = bool(previous) and (previous.get('code_sha256') != code
+                                        or previous.get('snapshot_worker_sha256') != digest(Path(__file__)))
+-    if same or (not force and not code_changed and not newly_complete and len(evidence) < len(rows) and len(evidence) < old_count + 25):
++    own_changed = bool(previous) and previous.get('own_strain_signature') != own_signature
++    if same or (not force and not code_changed and not own_changed and not newly_complete and len(evidence) < len(rows) and len(evidence) < old_count + 25):
+         record('complete' if same and previous.get('complete') else 'waiting_for_verified_batch', STATE, verified_runs=len(evidence),
+                integrated_runs=old_count, planned_runs=len(rows), next_batch=old_count + 25)
+         return
+@@ -358,6 +397,9 @@
+         [PYTHON, str(REPO / 'scripts' / scripts[2]), str(out), str(folder / 'plan.jsonl'),
+          str(ORGANISMS['toxoplasma']['dest'] / 'ena_cache')],      # one ENA sample cache for every organism
+     ]
++    if organism == 'toxoplasma':                # instruction 123: own-strain matrices of every verified study
++        commands.append([PYTHON, str(Path(__file__).with_name('own_strain_matrices.py')), '--root', str(ROOT),
++                         'build', '--snapshot', str(out)])
+     operations = []
+     try:
+         for number, argv in enumerate(commands):
+@@ -383,6 +425,7 @@
+ 
+         if organism != 'toxoplasma':
+             report.update(organism=organism)
++        report.update(own_strain_signature=own_signature)
+         report.update(evidence_sha256=hashlib.sha256(raw).hexdigest(),
+                       plan_sha256=hashlib.sha256(plan_bytes).hexdigest(),
+                       code_commit=commit, code_sha256=code, snapshot_worker_sha256=wrapper_sha256,

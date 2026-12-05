@@ -1,0 +1,15 @@
+study	runs	strain	type	evidence
+PRJNA416926	23	RH	I	run metadata (RH)
+PRJNA791485	7	RH	I	BioProject: normal ChIP of toxoplasma RH strain
+PRJNA923616	20	RH (AP2XII-1/AP2XI-2 mAID)	I	same paper as RNA PRJNA921935 (RH-Tir1 lines)
+PRJNA923619	4	RH	I	same paper as RNA PRJNA921935
+PRJNA1133888	4	RH (KU80)	I (indirect)	same paper as RNA GSE271902 (RH_KU80)
+PRJNA1133890	23	RH (KU80)	I (indirect)	same paper as RNA GSE271902
+PRJNA631990	8	RH (Ku80 Tir1)	I (indirect)	same paper as RNA GSE150334
+PRJNA561145	12	RH and Pru	mixed	same paper as RNA GSE136123 (RH and Pru MORC lines); per run to resolve
+PRJDB14820	6	run metadata ME49; BioProject says GT-1 genome	unresolved	to check against paper PMID 36715543 (RNA GSE204926 is type I)
+PRJNA950393	4	RH or ME49	unresolved	AP2XII-1 paper used RH (GSE224934) and ME49 (GSE228580)
+PRJNA1047515	12	Pru (5 named) + 7 unnamed	II / unstated	run metadata
+PRJNA1119404	6	ME49 (indirect)	II (indirect)	same paper as RNA GSE268892 (ME49)
+PRJNA386277	7	unstated	unstated	
+PRJNA511411	5	unstated	unstated	

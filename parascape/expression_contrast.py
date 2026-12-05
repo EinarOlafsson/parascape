@@ -216,10 +216,24 @@ def available(root: str = NAS) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["study", "quantifier", "reference", "convention", "host_species"])
 
 
-def matrix_reference(study: str, quantifier: str, reference: str, root: str = NAS) -> str:
-    """The build on disk that answers a convention for one study: ``ME49_host`` resolves to the study's
-    own-species competitive build when it has no human/mouse one. Two competing builds are refused."""
+#: Instruction 123 (Einar 2026-12-05): type I / III runs quantified against their own strain (GT1 / VEG + the same
+#: hosts as ME49_host) and mapped to ME49 gene ids by ToxoDB syntenic orthologs. A study whose own-strain runs are
+#: all verified carries ``<quantifier>_own_strain.parquet`` beside its ME49 matrices (scripts/own_strain_matrices.py);
+#: the ``ME49_host`` convention reads it there. Strain-specific genes are extra rows (TGGT1_ / TGVEG_ ids); a ME49
+#: gene with no ortholog in a run's strain is NaN for that run. PARASCAPE_OWN_STRAIN=0 reads ME49 everywhere.
+OWN_STRAIN = "own_strain"
+OWN_STRAIN_DEFAULT = os.environ.get("PARASCAPE_OWN_STRAIN", "1") != "0"
+
+
+def matrix_reference(study: str, quantifier: str, reference: str, root: str = NAS,
+                     own_strain: bool | None = None) -> str:
+    """The build on disk that answers a convention for one study: ``ME49_host`` resolves to the study's own-strain
+    matrix where it has one (instruction 123; `own_strain` False, or PARASCAPE_OWN_STRAIN=0, keeps ME49), else to
+    its own-species competitive build when it has no human/mouse one. Two competing builds are refused."""
     d = os.path.join(matrix_dir(root), study)
+    if reference == COMPETITIVE and (OWN_STRAIN_DEFAULT if own_strain is None else own_strain) \
+            and store.exists(os.path.join(d, f"{quantifier}_{OWN_STRAIN}.parquet")):
+        return OWN_STRAIN
     if store.exists(os.path.join(d, f"{quantifier}_{reference}.parquet")):
         return reference
     if reference == COMPETITIVE:
@@ -252,9 +266,10 @@ def _host_columns(samples: pd.DataFrame, reference: str) -> pd.DataFrame:
 
 
 def load(study: str, quantifier: str = "salmon", reference: str = "ME49_host",
-         root: str = NAS) -> tuple:
-    """Read counts, TPM, lengths and samples; absent compact-pack lengths remain NaN."""
-    reference = matrix_reference(study, quantifier, reference, root)
+         root: str = NAS, own_strain: bool | None = None) -> tuple:
+    """Read counts, TPM, lengths and samples; absent compact-pack lengths remain NaN. For ``ME49_host`` a study with
+    an own-strain matrix is read from it (instruction 123; `own_strain=False` reads the ME49 one)."""
+    reference = matrix_reference(study, quantifier, reference, root, own_strain)
     base = os.path.join(matrix_dir(root), study, f"{quantifier}_{reference}")
     m, samples = _read_matrix(base)
     samples = _host_columns(samples, reference)

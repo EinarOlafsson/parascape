@@ -1,0 +1,190 @@
+study	runs	own_strain_runs	references	types	mixed	strains
+GSE103113	6	0	ME49	"{""II"": 6}"	False	Pru
+GSE106864	6	6	GT1	"{""I"": 6}"	False	RH; TATi (RH-derived)
+GSE108740	18	0	ME49	"{""atypical"": 18}"	False	CZ clone
+GSE114386	2	2	GT1	"{""I"": 2}"	False	RH
+GSE116539	4	4	GT1	"{""I"": 4}"	False	RH
+GSE125120	12	0	ME49	"{""II"": 12}"	False	Pru
+GSE125121	12	0	ME49	"{""II"": 6, ""not applicable"": 6}"	False	Pru; none (uninfected)
+GSE125122	27	0	ME49	"{""II"": 18, ""not applicable"": 9}"	False	Pru; none (uninfected)
+GSE129869	24	12	GT1,ME49	"{""not applicable"": 12, ""I"": 12}"	False	RH; not applicable
+GSE132238	16	0	ME49	"{""II"": 16}"	False	ME49 (ME49ΔKU80)
+GSE132248	10	0	ME49	"{""II"": 10}"	False	ME49 (BAG1 reporter)
+GSE134099	12	0	ME49	"{""II"": 12}"	False	ME49
+GSE136123	18	6	GT1,ME49	"{""II"": 12, ""I"": 6}"	True	Pru; RH
+GSE139537	15	0	ME49	"{""II"": 15}"	False	ME49; ME49 (ME49ΔKU80)
+GSE140197	9	9	GT1	"{""I"": 9}"	False	RH
+GSE145660	4	4	GT1	"{""I"": 4}"	False	RH
+GSE146715	9	0	ME49	"{""II"": 6, ""unstated"": 3}"	False	ME49; unstated
+GSE150334	6	6	GT1	"{""I"": 6}"	False	RH
+GSE153330	39	0	ME49	"{""atypical"": 12, ""I"": 3, ""unstated"": 12, ""II"": 12}"	True	ME49; RH; TgHB1; unstated
+GSE156685	8	8	GT1	"{""I"": 8}"	False	RH
+GSE158231	14	0	ME49	"{""II"": 14}"	False	ME49
+GSE159515	6	2	GT1,ME49	"{""II"": 4, ""I"": 2}"	True	ME49; RH
+GSE165067	12	0	ME49	"{""II"": 12}"	False	ME49
+GSE168155	8	8	GT1	"{""I"": 8}"	False	RH
+GSE168465	18	0	ME49	"{""II"": 18}"	False	76K
+GSE175919	6	6	GT1	"{""I"": 6}"	False	RH
+GSE178355	27	27	GT1	"{""I"": 27}"	False	RH
+GSE189677	12	12	GT1	"{""I"": 12}"	False	RH; RH / TATi (RH-derived)
+GSE191153	11	11	GT1	"{""I"": 11}"	False	RH
+GSE193614	7	7	GT1	"{""I"": 7}"	False	RH
+GSE193779	6	0	ME49	"{""II"": 6}"	False	ME49
+GSE198001	6	6	GT1	"{""I"": 6}"	False	TATi (RH-derived)
+GSE200962	52	0	ME49	"{""II"": 52}"	False	ME49
+GSE204926	6	6	GT1	"{""I"": 6}"	False	type I (wild type)
+GSE206344	6	0	ME49	"{""atypical"": 6}"	False	CZ clone
+GSE208647	16	0	ME49	"{""II"": 16}"	False	ME49
+GSE210671	18	0	ME49	"{""II"": 18}"	False	ME49
+GSE211957	6	0	ME49	"{""II"": 6}"	False	Pru
+GSE217090	7	7	GT1	"{""I"": 7}"	False	RH
+GSE217226	12	6	GT1,ME49	"{""II"": 6, ""I"": 6}"	True	ME49; RH
+GSE218920	19	19	VEG	"{""III"": 19}"	False	VEG
+GSE218921	21	21	VEG	"{""III"": 21}"	False	VEG
+GSE222578	6	6	GT1	"{""I"": 6}"	False	RH
+GSE223620	2	0	ME49	"{""II"": 2}"	False	ME49
+GSE223621	9	0	ME49	"{""II"": 9}"	False	Pru
+GSE223819	28	0	ME49	"{""II"": 28}"	False	ME49
+GSE223869	24	0	ME49	"{""II"": 24}"	False	ME49
+GSE223877	24	0	ME49	"{""II"": 24}"	False	ME49
+GSE224934	9	9	GT1	"{""I"": 9}"	False	RH (RHΔhxgprt Tir1)
+GSE228580	6	0	ME49	"{""II"": 6}"	False	ME49
+GSE240648	8	8	GT1	"{""I"": 8}"	False	TATi (RH-derived)
+GSE243203	12	12	GT1	"{""I"": 12}"	False	RH
+GSE243206	12	12	GT1	"{""I"": 12}"	False	RH
+GSE243207	12	12	GT1	"{""I"": 12}"	False	RH
+GSE245775	24	0	ME49	"{""II"": 24}"	False	ME49
+GSE249604	18	18	GT1	"{""I"": 18}"	False	RH
+GSE262241	18	9	GT1,ME49	"{""II"": 9, ""I"": 9}"	True	ME49; RH
+GSE263615	12	6	GT1,ME49	"{""I"": 6, ""not applicable"": 6}"	False	RH (RH-YFP); none (uninfected)
+GSE268652	6	0	ME49	"{""II"": 6}"	False	ME49
+GSE268750	6	0	ME49	"{""II"": 6}"	False	ME49
+GSE268892	9	0	ME49	"{""II"": 9}"	False	ME49
+GSE271902	14	14	GT1	"{""I"": 14}"	False	RH
+GSE277550	6	0	ME49	"{""II"": 6}"	False	ME49
+GSE280122	8	8	GT1	"{""I"": 8}"	False	RH
+GSE285297	6	6	GT1	"{""I"": 6}"	False	RH
+GSE285353	6	6	GT1	"{""I"": 6}"	False	RH
+GSE286090	12	0	ME49	"{""II"": 12}"	False	Pru
+GSE286338	9	9	GT1	"{""I"": 9}"	False	RH
+GSE287334	18	0	ME49	"{""II"": 18}"	False	ME49; Pru
+GSE287537	13	0	ME49	"{""II"": 13}"	False	ME49
+GSE294543	18	12	GT1,ME49,VEG	"{""III"": 6, ""I"": 6, ""II"": 6}"	True	ME49; RH; VEG
+GSE302107	4	0	ME49	"{""II"": 4}"	False	ME49
+GSE303275	6	0	ME49	"{""unstated"": 6}"	False	unstated (iTgALG11)
+GSE303610	126	126	GT1	"{""I"": 126}"	False	RH
+GSE304633	9	9	GT1	"{""I"": 9}"	False	RH
+GSE311669	4	0	ME49	"{""II"": 4}"	False	ME49
+GSE313582	18	18	GT1	"{""I"": 18}"	False	RH
+GSE314937	6	0	ME49	"{""unstated"": 6}"	False	unstated (iTgALG11)
+GSE327264	10	10	GT1	"{""I"": 10}"	False	RH
+GSE329845	12	12	GT1	"{""I"": 12}"	False	RH (indirect)
+GSE334992	6	6	GT1	"{""I"": 6}"	False	RH
+GSE343877	18	0	ME49	"{""II"": 18}"	False	ME49
+GSE65980	4	4	GT1	"{""I"": 4}"	False	RH (dKu80 background)
+GSE98227	2	0	ME49	"{""not applicable"": 2}"	False	not applicable
+GSE99395	8	8	GT1	"{""I"": 8}"	False	RH
+PRJDB10087	9	0	ME49	"{""not applicable"": 2, ""II"": 7}"	False	Pru; none (uninfected)
+PRJDB12046	2	0	ME49	"{""II"": 2}"	False	ME49
+PRJDB16831	96	0	ME49	"{""II"": 48, ""not applicable"": 48}"	False	PLK; none (uninfected)
+PRJDB2996	16	0	ME49	"{""not applicable"": 8, ""unstated"": 8}"	False	none (uninfected); unstated
+PRJEB36162	6	6	GT1	"{""I"": 6}"	False	GT1; GT1; RH
+PRJEB43225	12	6	GT1,ME49	"{""I"": 6, ""not applicable"": 6}"	False	GT1; GT1; RH; none (uninfected)
+PRJEB72258	2	2	GT1	"{""I"": 2}"	False	TATiΔKu80 (RH-derived)
+PRJEB7873	2	2	VEG	"{""III"": 2}"	False	VEG
+PRJEB7935	4	0	ME49	"{""atypical"": 4}"	False	CZ strain; CZ_strain; CZstrain
+PRJEB83011	18	18	GT1	"{""I"": 18}"	False	RH
+PRJEB83013	10	10	GT1	"{""I"": 10}"	False	RH
+PRJEB95133	119	0	ME49	"{""II"": 119}"	False	ME49
+PRJNA1002988	8	8	GT1	"{""I"": 8}"	False	RH
+PRJNA1008424	8	8	GT1	"{""I"": 8}"	False	RH; RH (type 1)
+PRJNA1030355	6	0	ME49	"{""II"": 6}"	False	76K
+PRJNA1033534	62	62	GT1	"{""I"": 62}"	False	RH
+PRJNA1064470	2	2	GT1	"{""I"": 2}"	False	RH
+PRJNA1070975	6	6	GT1	"{""I"": 6}"	False	RH
+PRJNA1111515	9	9	GT1	"{""I"": 9}"	False	TATi (RH-derived)
+PRJNA1121513	6	6	GT1	"{""I"": 6}"	False	RH
+PRJNA1126029	4	4	GT1	"{""I"": 4}"	False	RH
+PRJNA1132582	8	8	GT1	"{""I"": 8}"	False	GT1; GT1; RH
+PRJNA1133933	4	4	GT1	"{""I"": 4}"	False	RH
+PRJNA1137608	9	9	GT1	"{""I"": 9}"	False	GT1
+PRJNA114693	32	5	GT1,ME49,VEG	"{""atypical"": 23, ""I"": 3, ""II"": 2, ""III"": 2, ""not applicable"": 2}"	True	ARI; B41; B73; BOF; CAST; CASTELLS; CEP; COUG; DEG; FOU; GPHT; GT1; GUY-DOS; GUY-KOE; GUY-MAT; MAS; ME49; Pru; RAY; RH; ROD; RUB; TgCATBr44; TgCATBr5; TgCATBr9; VAND; VEG; WTD3; none (uninfected); p89
+PRJNA1148922	9	9	GT1	"{""I"": 9}"	False	RH
+PRJNA1164455	8	8	GT1	"{""I"": 8}"	False	GT1
+PRJNA1165311	6	6	GT1	"{""I"": 6}"	False	RH
+PRJNA1165326	6	6	GT1	"{""I"": 6}"	False	RH
+PRJNA1177674	17	0	ME49	"{""II"": 17}"	False	ME49
+PRJNA1212584	12	0	ME49	"{""unstated"": 12}"	False	RH or ME49, not resolved
+PRJNA1233816	24	24	GT1	"{""I"": 24}"	False	RH
+PRJNA1247533	12	12	GT1	"{""I"": 12}"	False	RH
+PRJNA1252425	6	6	GT1	"{""I"": 6}"	False	RH
+PRJNA1282873	6	6	GT1	"{""I"": 6}"	False	RH
+PRJNA1306330	10	4	GT1,ME49	"{""II"": 4, ""I"": 4, ""not applicable"": 2}"	True	ME49; RH; none (uninfected)
+PRJNA1309712	9	9	GT1	"{""I"": 9}"	False	RH
+PRJNA1310676	16	16	GT1	"{""I"": 16}"	False	GT1; GT1; RH
+PRJNA1310733	8	8	GT1	"{""I"": 8}"	False	GT1
+PRJNA1380901	15	15	GT1	"{""I"": 15}"	False	RH; TATi (RH-derived)
+PRJNA1433593	12	0	ME49	"{""II"": 12}"	False	ME49
+PRJNA1446183	6	6	GT1	"{""I"": 6}"	False	RH
+PRJNA1457781	6	6	GT1	"{""I"": 6}"	False	RH
+PRJNA1522152	6	6	GT1	"{""I"": 6}"	False	RH
+PRJNA1531573	6	6	GT1	"{""I"": 6}"	False	RH
+PRJNA16727	1	1	GT1	"{""I"": 1}"	False	GT1
+PRJNA237214	1	0	ME49	"{""II"": 1}"	False	ME49
+PRJNA241125	237	96	GT1,ME49,VEG	"{""II"": 44, ""III"": 10, ""atypical"": 37, ""I"": 86, ""not applicable"": 24, ""unstated"": 36}"	True	EGS; GT1; ME49; Pru; RAY; RH; TgBRDKH; TgGUY; VEG; none (uninfected); unstated
+PRJNA252680	12	12	GT1	"{""I"": 12}"	False	RH
+PRJNA257998	18	0	ME49	"{""I"": 6, ""II"": 6, ""III"": 6}"	True	CTG; PLK; RH
+PRJNA287754	1	1	GT1	"{""I"": 1}"	False	GT1
+PRJNA28893	1	0	ME49	"{""II"": 1}"	False	ME49
+PRJNA296539	2	2	GT1	"{""I"": 2}"	False	RH
+PRJNA304318	1	1	GT1	"{""I"": 1}"	False	RH
+PRJNA390197	48	0	ME49	"{""II"": 48}"	False	Pru
+PRJNA394179	9	0	ME49	"{""not applicable"": 9}"	False	not applicable
+PRJNA433890	12	6	GT1,ME49,VEG	"{""III"": 3, ""I"": 3, ""not applicable"": 3, ""II"": 3}"	True	GT1; ME49; VEG; none (uninfected)
+PRJNA433960	10	10	VEG	"{""III"": 10}"	False	VEG
+PRJNA474790	4	0	ME49	"{""unstated"": 4}"	False	unstated
+PRJNA475428	2	0	ME49	"{""II"": 2}"	False	Pru
+PRJNA483261	12	0	ME49	"{""II"": 6, ""not applicable"": 6}"	False	Pru (oocysts); none (uninfected)
+PRJNA552423	6	0	ME49	"{""II"": 3, ""not applicable"": 3}"	False	Pru; none (uninfected)
+PRJNA593831	6	6	GT1	"{""I"": 6}"	False	RH
+PRJNA594731	12	0	ME49	"{""not applicable"": 6, ""II"": 6}"	False	Pru (GFP); none (uninfected)
+PRJNA632742	6	6	GT1	"{""I"": 6}"	False	RH
+PRJNA642650	25	10	ME49,VEG	"{""II"": 10, ""not applicable"": 5, ""III"": 10}"	True	CEP; Pru; none (uninfected)
+PRJNA646376	10	0	ME49	"{""I"": 5, ""unstated"": 5}"	False	RH; unstated
+PRJNA662010	18	18	GT1	"{""I"": 18}"	False	RH
+PRJNA686822	8	4	GT1,ME49	"{""I"": 4, ""not applicable"": 4}"	False	RH; none (uninfected)
+PRJNA695200	20	6	GT1,ME49	"{""not applicable"": 8, ""I"": 6, ""II"": 6}"	True	PTG; RH; none (uninfected)
+PRJNA705300	9	9	GT1	"{""I"": 9}"	False	RH
+PRJNA725560	12	12	GT1	"{""I"": 12}"	False	RH
+PRJNA725840	2	2	GT1	"{""I"": 2}"	False	RH
+PRJNA738301	30	0	ME49	"{""II"": 30}"	False	Pru
+PRJNA739495	12	0	ME49	"{""II"": 12}"	False	Pru
+PRJNA753595	12	12	GT1	"{""I"": 12}"	False	RH
+PRJNA754376	24	24	GT1	"{""I"": 24}"	False	RH
+PRJNA760987	6	0	ME49	"{""II"": 6}"	False	ME49
+PRJNA774463	12	12	GT1	"{""I"": 12}"	False	RH
+PRJNA782309	6	6	GT1	"{""I"": 6}"	False	RH
+PRJNA785130	18	0	ME49	"{""not applicable"": 18}"	False	not applicable
+PRJNA791458	4	4	GT1	"{""I"": 4}"	False	RH
+PRJNA812267	21	21	GT1	"{""I"": 21}"	False	GT1
+PRJNA819218	28	0	ME49	"{""II"": 28}"	False	Pru
+PRJNA859430	16	0	ME49	"{""not applicable"": 6, ""atypical"": 10}"	False	Wh6 (indirect); none (uninfected)
+PRJNA866912	6	6	GT1	"{""I"": 6}"	False	RH
+PRJNA868812	8	0	ME49	"{""II"": 8}"	False	Pru
+PRJNA876783	36	0	ME49	"{""II"": 24, ""not applicable"": 12}"	False	Pru; none (uninfected)
+PRJNA882190	6	0	ME49	"{""atypical"": 6}"	False	WH3; WH6
+PRJNA884543	6	0	ME49	"{""II"": 6}"	False	ME49
+PRJNA910664	4	0	ME49	"{""II (indirect)"": 4}"	False	Tehran strain
+PRJNA913179	9	0	ME49	"{""unstated"": 9}"	False	RH and ME49, per sample not recorded
+PRJNA921935	24	24	GT1	"{""I"": 24}"	False	RH
+PRJNA922691	9	9	GT1	"{""I"": 9}"	False	RH
+PRJNA932999	9	6	GT1,ME49,VEG	"{""II"": 3, ""I"": 3, ""III"": 3}"	True	Pru; RH; VEG
+PRJNA938270	12	12	GT1	"{""I"": 12}"	False	RH-derived lines (indirect)
+PRJNA943448	6	6	GT1	"{""I"": 6}"	False	RH
+PRJNA947324	8	8	GT1	"{""I"": 8}"	False	GT1
+PRJNA948388	16	16	GT1	"{""I"": 16}"	False	TATiΔKu80 (RH-derived)
+PRJNA951079	6	6	GT1	"{""I"": 6}"	False	RH
+PRJNA951490	6	6	GT1	"{""I"": 6}"	False	RH
+PRJNA954784	97	59	GT1,ME49	"{""not applicable"": 38, ""I"": 59}"	False	RH; not applicable
+PRJNA978626	6	6	GT1	"{""I"": 6}"	False	RH
+PRJNA990465	32	0	ME49	"{""II"": 32}"	False	Pru

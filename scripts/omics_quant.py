@@ -98,7 +98,23 @@ HOST_REFERENCES = {
                      f"{ENSEMBL_MAIN}/mesocricetus_auratus/ncrna/Mesocricetus_auratus.MesAur1.0.ncrna.fa.gz"),
     "ME49_rat": (f"{ENSEMBL_MAIN}/rattus_norvegicus/cdna/Rattus_norvegicus.GRCr8.cdna.all.fa.gz",
                  f"{ENSEMBL_MAIN}/rattus_norvegicus/ncrna/Rattus_norvegicus.GRCr8.ncrna.fa.gz"),
+    # Instruction 123 (Einar 2026-12-05): every run against its OWN strain's genome. Type I (RH, GT1, ...) and
+    # type III (VEG, CTG, CEP) runs get the same competitive build as ME49_host -- the same human + mouse
+    # transcripts and ncRNA, the strain's own genome as decoys, k 31 -- with GT1 or VEG as the parasite.
+    "GT1_host": HOST_TRANSCRIPTS,
+    "VEG_host": HOST_TRANSCRIPTS,
 }
+#: The parasite of each competitive build: ME49 unless the name starts with another strain reference.
+def parasite_of(name: str) -> str:
+    """The parasite reference a competitive build is made from ("GT1_host" -> "GT1"; "ME49_pig" -> "ME49")."""
+    head = name.split("_", 1)[0]
+    return head if head in REFERENCES else "ME49"
+
+
+#: Own-strain re-quantification (instruction 123): outputs go to rnaseq/<study>/<run>/own_strain/, beside --
+#: never over -- the ME49 outputs, with their own done.json. Strain reference -> the two builds a run gets.
+OWN_STRAIN_DIR = "own_strain"
+OWN_STRAIN_BUILDS = {"GT1": ["GT1", "GT1_host"], "VEG": ["VEG", "VEG_host"]}
 #: ENA scientific names served by each competitive host reference.
 HOST_SPECIES = {"Homo sapiens": "ME49_host", "Mus musculus": "ME49_host", "Sus scrofa": "ME49_pig",
                 "Bos taurus": "ME49_cow", "Felis catus": "ME49_cat", "Mesocricetus auratus": "ME49_hamster",
@@ -246,20 +262,29 @@ def references() -> None:
 
 
 def host_reference(name: str = "ME49_host") -> None:
-    """ME49 + one host set's transcripts (with ncRNA), ME49 genome as decoys: a competitive reference."""
+    """A parasite (ME49, or GT1 / VEG for the own-strain builds of instruction 123) + one host set's transcripts
+    (with ncRNA), the parasite's genome as decoys: a competitive reference."""
     host_urls = HOST_REFERENCES[name]
     d = os.path.join(NAS, "references", name)
     if _salmon_index_present(d) and os.path.exists(os.path.join(d, "kallisto.idx")):
         log(f"{name}: indexes present")
         return
     os.makedirs(d, exist_ok=True)
-    me49 = os.path.join(NAS, "references", "ME49")
-    cdna_url, dna_url = REFERENCES["ME49"]
+    parasite = parasite_of(name)
+    me49 = os.path.join(NAS, "references", parasite)          # the parasite's folder (named me49 for history)
+    cdna_url, dna_url = REFERENCES[parasite]
     parts = [os.path.join(me49, os.path.basename(cdna_url))]
     meta = {"name": name, "parasite": cdna_url, "decoys": dna_url, "host": list(host_urls),
             "sha256": {}}
+    if parasite != "ME49":
+        meta["parasite_sha256"] = sha256(parts[0])
+        meta["built_like"] = "ME49_host: same host transcripts + ncRNA, parasite genome as decoys, k 31"
     for url in host_urls:
         dest = os.path.join(d, os.path.basename(url))
+        # The same Ensembl file already fetched for ME49_host is read from there, not downloaded again.
+        shared = os.path.join(NAS, "references", "ME49_host", os.path.basename(url))
+        if name != "ME49_host" and not os.path.exists(dest) and os.path.exists(shared):
+            dest = shared
         meta["sha256"][os.path.basename(url)] = fetch(url, dest) if not os.path.exists(dest) else sha256(dest)
         parts.append(dest)
     # tx2gene: parasite genes as in ME49; every host transcript to HOST:<gene>.
@@ -666,6 +691,54 @@ def requantify(limit: int | None = None, wait: bool = True) -> None:
         todo = deferred
 
 
+def strain_quantify(plan_path: str, limit: int | None = None) -> None:
+    """Re-quantify runs against their own strain's genome (instruction 123), into <run>/own_strain/.
+
+    `plan_path` is the own-strain plan written by scripts/strain_reference.py: the original plan rows of runs
+    whose strain is type I or type III, smallest studies first, each with `references` set to the strain's
+    builds (GT1 + GT1_host, or VEG + VEG_host) and `strain_reference` / `strain` / `strain_type` recorded. The
+    reads are fetched again (they were deleted after the first quantification), trimmed and quantified exactly
+    as the first time; the ME49 outputs beside them are never touched. Where a run already has a parasite-only
+    salmon_GT1 / salmon_VEG from the strain studies of instruction 69, compare.json records how the new
+    quantification agrees with it."""
+    global PLAN
+    PLAN = plan_path
+    REQUANT["subdir"] = OWN_STRAIN_DIR
+    with open(plan_path) as fh:
+        todo = [json.loads(ln) for ln in fh if ln.strip()]
+    for r in todo:
+        builds = OWN_STRAIN_BUILDS.get(r.get("strain_reference"))
+        if builds is None or list(r["references"]) != builds:
+            raise ValueError(f"{r['run_accession']}: own-strain plan row without a known strain build "
+                             f"({r.get('strain_reference')}, {r['references']})")
+    log(f"own-strain re-quantification: {len(todo)} runs planned in {plan_path}")
+    needed = sorted({ref for r in todo for ref in r["references"]})
+    while True:                                   # the GT1_host / VEG_host indexes are built through sched
+        missing = [ref for ref in needed
+                   if not (_salmon_index_present(os.path.join(NAS, "references", ref))
+                           and os.path.exists(os.path.join(NAS, "references", ref, "kallisto.idx"))
+                           and os.path.exists(os.path.join(NAS, "references", ref, "reference.json")))]
+        if not missing:
+            break
+        log(f"own-strain re-quantification waits for the indexes of {', '.join(missing)}")
+        time.sleep(1800)
+    os.makedirs(SCRATCH, exist_ok=True)
+    marker = os.path.join(os.path.dirname(os.path.abspath(plan_path)), "pass_done.json")
+    while todo:
+        deferred = _quantify_pass(todo, limit, 0)
+        if deferred is None or not deferred:
+            # A finished pass is recorded; the autoheal timer starts the next pass (failed runs retried) a day later.
+            left = sum(not os.path.exists(os.path.join(NAS, "rnaseq", r["study"], r["run_accession"], OWN_STRAIN_DIR,
+                                                       "done.json")) for r in todo)
+            if deferred is not None:
+                _cache_module().save(Path(marker), {"finished": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                                                    "planned": len(todo), "not_done": left})
+            return
+        log(f"{len(deferred)} own-strain runs deferred for scratch space; retrying in 10 minutes")
+        time.sleep(600)
+        todo = deferred
+
+
 def quantify(limit: int | None = None) -> None:
     path = PLAN
     with open(path) as fh:
@@ -972,6 +1045,7 @@ def _quantify_pass(todo: list, limit: int | None, count: int, phase: str = ALL):
                 _host_salmon(r, out_dir, local, trim)
             else:
                 _cheap_or_all(r, out_dir, local, trim, phase)
+            _strain_check_hook(r, run_dir, local)  # instruction 126: reads still on scratch here
             if REQUANT["subdir"] and os.path.exists(os.path.join(out_dir, "done.json")):
                 verdict = compare_requant(run_dir, out_dir, r["references"])
                 log(f"{r['run_accession']}: re-quantified -- {verdict['verdict']} "
@@ -996,6 +1070,33 @@ def _quantify_pass(todo: list, limit: int | None, count: int, phase: str = ALL):
         if limit and count >= limit:
             return None
     return deferred
+
+
+def _strain_check_hook(r: dict, run_dir: str, local: list) -> None:
+    """Instruction 126: check the sample's strain from its reads, AFTER quantification and BEFORE the reads are
+    deleted (the `finally` of _quantify_pass clears scratch). `parascape.strain_check.check_reads(fastq_paths,
+    organism)` writes <run>/strain_check.json; its label is the curated catalogue/strain_reference.tsv
+    (instruction 123). Absent module or an existing strain_check.json: nothing is done. A failing check is
+    logged and never fails the run."""
+    if os.path.exists(os.path.join(run_dir, "strain_check.json")):
+        return
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from parascape import strain_check
+    except ImportError:
+        try:
+            import strain_check                      # deployed copy beside this worker
+        except ImportError:
+            return
+    try:
+        strain_check.check_reads(local, organism_of(r.get("references", [])), run_dir=run_dir, row=r)
+    except TypeError:
+        try:
+            strain_check.check_reads(local, organism_of(r.get("references", [])))
+        except Exception as e:
+            log(f"{r['run_accession']}: strain check failed ({e}); run kept")
+    except Exception as e:
+        log(f"{r['run_accession']}: strain check failed ({e}); run kept")
 
 
 def _cheap_or_all(r: dict, out_dir: str, local: list, trim: dict, phase: str) -> None:
@@ -1259,6 +1360,9 @@ def main(argv=None) -> int:
     rq = sub.add_parser("requantify", help="re-quantify runs verified before trimming (instruction 81)")
     rq.add_argument("--limit", type=int, default=None)
     rq.add_argument("--now", action="store_true", help="do not wait for the new downloads")
+    sq = sub.add_parser("strainquant", help="re-quantify runs against their own strain genome (instruction 123)")
+    sq.add_argument("--plan", required=True, help="own-strain plan written by scripts/strain_reference.py")
+    sq.add_argument("--limit", type=int, default=None)
     args = ap.parse_args(argv)
     if args.cmd == "references":
         references()
@@ -1270,6 +1374,8 @@ def main(argv=None) -> int:
         plan(args.studies, set(args.strain), args.organism)
     elif args.cmd == "requantify":
         requantify(args.limit, wait=not args.now)
+    elif args.cmd == "strainquant":
+        strain_quantify(args.plan, args.limit)
     else:
         quantify(args.limit)
     return 0
