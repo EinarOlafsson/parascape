@@ -284,3 +284,5 @@ TRAPS
       the page. Measure on `matplotlib.text.Text`, never on the annotation,
       which includes the leader and measures several times too large. Only
       Regular, Italic and Bold of Open Sans are installed on this machine.
+
+2026-12-05 15:55 (Einar travelling; 30-min default): figures redrawn with the current data now, and again when RNA/MS/strain switch settle (question defaulted to the recommended option). Agent dispatched.
