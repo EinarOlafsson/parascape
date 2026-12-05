@@ -286,3 +286,7 @@ TRAPS
       Regular, Italic and Bold of Open Sans are installed on this machine.
 
 2026-12-05 15:55 (Einar travelling; 30-min default): figures redrawn with the current data now, and again when RNA/MS/strain switch settle (question defaulted to the recommended option). Agent dispatched.
+STATE 2026-12-05 17:00 (redraw on current data; workdir mnt2/parascape/redraw_2026_12_05, RNA snapshot pinned 20261205T135629Z-2701):
+- REDRAWN: fig 5 + supp 5a-c (paper 966cbde), fig 7 (1891e66); drawing fixes 9cea2d8b. Fig 8 unchanged (only input, v150f h5ad of 13 Nov, untouched).
+- NOT REDRAWN: figs 1-4, 6 and supps 2/3/4/6 (catalogue+curves, host-facing, metabolism altDE, seed sets). The paper clustering on today's data (paper env: PARASCAPE_SELECT curated_2026_12_01 + curated decisions; env_paper.sh) moves: 7,697 genes clustered (7,687), 50 clusters (48), ARI 0.62 vs the paper partition; agreeing label calls niche 873 -> 1,080, complex 132 -> 272. Control on the frozen release reproduces the paper exactly (ARI 1.0), so this is data, not code. A redraw needs the whole chain re-run (map, v16 controls, 8-type benchmark, FDR audit, host-facing, metabolism, seed sets), best once the RNA / GT1 switch settles.
+- TRAP: v14_compute run with package defaults (no PARASCAPE_SELECT/DECISIONS) gives 8,064 genes / 214 components / ARI 0.41 on the paper's own release -- always source env_paper.sh.
