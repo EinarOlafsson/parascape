@@ -290,7 +290,7 @@ def draw_strain(data, out):
             lits[label] = pd.read_csv(p)
     numbers, tables = {"study_counts": counts}, {}
 
-    W, H = 7.60, 5.35
+    W, H = 8.20, 5.35
     fig = sfs.figure(W, H)
     axes = []
 
@@ -358,7 +358,7 @@ def draw_strain(data, out):
 
     chance = {t: pd.read_csv(os.path.join(d, f"chance_{t}.csv")) for t in ("typeII_size", "typeIII_size")
               if os.path.exists(os.path.join(d, f"chance_{t}.csv"))}
-    axC2 = sfs.cond_axes(fig, 6.25, 3.57, 6, 1.25)
+    axC2 = sfs.cond_axes(fig, 6.62, 3.57, 6, 1.25)   # 6.25 put its axis title inside panel C
     bars, labels, colours, nulls = [], [], [], {}
     for stem, label, _a, _b in CONTRASTS:
         c = counts.get(stem, {})
@@ -555,7 +555,7 @@ def draw_organism(data, out):
     ticks(axF)
     pad(axF, list(P["median_effect"]) + [allmed])
     coloured_key(axF, [("conserved in the literature", sfs.TEAL), ("diverged in the literature", sfs.MAGENTA)],
-                 loc="center right")
+                 loc="lower right")
     axes.append((axF, "F"))
     tables["panelF_processes"] = P
     numbers["processes"] = P.set_index("process")["median_effect"].to_dict()

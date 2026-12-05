@@ -85,7 +85,9 @@ def _obs_vs_null(ax, observed, null_values, labels, colours):
         x += 2.6
     ax.set_xticks(ticks_at)
     ax.set_xticklabels(ticks_lab)
-    ax.set_xlim(-0.8, x - 1.8)
+    # the last null bar sits at (x - 2.6) + 1; keep the same 0.8 margin on the right as on the left
+    # (was x - 1.8, which cut the last null bar at the right spine)
+    ax.set_xlim(-0.8, x - 2.6 + 1.8)
     return ticks_at
 
 

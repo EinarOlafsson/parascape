@@ -516,9 +516,9 @@ def draw(out, log):
     axA.set_yticks([0, 25, 50, 75, 100])
     axA.set_ylabel("Genes measured (%)")
     axA.set_xlim(-0.5, len(exp) - 0.5)
-    axA.text(0.97, 0.45, "gene-specific", color=sfs.BLUE, fontsize=sfs.SMALL_PT,
+    axA.text(0.97, 0.97, "gene-specific", color=sfs.BLUE, fontsize=sfs.SMALL_PT,
              ha="right", va="top", transform=axA.transAxes)
-    axA.text(0.97, 0.31, "genome-wide", color=sfs.CONTROL, fontsize=sfs.SMALL_PT,
+    axA.text(0.97, 0.83, "genome-wide", color=sfs.CONTROL, fontsize=sfs.SMALL_PT,
              ha="right", va="top", transform=axA.transAxes)
 
     axA2 = sfs.cond_axes(fig, 0.56 + len(exp) * S + 0.58, 4.70, len(hist), H)
@@ -534,7 +534,7 @@ def draw(out, log):
     axA2.set_yticks([0, 1000, 2000])
     axA2.set_xlim(-0.5, len(hist) - 0.5)
     axA2.annotate(f"n = {meta['dark_gene_specific']}", (0, hist.genes.iloc[0]),
-                  xytext=(13, 16), textcoords="offset points", fontsize=sfs.SMALL_PT,
+                  xytext=(-0.3, hist.genes.max() * 1.02), textcoords="data", fontsize=sfs.SMALL_PT,
                   ha="left", va="bottom",
                   arrowprops=dict(arrowstyle="-", lw=sfs.LINE_PT, color="black"))
 
@@ -602,9 +602,10 @@ def draw(out, log):
     axD.set_yticks([0, 25, 50, 75, 100])
     axD.set_xlabel("Principal component")
     axD.set_ylabel("Cumulative variance (%)")
-    for k, (txt, colour) in enumerate((("as measured", sfs.BLUE), ("within study", sfs.TEAL),
-                                       ("shuffled genes", sfs.CONTROL))):
-        axD.text(0.97, 0.37 - 0.145 * k, txt, color=colour, fontsize=sfs.SMALL_PT,
+    # two keys fit between the within-study curve and the dotted shuffled line; the dotted line itself
+    # (shuffled genes, grey) is named in the legend -- a third key here always sat on the line or a curve
+    for k, (txt, colour) in enumerate((("as measured", sfs.BLUE), ("within study", sfs.TEAL))):
+        axD.text(0.97, 0.62 - 0.145 * k, txt, color=colour, fontsize=sfs.SMALL_PT,
                  ha="right", va="top", transform=axD.transAxes)
 
     dd = dims[dims.data.isin(order)].set_index("data").reindex(order)
