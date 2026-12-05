@@ -120,6 +120,7 @@ whenever an action is completed, replacing its percentage with a green tick.
 
 | # | Task |
 |---|---|
+| 126 | [Verify sample labels (strain, species) from the data](open/126_verify_sample_labels.md) — **Einar 2026-12-05** · building |
 | 125 | [Retain everything; filter on use (all data types)](open/125_retain_everything_filter_on_use.md) — **Einar 2026-12-05** · standing principle; audit running |
 | 124 | [Keep every gene; record n; user-set threshold](open/124_keep_all_genes_user_threshold.md) — **Einar 2026-12-05** · building |
 | 123 | [One reference (ME49) or each strain its own (GT1/VEG)](open/123_reference_genome_per_strain.md) — **Einar 2026-12-05** · proposal; test first |
