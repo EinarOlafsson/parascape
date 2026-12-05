@@ -376,9 +376,9 @@ def presence_views(gene_ids, log=None) -> dict:
 
 
 def _prepare(nodes, views, weights, extras, exclude, expression, min_cover, log, missing=None, presence=None,
-             universe=None, seed=0):
+             universe=None, seed=0, gene_thresholds: dict | None = None, report: dict | None = None):
     """The chosen views prepared and weighted, and the integrated embedding (shared by clustering and
-    label transfer, so both read the same information)."""
+    label transfer, so both read the same information). `gene_thresholds`, `report`: `cluster_all`."""
     missing = DEFAULT_MISSING if missing is None else dict(missing)
     presence = DEFAULT_PRESENCE if presence is None else presence
     censored = CENSORED_PREFIXES if "censored" in missing.values() else ()
@@ -391,7 +391,8 @@ def _prepare(nodes, views, weights, extras, exclude, expression, min_cover, log,
         try:
             from . import expression_views as EV
             log("Reading the RNA-seq runs (quality checks, condition means)")
-            more = EV.build(nodes["gene_id"].astype(str), which=expression, log=log)
+            more = EV.build(nodes["gene_id"].astype(str), which=expression, log=log,
+                            report=report, **dict(gene_thresholds or {}))
             extras = {**extras, **more}
             # The runs replace the published expression columns: the weight asked for "transcript" (RNA
             # levels) goes to the runs, and the table columns are left out.
@@ -746,7 +747,8 @@ def cluster_all(nodes: pd.DataFrame, views="all", weights: dict | None = None, e
                 exclude=(), labels: dict | None = None, seed: int = 0, knn: int | None = None,
                 resolution: float | None = None, consensus: int = E15_CONSENSUS, shuffles: int = 20,
                 expression=None, min_cover: float | None = None, log=None, method: str | None = None,
-                missing: dict | None = None, presence: bool | None = None, universe=None) -> Result:
+                missing: dict | None = None, presence: bool | None = None, universe=None,
+                gene_thresholds: dict | None = None) -> Result:
     """Cluster the genes of `nodes` on all information, or the chosen views.
 
     :param views: "all", "relevant", a label name (the views useful for it), or a list of views.
@@ -765,10 +767,16 @@ def cluster_all(nodes: pd.DataFrame, views="all", weights: dict | None = None, e
     :param presence: add the presence / absence views (None: DEFAULT_PRESENCE); they never change which
         genes are clustered.
     :param universe: a boolean mask over genes: cluster exactly these (None: the genes the views cover).
+    :param gene_thresholds: which genes the RNA-seq run views take (item 124; `expression_views.gene_filter`):
+        {"min_studies", "min_runs", "flat_quantile", "specific_tau"}, each optional (None / missing = the
+        default). A gene below them is left out of the RNA-seq clustering input only. How many genes each
+        threshold kept and removed is in `settings["rna_gene_filter"]`.
     """
     log = log or (lambda *_a: None)
+    report: dict = {}
     used, used_extra, w, blocks, E, rows = _prepare(nodes, views, weights, extras, exclude, expression,
-                                                     min_cover, log, missing, presence, universe, seed)
+                                                     min_cover, log, missing, presence, universe, seed,
+                                                     gene_thresholds=gene_thresholds, report=report)
     log(f"Clustering {len(rows):,} genes ({E.shape[1]} whitened components)")
     method = method or DEFAULT_METHOD
     resolution = RESOLUTION[method] if resolution is None else resolution
@@ -789,6 +797,7 @@ def cluster_all(nodes: pd.DataFrame, views="all", weights: dict | None = None, e
     settings = {"knn": knn, "method": method, "resolution": resolution, "consensus": consensus, "seed": seed,
                 "genes_clustered": int(len(rows)), "whitened_components": int(E.shape[1]),
                 "clusters": int(len(cohesion)), "labels_among_inputs": sorted(inputs),
+                "rna_gene_filter": report or None,
                 "source": "Infer benchmark E15 strategy (2026-11-28), all information (2026-11-30)"}
     return Result(part, conf, table, enr, drv, {**used, **{v: [] for v in used_extra}}, w, settings,
                   embedding=E.astype(np.float32), rows=rows,

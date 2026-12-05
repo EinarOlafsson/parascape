@@ -16,6 +16,11 @@ Output (default /media/carruthers/mnt2/parascape/live_inputs/):
   genes.parquet   gene_id in the order of the release nodes.parquet (the order of every result)
   columns.parquet view, column, study, study_name, accession, scale
   blocks.npz      one float32 genes x columns matrix per view (raw values, NaN = not measured)
+  gene_counts.parquet   (item 124) the n of every gene (`expression_views.gene_stats`): studies, runs and
+                  conditions expressing it, share measured, sd, tau; every quantified gene and every node gene
+  rna_all_genes.npz     (item 124) the RNA-seq run views for EVERY gene, not only the genes the default gene
+                  thresholds keep, so `live_compute` can apply the thresholds a user sets. Optional files: the
+                  Space upload (deploy_compute_space.INPUT_FILES) leaves them out, and blocks.npz is unchanged.
 
 Check: every view rebuilt with `cluster_all.view_blocks` from the export equals the paper `Result.blocks`, and the
 whitened profile equals `Result.embedding` (written to manifest.json "checks").
@@ -45,6 +50,38 @@ DEFAULT_OUT = "/media/carruthers/mnt2/parascape/live_inputs"
 PAPER_SPEC = {"views": "all", "exclude_studies": [], "feature_step": "a_whitened424", "algorithm": "leiden_cpm",
               "k": 15, "resolution": 0.005, "consensus": 5, "seed": 0, "map_method": "UMAP",
               "map_params": {"n_neighbors": 30, "min_dist": 0.1}, "map_feature_step": "d_top50", "knn": 10}
+
+
+def rna_all_genes(ctx, used_extra, cols, ids, mats, checks, log) -> tuple:
+    """({RNA view: genes x columns for every gene}, {"stats": gene_stats, "report": filter_report of the
+    default}) and a check per view that the default-kept rows equal the exported block."""
+    from parascape import expression_views as EV
+    from parascape.infer_benchmark import decisions_file, release_dir
+    rna = [v for v in used_extra if v.startswith("rna_") and v in ("rna_centred", "rna_contrasts")]
+    if not rna:
+        return {}, {}
+    st = EV.gene_stats(ctx.C, ctx.cond, ctx.M, ctx.R)
+    gf = EV.apply_thresholds(st)
+    keep = gf["keep"].reindex(pd.Index(ids)).fillna(False).astype(bool).to_numpy()
+    stats = st.reindex(st.index.union(pd.Index(ids)))
+    stats.index.name = "gene_id"
+    for c in EV.GENE_STATS_COLUMNS:
+        if c.startswith("n_") or c == "measured_share":
+            stats[c] = stats[c].fillna(0)
+    stats["in_nodes"] = stats.index.isin(ids)
+    root = os.path.join(release_dir(), "rnaseq")
+    ctl = EV.control_columns(ctx.cond, EV._read(decisions_file()), EV._read(os.path.join(root, "sample_design.tsv")))
+    log("RNA-seq views for every gene (item 124)")
+    reps = EV.representations(ctx.M, ctx.R, ctx.C, ctx.cond, ctx.C.index, ctl)
+    out = {}
+    for v in rna:
+        names = list(cols.loc[cols["view"] == v, "column"])
+        A = reps[{"rna_centred": "b", "rna_contrasts": "c"}[v]][0].reindex(index=pd.Index(ids), columns=names)
+        A = A.to_numpy(np.float32)
+        checks[f"rna_all_genes_{v}"] = bool(np.allclose(A[keep], mats[v][keep], equal_nan=True, atol=1e-5)
+                                            and np.isnan(mats[v][~keep]).all())
+        out[v] = A
+    return out, {"stats": stats, "report": EV.filter_report(gf)}
 
 
 def main(argv=None) -> int:
@@ -110,7 +147,21 @@ def main(argv=None) -> int:
     log(f"checks: {checks}")
     if not all(checks.values()):
         raise SystemExit("export does not reproduce the paper profile")
+    # item 124: the n of every gene and the RNA-seq views for every gene (the thresholds a user sets)
+    # (optional: a failure here never stops the export the Space needs)
+    extra_checks: dict = {}
+    try:
+        rna_all, gene_filter = rna_all_genes(ctx, used_extra, cols, ids, mats, extra_checks, log)
+    except Exception as error:                     # noqa: BLE001
+        log(f"item 124 files not written: {error}")
+        rna_all, gene_filter = {}, {}
+    if not all(extra_checks.values()):
+        log(f"item 124 files not written: {extra_checks}")
+        rna_all = {}
     np.savez_compressed(os.path.join(args.out, "blocks.npz"), **mats)
+    if rna_all:
+        np.savez_compressed(os.path.join(args.out, "rna_all_genes.npz"), **rna_all)
+        gene_filter["stats"].reset_index().to_parquet(os.path.join(args.out, "gene_counts.parquet"), index=False)
     pd.DataFrame({"gene_id": ids}).to_parquet(os.path.join(args.out, "genes.parquet"), index=False)
     cols.to_parquet(os.path.join(args.out, "columns.parquet"), index=False)
     try:
@@ -121,7 +172,8 @@ def main(argv=None) -> int:
                 "source_commit": commit, "strategy": ctx.cfg, "min_genes": CA.MIN_GENES,
                 "genes": int(len(ids)), "views": views, "studies": int(cols["study"].nunique()),
                 "paper_spec": PAPER_SPEC, "paper_result": args.paper_result,
-                "paper_settings": {k: v for k, v in res.settings.items() if k != "source"}, "checks": checks}
+                "paper_settings": {k: v for k, v in res.settings.items() if k != "source"}, "checks": checks,
+                "gene_filter": gene_filter.get("report") if rna_all else None, "gene_filter_checks": extra_checks}
     json.dump(manifest, open(os.path.join(args.out, "manifest.json"), "w"), indent=1, default=str)
     size = sum(os.path.getsize(os.path.join(args.out, f)) for f in ("blocks.npz", "genes.parquet", "columns.parquet",
                                                                     "manifest.json"))

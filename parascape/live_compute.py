@@ -30,6 +30,12 @@ Spec (every key optional except none; unknown keys and values are rejected, `val
   min_cluster_size, min_samples     hdbscan
   map_method         UMAP | densMAP | PaCMAP | TriMap | MDE | PHATE | none, with map_params and map_feature_step
   knn                neighbours listed per gene (0-50)
+  min_studies, min_runs, flat_quantile   (item 124) which genes the RNA-seq run views take (`expression_views.
+                     apply_thresholds`; defaults = the paper, MIN_GENE_STUDIES / MIN_GENE_RUNS / FLAT_QUANTILE).
+                     A gene below them is left out of the RNA-seq input only; it keeps its other data. Needs the
+                     optional export files gene_counts.parquet (the n of every gene) and rna_all_genes.npz (the
+                     RNA-seq views for every gene); a key equal to its default is dropped, so the paper spec and
+                     its cache key do not change.
 
 Result (`compute`): {"partition": cluster per gene in the order of the release nodes.parquet (-1 = unplaced),
 "map": {"x": [...], "y": [...]} rescaled to 0-1000 (None = unplaced), "knn": [[[gene index, cosine similarity],
@@ -42,7 +48,7 @@ import json
 import math
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
@@ -81,7 +87,12 @@ GRAPH_DEFAULTS = {"leiden_cpm": {"k": CA.default_knn("leiden_cpm"), "resolution"
                   "infomap": {"k": 15, "resolution": 1.0}}
 HDBSCAN_DEFAULTS = {"min_cluster_size": 20, "min_samples": 0}
 COMMON_KEYS = {"views", "exclude_studies", "weights", "feature_step", "algorithm", "map_method", "map_params",
-               "map_feature_step", "knn"}
+               "map_feature_step", "knn"} | {"min_studies", "min_runs", "flat_quantile"}
+#: item 124: gene thresholds of the RNA-seq run views -> (type, low, high)
+GENE_THRESHOLD_KEYS = {"min_studies": (int, 0, 10_000), "min_runs": (int, 0, 1_000_000),
+                       "flat_quantile": (float, 0.0, 0.5)}
+#: the RNA-seq run views the gene thresholds apply to (the presence view never decides which genes are placed)
+THRESHOLD_VIEWS = ("rna_centred", "rna_contrasts", "rna_samples", "rna_conditions", "rna_median_mad")
 GRAPH_KEYS = {"k", "resolution", "consensus", "seed"}
 HDBSCAN_KEYS = {"min_cluster_size", "min_samples"}
 MAX_KNN = 50
@@ -174,6 +185,31 @@ class LiveInputs:
     columns: pd.DataFrame             # view, column, study, study_name, accession, scale (rows in matrix order)
     manifest: dict
     version: str = ""                 # sha256 of the export files (`inputs_version`): part of every cache key
+    gene_stats: pd.DataFrame | None = None   # item 124: the n of every gene (gene_counts.parquet), by gene_id
+    rna_all: dict = field(default_factory=dict)   # item 124: RNA-seq views for every gene (rna_all_genes.npz)
+
+    def gene_thresholds(self) -> dict:
+        """The default gene thresholds of this export (`expression_views.thresholds`)."""
+        from . import expression_views as EV
+        t = EV.thresholds()
+        t.update({k: v for k, v in ((self.manifest.get("gene_filter") or {}).get("thresholds") or {}).items()
+                  if k in GENE_THRESHOLD_KEYS})
+        return t
+
+    def gene_keep(self, spec: dict) -> tuple:
+        """(per gene of `genes`, whether the RNA-seq views take it; `expression_views.filter_report`) under the
+        spec thresholds over the export defaults."""
+        from . import expression_views as EV
+        if self.gene_stats is None:
+            raise SpecError("this export has no per-gene counts (gene_counts.parquet): gene thresholds cannot be set")
+        t = self.gene_thresholds()
+        t.update({k: spec[k] for k in GENE_THRESHOLD_KEYS if k in spec})
+        t.pop("specific_tau", None)
+        gf = EV.apply_thresholds(self.gene_stats, **t)
+        keep = gf["keep"].reindex(pd.Index(self.genes)).fillna(False).astype(bool).to_numpy()
+        rep = EV.filter_report(gf, **t)
+        rep["kept_of_genes"] = [int(keep.sum()), int(len(keep))]
+        return keep, rep
 
     @property
     def view_names(self) -> list:
@@ -196,22 +232,37 @@ def load_inputs(directory: str) -> LiveInputs:
     with np.load(os.path.join(directory, "blocks.npz")) as z:
         mats = {v["name"]: z[v["name"]].astype(np.float32) for v in manifest["views"]}
     version = inputs_version(directory)
+    stats, rna_all = None, {}
+    if all(os.path.exists(os.path.join(directory, f)) for f in OPTIONAL_INPUT_FILES):
+        stats = pd.read_parquet(os.path.join(directory, "gene_counts.parquet"))
+        stats["gene_id"] = stats["gene_id"].astype(str)
+        stats = stats.set_index("gene_id")
+        with np.load(os.path.join(directory, "rna_all_genes.npz")) as z:
+            rna_all = {k: z[k].astype(np.float32) for k in z.files}
     for v in manifest["views"]:
         n = int((columns["view"] == v["name"]).sum())
         if mats[v["name"]].shape != (len(genes), n):
             raise ValueError(f"export is inconsistent: view {v['name']} has shape {mats[v['name']].shape}, "
                              f"{n} columns listed")
-    return LiveInputs(genes, manifest["views"], mats, columns, manifest, version)
+        if v["name"] in rna_all and rna_all[v["name"]].shape != mats[v["name"]].shape:
+            raise ValueError(f"export is inconsistent: rna_all_genes {v['name']} has shape "
+                             f"{rna_all[v['name']].shape}, the block {mats[v['name']].shape}")
+    return LiveInputs(genes, manifest["views"], mats, columns, manifest, version, stats, rna_all)
 
 
 INPUT_FILES = ("manifest.json", "genes.parquet", "columns.parquet", "blocks.npz")
+#: item 124, read when both are present (and then part of the version): the n of every gene, the RNA-seq views
+#: for every gene
+OPTIONAL_INPUT_FILES = ("gene_counts.parquet", "rna_all_genes.npz")
 
 
 def inputs_version(directory: str) -> str:
     """sha256 over the export files: a new export (new release) gives a new version, so old cache entries are
     simply not hit."""
     h = hashlib.sha256()
-    for name in INPUT_FILES:
+    names = INPUT_FILES + (OPTIONAL_INPUT_FILES if all(os.path.exists(os.path.join(directory, f))
+                                                       for f in OPTIONAL_INPUT_FILES) else ())
+    for name in names:
         h.update(name.encode() + b"\0")
         with open(os.path.join(directory, name), "rb") as fh:
             for chunk in iter(lambda: fh.read(1 << 20), b""):
@@ -321,6 +372,14 @@ def validate(spec: dict, inputs: LiveInputs) -> dict:
     out["map_params"] = {p: _number(f"map_params.{p}", params.get(p, dflt), kind, lo, hi)
                          for p, (kind, lo, hi, dflt) in MAP_PARAMS[method].items()}
     out["knn"] = _number("knn", spec.get("knn", PAPER_SPEC["knn"]), int, 0, MAX_KNN)
+    # gene thresholds of the RNA-seq views (item 124): kept only where they differ from the export defaults
+    given = {k: _number(k, spec[k], *GENE_THRESHOLD_KEYS[k]) for k in GENE_THRESHOLD_KEYS if k in spec}
+    if given:
+        default = inputs.gene_thresholds()
+        given = {k: x for k, x in given.items() if x != default[k]}
+        if given and inputs.gene_stats is None:
+            raise SpecError("this export has no per-gene counts (gene_counts.parquet): gene thresholds cannot be set")
+        out.update(given)
     return out
 
 
@@ -485,6 +544,8 @@ def profile(spec: dict, inputs: LiveInputs):
 
     Returns (blocks, weights, rows, {feature step: genes(rows) x components}, columns used per view)."""
     keep = ~inputs.columns["study"].isin(spec["exclude_studies"]).to_numpy()
+    thresholds = any(k in spec for k in GENE_THRESHOLD_KEYS)
+    gene_keep = inputs.gene_keep(spec)[0] if thresholds else None
     table_views, extras, ncols = {}, {}, {}
     frames = {}
     for v in inputs.views:
@@ -493,6 +554,10 @@ def profile(spec: dict, inputs: LiveInputs):
         if not m.any():
             continue
         A = inputs.mats[name][:, m]
+        if thresholds and name in THRESHOLD_VIEWS:
+            # every gene's values where exported, then only the genes the thresholds keep
+            A = (inputs.rna_all[name][:, m] if name in inputs.rna_all else A).copy()
+            A[~gene_keep] = np.nan
         ncols[name] = int(m.sum())
         if v["mode"] == "table":
             cols = [f"{name}::{j}" for j in range(A.shape[1])]
@@ -532,6 +597,14 @@ def profile(spec: dict, inputs: LiveInputs):
         raise AssertionError("cluster_all.embed and cluster_search.weighted_blocks cover different genes")
     steps["a_whitened424"] = E
     return blocks, w, rows, steps, {v: ncols[v] for v in chosen}
+
+
+def rna_gene_filter(spec: dict, inputs: LiveInputs) -> dict | None:
+    """How many genes the RNA-seq views took under the spec gene thresholds (`LiveInputs.gene_keep`); None when
+    the export has no per-gene counts."""
+    if inputs.gene_stats is None:
+        return None
+    return inputs.gene_keep(spec)[1]
 
 
 def _rescale(Y: np.ndarray) -> np.ndarray:
@@ -612,7 +685,7 @@ def compute(spec: dict, inputs: LiveInputs, log=None, cancel=None) -> dict:
     placed = part >= 0
     meta = {"spec": spec, "cache_key": spec_key(spec, inputs.version), "genes": int(n), "genes_placed": int(placed.sum()),
             "genes_profiled": int(len(rows)), "clusters": int(len(np.unique(part[placed]))),
-            "components": int(F.shape[1]), "views_used": {v: {"columns": ncols[v], "weight": w[v]} for v in w},
+            "components": int(F.shape[1]), "rna_gene_filter": rna_gene_filter(spec, inputs), "views_used": {v: {"columns": ncols[v], "weight": w[v]} for v in w},
             "runtime_s": {"profile": round(t["profile"] - t["start"], 2), "cluster": round(t["cluster"] - t["profile"], 2),
                           "map": round(t["map"] - t["cluster"], 2), "knn": round(t["knn"] - t["map"], 2),
                           "total": round(t["knn"] - t["start"], 2)},

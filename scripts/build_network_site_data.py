@@ -20,10 +20,13 @@ has no position on that layout -- never a position at the origin, where it would
 **The card basics** are only measured or computed facts, each from one named column, never an
 inference: length, signal peptide, the DeepTMHMM topology class, the hyperLOPIT niche where one was
 assigned, InterPro domains, RNA in tachyzoites, tissue cysts and sporulated oocysts, and tachyzoite
-protein abundance (iBAQ). A missing value stays missing (null), so the page can show "not measured"
+protein abundance (iBAQ), and (item 124) the n of the gene in the RNA-seq runs of the release: studies,
+runs and conditions expressing it (TPM >= 1; `rnaseq/gene_expression_n.tsv`, written by
+scripts/build_gene_expression_n.py; keys ns, nr, nc, and nsm = studies measuring it). A missing value stays missing (null), so the page can show "not measured"
 -- an empty field must never read as zero.
 
     python scripts/build_network_site_data.py --umap UMAP.csv --out DIR
+    python scripts/build_network_site_data.py --add-gene-n DIR/nodes.json    (item 124 counts only)
 """
 from __future__ import annotations
 
@@ -80,6 +83,18 @@ def _clean(v, kind):
 
 
 MAP_1A = "/media/carruthers/mnt2/parascape/cluster_fig_v14/data/map.csv"
+#: item 124: per-gene n of the RNA-seq snapshot -> short key
+GENE_N = os.path.join(os.path.dirname(NODES), "rnaseq", "gene_expression_n.tsv")
+GENE_N_FIELDS = {"n_studies_expressed": "ns", "n_runs_expressed": "nr", "n_conditions_expressed": "nc",
+                 "n_studies": "nsm"}
+
+
+def gene_n(path: str = GENE_N):
+    """The n of every gene (item 124), indexed by gene_id; None when the release has none yet."""
+    try:
+        return pd.read_csv(path, sep="\t", dtype={"gene_id": str}).set_index("gene_id")
+    except (OSError, ValueError):
+        return None
 
 
 def build(umap_path: str, map_path: str = MAP_1A) -> dict:
@@ -107,6 +122,7 @@ def build(umap_path: str, map_path: str = MAP_1A) -> dict:
         out[k] = []
     for key, _kind in FIELDS.values():
         out[key] = []
+    gn = gene_n()
     for _, r in n.iterrows():
         g = r["gene_id"]
         out["ids"].append(g)
@@ -146,6 +162,7 @@ def build(umap_path: str, map_path: str = MAP_1A) -> dict:
                 v = "; ".join(dict.fromkeys(x.strip() for x in v.split(";") if x.strip()))[:160]
             out[key].append(v)
 
+    out.update(gene_n_columns(out["ids"], gn))
     on_map = sum(1 for x in out["x"] if x is not None)
     on_map2 = sum(1 for x in out["x2"] if x is not None)
     clusters = sorted({k for k in out["k"] if k is not None})
@@ -153,14 +170,58 @@ def build(umap_path: str, map_path: str = MAP_1A) -> dict:
             "meta": {"genes": len(out["ids"]), "on_map": on_map, "on_map2": on_map2, "clusters": len(clusters),
                      "map": "figure 1A: UMAP, 30 neighbours, top-50 features, selected by cluster_search.choose_map",
                      "map2": "alternative: UMAP with default settings (Infer benchmark E22), not selected",
-                     "fields": {k: c for c, (k, _kind) in FIELDS.items()}}}
+                     "fields": {**{k: c for c, (k, _kind) in FIELDS.items()}, **{k: c for c, k in GENE_N_FIELDS.items()}},
+                     "gene_n": None if gn is None else _gene_n_meta()}}
+
+
+def gene_n_columns(ids, gn) -> dict:
+    """{short key: per gene of `ids`, the n (int) or None} for GENE_N_FIELDS."""
+    out = {}
+    for col, key in GENE_N_FIELDS.items():
+        s = gn[col].reindex(pd.Index(ids).astype(str)) if gn is not None and col in gn else pd.Series(index=ids)
+        out[key] = [None if pd.isna(x) else int(x) for x in s]
+    return out
+
+
+def add_gene_n(path: str) -> dict:
+    """Add the n of every gene (item 124) to an existing nodes.json in place, leaving every other column as it
+    is; returns the meta written."""
+    d = json.load(open(path))
+    gn = gene_n()
+    if gn is None:
+        raise SystemExit(f"no {GENE_N}: run scripts/build_gene_expression_n.py first")
+    d["cols"].update(gene_n_columns(d["cols"]["ids"], gn))
+    d["meta"]["fields"].update({k: c for c, k in GENE_N_FIELDS.items()})
+    d["meta"]["gene_n"] = _gene_n_meta()
+    with open(path, "w") as fh:
+        json.dump(d, fh, separators=(",", ":"))
+    return d["meta"]
+
+
+def _gene_n_meta() -> dict | None:
+    """The snapshot the n were counted on and the thresholds of the precomputed clusterings (gene_expression_n.json)."""
+    try:
+        m = json.load(open(GENE_N[:-4] + ".json"))
+    except (OSError, ValueError):
+        return None
+    d = m["settings"][0]
+    return {"runs": m.get("runs_passing_qc"), "studies": m.get("studies_passing_qc"),
+            "conditions": m.get("conditions"), "thresholds": d["thresholds"], "kept": d.get("kept_in_nodes"),
+            "genes": m.get("genes_in_nodes")}
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--umap", required=True)
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--umap")
+    ap.add_argument("--out")
+    ap.add_argument("--add-gene-n", metavar="NODES_JSON",
+                    help="only add the per-gene RNA-seq n (item 124) to an existing nodes.json")
     a = ap.parse_args(argv)
+    if a.add_gene_n:
+        print(json.dumps(add_gene_n(a.add_gene_n)["gene_n"], indent=1))
+        return 0
+    if not (a.umap and a.out):
+        ap.error("--umap and --out are required (or --add-gene-n)")
     os.makedirs(a.out, exist_ok=True)
     d = build(a.umap)
     p = os.path.join(a.out, "nodes.json")

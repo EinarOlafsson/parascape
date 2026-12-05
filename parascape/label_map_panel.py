@@ -560,6 +560,7 @@ class LabelMapPanel(QtCore.QObject):
         self.studies.setToolTip(TH.tip("Untick a study to leave its columns out of the clustering."))
         self.studies_section = self.shell.section("Studies used", self.studies, expanded=False)
         form.addRow(self.studies_section)
+        form.addRow(self._gene_thresholds())
         row = QtWidgets.QHBoxLayout()
         self.compute_button = QtWidgets.QPushButton("Compute this clustering")
         self.compute_button.setToolTip(TH.tip("Cluster the ticked data with these settings on this computer, "
@@ -585,6 +586,68 @@ class LabelMapPanel(QtCore.QObject):
         self._map_method_changed()
         self.own_section = self.shell.section("Your own clustering, computed here", box, expanded=False)
         return self.own_section
+
+    def _gene_thresholds(self) -> QtWidgets.QWidget:
+        """Item 124 (Einar 2026-12-05): which genes the RNA-seq data take into the clustering. Every gene is
+        kept with its n; these thresholds only decide the RNA-seq input, with the count they keep shown live."""
+        from . import expression_views as EV
+        d = EV.thresholds()
+        box = QtWidgets.QWidget()
+        form = QtWidgets.QFormLayout(box)
+        form.setContentsMargins(0, 0, 0, 0)
+        self.g_studies = QtWidgets.QSpinBox()
+        self.g_studies.setRange(0, 10_000)
+        self.g_studies.setValue(d["min_studies"])
+        self.g_studies.setToolTip(TH.tip("A gene enters the RNA-seq data of the clustering only when it is "
+                                         "expressed (TPM >= 1) in at least this many studies (min_studies; the "
+                                         f"paper: {d['min_studies']}). 0 = no study rule."))
+        form.addRow("expressed in at least … studies", self.g_studies)
+        self.g_runs = QtWidgets.QSpinBox()
+        self.g_runs.setRange(0, 1_000_000)
+        self.g_runs.setValue(d["min_runs"])
+        self.g_runs.setToolTip(TH.tip("…and in at least this many sequencing runs (min_runs; the paper: "
+                                      f"{d['min_runs']}, no runs rule)."))
+        form.addRow("…and in at least … runs", self.g_runs)
+        self.g_flat = QtWidgets.QDoubleSpinBox()
+        self.g_flat.setDecimals(3)
+        self.g_flat.setRange(0.0, 0.5)
+        self.g_flat.setSingleStep(0.01)
+        self.g_flat.setValue(d["flat_quantile"])
+        self.g_flat.setToolTip(TH.tip("Leave out this share of genes whose level changes least across all "
+                                      "conditions (flatness cut, flat_quantile; the paper: "
+                                      f"{d['flat_quantile']:g}). 0 = keep flat genes."))
+        form.addRow("leave out the flattest share", self.g_flat)
+        self.gene_count_note = _muted("")
+        form.addRow(self.gene_count_note)
+        self._gene_stats = None
+        for w in (self.g_studies, self.g_runs, self.g_flat):
+            w.valueChanged.connect(lambda *_: self._gene_count())
+        self.gene_section = self.shell.section("Genes the RNA-seq data take", box, expanded=False)
+        return self.gene_section
+
+    def gene_thresholds(self) -> dict:
+        """The gene thresholds on screen: min_studies, min_runs, flat_quantile (`live_compute` spec keys)."""
+        return {"min_studies": int(self.g_studies.value()), "min_runs": int(self.g_runs.value()),
+                "flat_quantile": round(float(self.g_flat.value()), 3)}
+
+    def _gene_count(self) -> None:
+        """Show how many genes the thresholds on screen keep for the RNA-seq data (every gene stays on the map)."""
+        if self._gene_stats is None:
+            self._gene_stats = LM.gene_stats()
+            if self._gene_stats is None:
+                self._gene_stats = False
+        if self._gene_stats is False:
+            self.gene_count_note.setText("The per-gene counts are not on this computer, so the thresholds "
+                                         "cannot be applied here.")
+            return
+        try:
+            kept, total = LM.gene_threshold_count(self._gene_stats, **self.gene_thresholds())
+        except ValueError as error:
+            self.gene_count_note.setText(escape(str(error)))
+            return
+        self.gene_count_note.setText(f"Keeps {kept:,} of {total:,} genes for the RNA-seq data. Every gene "
+                                     f"stays, with its n on the card; a gene left out here is clustered on its "
+                                     f"other data.")
 
     def _calling(self) -> QtWidgets.QWidget:
         box = QtWidgets.QWidget()
@@ -741,6 +804,7 @@ class LabelMapPanel(QtCore.QObject):
         self.set_layout("1a" if "1a" in self.data.maps else next(iter(self.data.maps)))
         self.set_clustering(self.data.default_clustering_id())
         self._load_input_catalogue()
+        self._gene_count()
         return True
 
     def _load_input_catalogue(self) -> None:
@@ -978,6 +1042,7 @@ class LabelMapPanel(QtCore.QObject):
                 kind = LC.MAP_PARAMS[m][p][0]
                 params[p] = ("auto" if w.value() == 0 else int(w.value())) if kind == "auto_or_int" else w.value()
             s["map_params"] = params
+        s.update(self.gene_thresholds())       # live_compute drops a threshold equal to its default
         views = getattr(self, "input_views", None)
         if views:
             weights = {v: float(w.value()) for v, w in self.weight_spins.items()}

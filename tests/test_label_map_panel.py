@@ -265,3 +265,30 @@ def test_cancel(lm, qtbot, tmp_path, monkeypatch):
     assert set(lm.data.clusterings) == before
     assert not os.listdir(os.path.join(lm.cache_dir, "results"))
     lm.c_seed.setValue(0)
+
+
+def test_gene_threshold_controls(lm, tmp_path, monkeypatch):
+    """Item 124: three gene thresholds in "Your own clustering", a live "Keeps N of M genes" count, and the
+    values in the spec (live_compute drops those equal to the defaults)."""
+    from parascape import expression_views as EV
+    d = EV.thresholds()
+    assert (lm.g_studies.value(), lm.g_runs.value(), lm.g_flat.value()) == \
+        (d["min_studies"], d["min_runs"], pytest.approx(d["flat_quantile"]))
+    for w in (lm.g_studies, lm.g_runs, lm.g_flat):
+        assert w.toolTip()
+    ids = [f"G{i}" for i in range(50)]
+    st = pd.DataFrame({"n_studies_expressed": [1] * 10 + [5] * 40, "n_runs_expressed": 10,
+                       "n_conditions_expressed": 3, "n_studies": 5, "n_conditions": 9, "measured_share": 1.0,
+                       "sd": np.linspace(0.1, 1, 50), "tau": 0.2, "in_nodes": True}, index=pd.Index(ids))
+    lm._gene_stats = st
+    lm._gene_count()
+    kept = LM.gene_threshold_count(st)[0]
+    assert f"Keeps {kept:,} of 50 genes" in lm.gene_count_note.text()
+    lm.g_studies.setValue(1)
+    lm.g_flat.setValue(0.0)
+    assert "Keeps 50 of 50 genes" in lm.gene_count_note.text()
+    s = lm.spec()
+    assert s["min_studies"] == 1 and s["flat_quantile"] == 0.0
+    lm.g_studies.setValue(d["min_studies"])
+    lm.g_flat.setValue(d["flat_quantile"])
+    lm._gene_stats = None

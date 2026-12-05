@@ -147,7 +147,7 @@ def test_runs_replace_the_table_expression_and_take_its_weight(planted, monkeypa
     from parascape import expression_views as EV
     nodes, g, truth = planted
     X = nodes[[c for c in nodes.columns if c.startswith("transcript__")]].to_numpy(float)
-    monkeypatch.setattr(EV, "build", lambda ids, which=(), log=None: {"rna_contrasts": CA.ExtraView(X, fill=True)})
+    monkeypatch.setattr(EV, "build", lambda ids, which=(), log=None, **_k: {"rna_contrasts": CA.ExtraView(X, fill=True)})
     r = CA.cluster_all(nodes, extras={}, labels={}, knn=10, resolution=0.3, method="leiden", expression=("c",),
                        weights={"transcript": 1.5})
     assert r.weights["transcript"] == 0.0 and r.weights["rna_contrasts"] == 1.5

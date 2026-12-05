@@ -673,7 +673,39 @@ def spec_name(spec: dict) -> str:
         extra.append("weights " + ", ".join(f"{k} {v:g}" for k, v in spec["weights"].items()))
     if spec.get("exclude_studies"):
         extra.append(f"{len(spec['exclude_studies'])} studies left out")
+    gt = [f"{w} {spec[k]:g}" for k, w in (("min_studies", "min. studies"), ("min_runs", "min. runs"),
+                                           ("flat_quantile", "flatness cut")) if k in spec]
+    if gt:
+        extra.append("RNA-seq genes: " + ", ".join(gt))
     return ", ".join(parts) + "; " + "; ".join([views] + extra)
+
+
+def gene_stats(live_dir: str | None = None):
+    """The n of every gene (item 124): the export gene_counts.parquet in the live inputs folder, else the release
+    snapshot gene_expression_n.tsv (`expression_views.load_gene_stats`); None when neither exists."""
+    import pandas as pd
+    path = os.path.join(live_dir or live_inputs_dir(), "gene_counts.parquet")
+    try:
+        st = pd.read_parquet(path)
+        st["gene_id"] = st["gene_id"].astype(str)
+        return st.set_index("gene_id")
+    except (OSError, ValueError, ImportError):
+        pass
+    try:
+        from . import expression_views as EV
+        return EV.load_gene_stats()
+    except Exception:  # noqa: BLE001 - no release on this computer
+        return None
+
+
+def gene_threshold_count(stats, min_studies=None, min_runs=None, flat_quantile=None) -> tuple:
+    """(genes the RNA-seq data take, genes) under these gene thresholds (`expression_views.apply_thresholds`;
+    None = default), counted over the genes of the release gene table ("in_nodes") when the table marks them."""
+    from . import expression_views as EV
+    gf = EV.apply_thresholds(stats, min_studies, min_runs, flat_quantile)
+    if "in_nodes" in gf:
+        gf = gf[gf["in_nodes"].astype(bool)]
+    return int(gf["keep"].sum()), int(len(gf))
 
 
 def compute_cached(spec: dict, inputs, cache_dir: str, log=None, cancel=None) -> tuple:
