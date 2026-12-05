@@ -924,6 +924,22 @@ def host_step(panels: dict, scan: dict, row: dict) -> dict:
     return out
 
 
+VIRUS_MIN_COVERAGE = 0.05
+
+
+def virus_status(vi: dict) -> dict:
+    """Detected: >= 10 reads AND >= 5 % of the genome's k-mers seen; fewer is trace (index hopping from another
+    library of the run's lane gives a few reads on one spot: COUGAR 1,935 reads / 52 % of Ao, CAST and GT1 of the
+    same study 16-22 reads / 0.15 %)."""
+    seen = vi.get('genome_kmers_seen', {})
+    vi['detected'] = [v for v, n in vi.get('reads', {}).items()
+                      if n >= VIRUS_MIN_READS and seen.get(v, 0) >= VIRUS_MIN_COVERAGE]
+    vi['status'] = 'detected' if vi['detected'] else 'trace' if vi.get('reads') else 'not detected'
+    vi['rule'] = (f'detected: >= {VIRUS_MIN_READS} reads (>= 2 virus-specific k-mers, none of another group) and '
+                  f'>= {VIRUS_MIN_COVERAGE:.0%} of the genome k-mers seen')
+    return vi
+
+
 def _kmers_seen(pnl: Panel, row: np.ndarray) -> dict:
     """Share of each group's panel k-mers seen at least once: a genome-coverage proxy."""
     g = pnl.data['group']
@@ -1149,10 +1165,7 @@ def _check_reads(fastq_paths, organism, run_dir, row, out, max_reads) -> dict:
         vi = call_containment(panels['viruses'], *scan['hits']['viruses'], scan['fragments'])
         vi['reads_per_million'] = {v: round(1e6 * n / max(1, scan['fragments']), 2) for v, n in vi['reads'].items()}
         vi['genome_kmers_seen'] = _kmers_seen(panels['viruses'], scan['hits']['viruses'][1])
-        vi['detected'] = [v for v, n in vi['reads'].items() if n >= VIRUS_MIN_READS]
-        vi['status'] = 'detected' if vi['detected'] else 'trace' if vi['reads'] else 'not detected'
-        vi['rule'] = f'detected: >= {VIRUS_MIN_READS} reads with >= 2 virus-specific k-mers and none of another group'
-        res['viruses'] = vi
+        res['viruses'] = virus_status(vi)
     else:
         res['viruses'] = {'status': 'not checked', 'evidence': 'virus panel not built'}
     sname = 'toxo_strains' if organism == 'toxoplasma' else 'pf_lines' if organism == 'pf' else None
@@ -1257,6 +1270,8 @@ def validate(set_path: Path, out_dir: Path, max_reads: int = MAX_READS) -> dict:
         if res.get('species', {}).get('reads') is not None:     # re-scored with the current rule
             sst, why, top = species_status(res['species'], e.get('organism', 'toxoplasma'))
             res['species'].update(status=sst, evidence=why, called=top)
+        if res.get('viruses', {}).get('reads') is not None:
+            virus_status(res['viruses'])
         st = res.get('strain', {})
         called_types = {_toxo_type(x) for x in st.get('within') or []} if e.get('organism', 'toxoplasma') == 'toxoplasma' \
             else set(st.get('within') or [])
@@ -1286,7 +1301,12 @@ def validate(set_path: Path, out_dir: Path, max_reads: int = MAX_READS) -> dict:
         if e.get('expect_mycoplasma'):
             got = res.get('mycoplasma', {}).get('status')
             myv = 'correct' if (got == 'contaminated') == (e['expect_mycoplasma'] == 'contaminated') else 'wrong'
-        rows.append({**summary(res), 'truth': e.get('label', ''), 'expect_type': e.get('expect_type') or e.get(
+        vv = ''
+        if 'expect_virus' in e:
+            got = set(res.get('viruses', {}).get('detected') or [])
+            vv = 'correct' if got == set(e['expect_virus']) else 'wrong'
+        rows.append({**summary(res), 'expect_virus': ','.join(e.get('expect_virus', [])), 'virus_verdict': vv,
+                     'truth': e.get('label', ''), 'expect_type': e.get('expect_type') or e.get(
             'expect_line', ''), 'type_verdict': verdict, 'expect_strain': e.get('expect_strain', ''),
             'strain_verdict': sv, 'expect_species': e.get('expect_species', ''), 'species_verdict': spv,
             'expect_mycoplasma': e.get('expect_mycoplasma', ''), 'mycoplasma_verdict': myv})
@@ -1295,7 +1315,7 @@ def validate(set_path: Path, out_dir: Path, max_reads: int = MAX_READS) -> dict:
             f'myco {res.get("mycoplasma", {}).get("reads_per_million")} rpm')
     _write_tsv(out_dir / 'validation.tsv', rows)
     score = {}
-    for col in ('type_verdict', 'strain_verdict', 'species_verdict', 'mycoplasma_verdict'):
+    for col in ('type_verdict', 'strain_verdict', 'species_verdict', 'mycoplasma_verdict', 'virus_verdict'):
         vals = [r[col] for r in rows if r[col]]
         score[col] = {v: vals.count(v) for v in sorted(set(vals))}
     _save_json(out_dir / 'validation_summary.json', {'runs': len(rows), 'score': score,

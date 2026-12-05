@@ -3,7 +3,8 @@
  "sources": {
   "PRJNA114693": "Melo et al. 2013 PLoS Pathog (macrophages infected with 29 strains)",
   "GSE25183": "Olarerin-George & Hogenesch 2015 NAR 43:2535 (PMID 25712092) Table 1, 144,281 mycoplasma RPM (series-level: >=1 sample contaminated; which sample is not stated)",
-  "GSE49321": "Olarerin-George & Hogenesch 2015: DG-75 single-cell libraries ~10,000-36,000 mycoplasma RPM"
+  "GSE49321": "Olarerin-George & Hogenesch 2015: DG-75 single-cell libraries ~10,000-36,000 mycoplasma RPM",
+  "Apocryptovirus odysseus": "Gupta et al. 2024 Virus Evol veae040: Ao in RUB (SRR446933) and COUGAR (SRR446909) of PRJNA114693; other strains negative"
  },
  "runs": [
   {
@@ -13,7 +14,8 @@
    "study": "PRJNA114693",
    "expect_type": "I",
    "expect_species": "Toxoplasma gondii",
-   "expect_strain": "GT1"
+   "expect_strain": "GT1",
+   "expect_virus": []
   },
   {
    "run": "SRR446931",
@@ -22,7 +24,8 @@
    "study": "PRJNA114693",
    "expect_type": "I",
    "expect_species": "Toxoplasma gondii",
-   "expect_strain": "RH-88"
+   "expect_strain": "RH-88",
+   "expect_virus": []
   },
   {
    "run": "SRR446922",
@@ -31,7 +34,8 @@
    "study": "PRJNA114693",
    "expect_type": "II",
    "expect_species": "Toxoplasma gondii",
-   "expect_strain": "ME49"
+   "expect_strain": "ME49",
+   "expect_virus": []
   },
   {
    "run": "SRR446927",
@@ -39,7 +43,8 @@
    "organism": "toxoplasma",
    "study": "PRJNA114693",
    "expect_type": "II",
-   "expect_species": "Toxoplasma gondii"
+   "expect_species": "Toxoplasma gondii",
+   "expect_virus": []
   },
   {
    "run": "SRR446910",
@@ -47,7 +52,8 @@
    "organism": "toxoplasma",
    "study": "PRJNA114693",
    "expect_type": "II",
-   "expect_species": "Toxoplasma gondii"
+   "expect_species": "Toxoplasma gondii",
+   "expect_virus": []
   },
   {
    "run": "SRR446938",
@@ -56,7 +62,8 @@
    "study": "PRJNA114693",
    "expect_type": "III",
    "expect_species": "Toxoplasma gondii",
-   "expect_strain": "VEG"
+   "expect_strain": "VEG",
+   "expect_virus": []
   },
   {
    "run": "SRR446907",
@@ -64,7 +71,8 @@
    "organism": "toxoplasma",
    "study": "PRJNA114693",
    "expect_type": "III",
-   "expect_species": "Toxoplasma gondii"
+   "expect_species": "Toxoplasma gondii",
+   "expect_virus": []
   },
   {
    "run": "SRR446905",
@@ -73,7 +81,8 @@
    "study": "PRJNA114693",
    "expect_type": "atypical",
    "expect_species": "Toxoplasma gondii",
-   "expect_strain": "CAST"
+   "expect_strain": "CAST",
+   "expect_virus": []
   },
   {
    "run": "SRR446909",
@@ -82,7 +91,10 @@
    "study": "PRJNA114693",
    "expect_type": "atypical",
    "expect_species": "Toxoplasma gondii",
-   "expect_strain": "COUG"
+   "expect_strain": "COUG",
+   "expect_virus": [
+    "Apocryptovirus odysseus"
+   ]
   },
   {
    "run": "SRR446912",
@@ -91,7 +103,8 @@
    "study": "PRJNA114693",
    "expect_type": "atypical",
    "expect_species": "Toxoplasma gondii",
-   "expect_strain": "FOU"
+   "expect_strain": "FOU",
+   "expect_virus": []
   },
   {
    "run": "SRR446921",
@@ -100,7 +113,8 @@
    "study": "PRJNA114693",
    "expect_type": "atypical",
    "expect_species": "Toxoplasma gondii",
-   "expect_strain": "MAS"
+   "expect_strain": "MAS",
+   "expect_virus": []
   },
   {
    "run": "SRR446926",
@@ -109,7 +123,8 @@
    "study": "PRJNA114693",
    "expect_type": "atypical",
    "expect_species": "Toxoplasma gondii",
-   "expect_strain": "p89"
+   "expect_strain": "p89",
+   "expect_virus": []
   },
   {
    "run": "SRR446933",
@@ -118,7 +133,10 @@
    "study": "PRJNA114693",
    "expect_type": "atypical",
    "expect_species": "Toxoplasma gondii",
-   "expect_strain": "RUB"
+   "expect_strain": "RUB",
+   "expect_virus": [
+    "Apocryptovirus odysseus"
+   ]
   },
   {
    "run": "SRR446937",
@@ -127,7 +145,8 @@
    "study": "PRJNA114693",
    "expect_type": "atypical",
    "expect_species": "Toxoplasma gondii",
-   "expect_strain": "VAND"
+   "expect_strain": "VAND",
+   "expect_virus": []
   },
   {
    "run": "SRR446934",
@@ -136,7 +155,8 @@
    "study": "PRJNA114693",
    "expect_type": "atypical",
    "expect_species": "Toxoplasma gondii",
-   "expect_strain": "TgCATBr5"
+   "expect_strain": "TgCATBr5",
+   "expect_virus": []
   },
   {
    "run": "SRR446901",
@@ -144,7 +164,8 @@
    "organism": "toxoplasma",
    "study": "PRJNA114693",
    "expect_type": "atypical",
-   "expect_species": "Toxoplasma gondii"
+   "expect_species": "Toxoplasma gondii",
+   "expect_virus": []
   },
   {
    "run": "SRR446917",
@@ -152,7 +173,8 @@
    "organism": "toxoplasma",
    "study": "PRJNA114693",
    "expect_type": "atypical",
-   "expect_species": "Toxoplasma gondii"
+   "expect_species": "Toxoplasma gondii",
+   "expect_virus": []
   },
   {
    "run": "SRR446902",
@@ -160,7 +182,8 @@
    "organism": "toxoplasma",
    "study": "PRJNA114693",
    "expect_type": "atypical",
-   "expect_species": "Toxoplasma gondii"
+   "expect_species": "Toxoplasma gondii",
+   "expect_virus": []
   },
   {
    "run": "SRR33123152",
