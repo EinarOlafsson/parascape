@@ -354,6 +354,53 @@ def _json_default(o):
     return str(o)
 
 
+#: Mycoplasma species with a strain panel (every RefSeq assembly of the species; instruction 126, 2026-12-05).
+MYCO_STRAIN_SPECIES = {'Mesomycoplasma hyorhinis': 'Mesomycoplasma_hyorhinis', 'Metamycoplasma orale': 'Metamycoplasma_orale'}
+
+
+def _panel_name(species: str) -> str:
+    return 'myco_' + species.split()[-1]
+
+
+def fetch_myco_strains() -> dict:
+    """Every RefSeq assembly (latest version) of the species in MYCO_STRAIN_SPECIES, with its strain name."""
+    sources = _load_sources()
+    for sp, folder in MYCO_STRAIN_SPECIES.items():
+        base = f'https://ftp.ncbi.nlm.nih.gov/genomes/refseq/bacteria/{folder}/'
+        summ = _get(base + 'assembly_summary.txt').decode().splitlines()
+        for line in summ:
+            if line.startswith('#'):
+                continue
+            f = line.split('\t')
+            acc, strain, ftp = f[0], f[8].replace('strain=', ''), f[19]
+            key = f'mycostrain:{sp}:{acc}'
+            if key in sources and sources[key].get('sha256'):
+                continue
+            name = ftp.rstrip('/').rsplit('/', 1)[1]
+            try:
+                rec = _download(ftp.replace('ftp://', 'https://') + f'/{name}_genomic.fna.gz',
+                                GENOMES / 'mycostrain' / folder / f'{acc}.fna.gz')
+                rec.update(assembly=acc, strain=strain if strain != 'na' else acc, level=f[11])
+                sources[key] = rec
+            except Exception as e:
+                sources[key] = {'assembly': acc, 'error': str(e)[:200]}
+        _save_json(PANEL_DIR / 'sources.json', sources)
+        log(f'{sp}: {sum(1 for k in sources if k.startswith(f"mycostrain:{sp}:"))} assemblies')
+    return sources
+
+
+def build_myco_strains() -> None:
+    src = _load_sources()
+    for sp, folder in MYCO_STRAIN_SPECIES.items():
+        ref = _source_file(f'mycoplasma:{sp}')
+        recs = [v for k, v in src.items() if k.startswith(f'mycostrain:{sp}:') and v.get('file')]
+        strains = [(f'reference {sp}', ref)] + [(f"{v['strain']} ({v['assembly']})", Path(v['file'])) for v in recs]
+        cdna = {n: seq for n, seq in fasta_records(ref)}
+        build_snp_panel(_panel_name(sp), strains, cdna, {
+            'organism': sp, 'genes_rule': 'every position of the RefSeq reference genome (single copy in every '
+            'assembly)', 'sources': {n: str(p) for n, p in strains}})
+
+
 # ------------------------------------------------------------------------------------------------ k-mers
 _LUT = np.full(256, 4, np.uint8)
 for _i, _c in enumerate(b'ACGT'):
@@ -1184,10 +1231,224 @@ def _check_reads(fastq_paths, organism, run_dir, row, out, max_reads) -> dict:
     sts = [res['species'].get('status'), res['strain'].get('status')]
     res['status'] = 'mismatch' if 'mismatch' in sts else 'match' if 'match' in sts else 'undetermined'
     res['seconds'] = round(time.time() - t0, 1)
+    add_confidence(res)
     dest = Path(out) if out else (Path(run_dir) / 'strain_check.json' if run_dir else None)
     if dest:
         _save_json(dest, res)
     return res
+
+
+# ------------------------------------------------------------------------------------------------ confidence
+#: Validation calls needed before a call type gets an empirical ceiling; below it the score is evidence-only.
+MIN_CALIBRATION_CALLS = 10
+
+
+def _calibration() -> dict:
+    p = PANEL_DIR / 'calibration.json'
+    try:
+        return json.loads(p.read_text()) if p.exists() else {}
+    except Exception:
+        return {}
+
+
+def calibrate() -> dict:
+    """Empirical accuracy of each call type on the validation runs (known labels): Laplace (correct + 1) /
+    (calls + 2), used as the ceiling of every score of that type. Written to strain_panel/calibration.json."""
+    vt = PANEL_DIR / 'validation' / 'validation.tsv'
+    with open(vt) as fh:
+        rows = list(csv.DictReader(fh, delimiter='\t'))
+    def tally(col, good, bad):
+        v = [r[col] for r in rows if r.get(col) in good + bad]
+        k = sum(x in good for x in v)
+        return {'correct': k, 'calls': len(v), 'ceiling': round((k + 1) / (len(v) + 2), 4) if v else None}
+    cal = {'strain_type': tally('type_verdict', ['correct'], ['wrong']),
+           'strain_exact': tally('strain_verdict', ['exact'], ['other']),
+           'species': tally('species_verdict', ['correct'], ['wrong']),
+           'mycoplasma': tally('mycoplasma_verdict', ['correct'], ['wrong']),
+           'virus': tally('virus_verdict', ['correct'], ['wrong']),
+           'host': {'correct': None, 'calls': 0, 'ceiling': None},
+           'sex': {'correct': None, 'calls': 0, 'ceiling': None},
+           'source': str(vt), 'rule': 'ceiling = (correct + 1) / (calls + 2) when calls >= '
+                                      f'{MIN_CALIBRATION_CALLS}; otherwise the evidence score alone (uncalibrated)',
+           'when': time.strftime('%F %T')}
+    _save_json(PANEL_DIR / 'calibration.json', cal)
+    return cal
+
+
+def _phi(z: float) -> float:
+    import math
+    return 0.5 * (1 + math.erf(z / math.sqrt(2)))
+
+
+def _share_at_least(k: int, n: int, q: float) -> float:
+    """P(true share >= q | k of n), normal approximation to the Beta(k+1, n-k+1) posterior."""
+    import math
+    if n <= 0:
+        return 0.0
+    a, b = k + 1, n - k + 1
+    m = a / (a + b)
+    sd = math.sqrt(a * b / ((a + b) ** 2 * (a + b + 1)))
+    return _phi((m - q) / max(sd, 1e-9))
+
+
+def _cap(score: float, kind: str, cal: dict) -> tuple[float, str]:
+    c = cal.get(kind, {})
+    if c.get('ceiling') is not None and c.get('calls', 0) >= MIN_CALIBRATION_CALLS:
+        return round(min(score, c['ceiling']), 3), (f'evidence {score:.3f}, capped at the validation accuracy '
+                                                     f'{c["correct"]}/{c["calls"]} -> {c["ceiling"]}')
+    return round(score, 3), 'evidence only (fewer than %d validation calls: uncalibrated)' % MIN_CALIBRATION_CALLS
+
+
+def add_confidence(res: dict) -> dict:
+    """A 0-1 confidence on every call of a fingerprint (strain, species, host, sex, mycoplasma, virus): an evidence
+    score from the counts behind the call, capped by the call type's accuracy on the validation runs."""
+    import math
+    cal = _calibration()
+    st = res.get('strain') or {}
+    if st.get('call') == 'strain':
+        n, d1 = st.get('informative_sites') or 0, max(float(st.get('closest_differs') or 0), 0.001)
+        d2 = float(st.get('runner_up_differs') or 0.5)
+        k = d1 * n
+        llr = k * math.log(d1 / d2) + (n - k) * math.log((1 - d1) / (1 - d2)) if d2 > d1 else 0.0
+        ev = 1 / (1 + math.exp(-min(llr, 50)))
+        st['confidence'], st['confidence_basis'] = _cap(ev, 'strain_type', cal)
+        st['confidence_exact_strain'], _b = _cap(ev, 'strain_exact', cal)
+    elif st.get('call') == 'mixed':
+        n, d1 = st.get('informative_sites') or 0, float(st.get('closest_differs') or 0)
+        z = (d1 - FIT) / math.sqrt(FIT * (1 - FIT) / max(n, 1))
+        ev = max(_phi(z), _share_at_least(st.get('two_allele_sites', 0), max(1, st.get('deep_sites', 0)), 0.2))
+        st['confidence'], st['confidence_basis'] = _cap(ev, 'strain_type', cal)
+    sp = res.get('species') or {}
+    reads = sp.get('reads') or {}
+    if sp.get('called'):
+        tot = sum(reads.values())
+        top = reads.get(sp['called'], max(reads.values()) if reads else 0)
+        ev = _share_at_least(top, tot, 0.8) * (1 - math.exp(-tot / MIN_SPECIES_READS))
+        sp['confidence'], sp['confidence_basis'] = _cap(ev, 'species', cal)
+    h = res.get('host') or {}
+    hr = h.get('species_reads') or {}
+    if h.get('species') not in (None, '', 'undetermined', 'mixed') and hr:
+        tot = sum(hr.values())
+        ev = _share_at_least(hr.get(h['species'], 0), tot, 0.8) * (1 - math.exp(-tot / MIN_HOST_READS))
+        h['confidence'], h['confidence_basis'] = _cap(ev, 'host', cal)
+    if h.get('sex') in ('male', 'female'):
+        sr = h.get('sex_reads') or {}
+        sp_ = 'human' if h.get('species') == 'Homo sapiens' else 'mouse'
+        y = sr.get(f'{sp_} chrY', 0)
+        x = sr.get(f'{sp_} {"XIST" if sp_ == "human" else "Xist"}', 0)
+        ev = (1 - math.exp(-y / 10)) if h['sex'] == 'male' else (1 - math.exp(-x / 10)) * math.exp(-y / 2)
+        h['sex_confidence'], h['sex_confidence_basis'] = _cap(ev, 'sex', cal)
+    my = res.get('mycoplasma') or {}
+    if my.get('status') in ('contaminated', 'trace', 'clean'):
+        n = sum((my.get('reads') or {}).values())
+        frag = max(1, my.get('fragments') or res.get('fragments_sampled') or 1)
+        if my['status'] == 'clean':
+            # P(no contamination >= the threshold) given the reads seen: Poisson upper tail of the threshold count
+            lam = MYCO_CONTAMINATED * frag / 1e6
+            ev = 1 - math.exp(-max(0.0, lam - n) / max(1.0, math.sqrt(lam)))
+        else:
+            thr = (MYCO_CONTAMINATED if my['status'] == 'contaminated' else MYCO_TRACE) * frag / 1e6
+            ev = _phi((n - thr) / max(1.0, math.sqrt(thr)))
+            spread = (my.get('placement') or {}).get('genome_share_hit')
+            if spread is not None:                         # reads over the genome, not a few loci
+                ev *= min(1.0, spread / 0.05)
+        my['confidence'], my['confidence_basis'] = _cap(ev, 'mycoplasma', cal)
+    vi = res.get('viruses') or {}
+    if vi.get('status') in ('detected', 'trace'):
+        seen = vi.get('genome_kmers_seen') or {}
+        best = max(seen.values()) if seen else 0
+        ev = (1 - math.exp(-best / VIRUS_MIN_COVERAGE)) if vi['status'] == 'detected' else min(0.5, best / VIRUS_MIN_COVERAGE)
+        vi['confidence'], vi['confidence_basis'] = _cap(ev, 'virus', cal)
+    return res
+
+
+# ------------------------------------------------------------------------------------------------ mycoplasma detail
+def _gff_features(species: str) -> list:
+    """(contig, start, end, type, product) of rRNA / tRNA / CDS features of the species reference (RefSeq GFF)."""
+    rec = _load_sources().get(f'mycoplasma:{species}', {})
+    url = rec['url'].replace('_genomic.fna.gz', '_genomic.gff.gz')
+    dest = GENOMES / 'mycoplasma' / (Path(rec['file']).stem.replace('.fna', '') + '.gff.gz')
+    _download(url, dest)
+    out = []
+    with gzip.open(dest, 'rt') as fh:
+        for line in fh:
+            if line.startswith('#'):
+                continue
+            f = line.rstrip('\n').split('\t')
+            if len(f) < 9 or f[2] not in ('CDS', 'rRNA', 'tRNA'):
+                continue
+            m = re.search(r'product=([^;]+)', f[8])
+            out.append((f[0], int(f[3]), int(f[4]), f[2], urllib.request.unquote(m.group(1)) if m else ''))
+    return out
+
+
+def myco_detail(fastq_paths, max_reads: int = MAX_READS) -> dict:
+    """Where the mycoplasma reads of a run fall: per species the reads, the 1-kb genome bins hit, the share in
+    rRNA / tRNA / CDS and the CDS hit, so a real infection (reads over the whole genome, many genes) can be told from
+    an artefact (a few loci, e.g. one conserved rRNA k-mer or a contaminating plasmid)."""
+    pnl = panel('mycoplasma')
+    scan = scan_reads([str(p) for p in fastq_paths], {'m': pnl}, max_reads)
+    read, row = scan['hits']['m']
+    res = call_containment(pnl, read, row, scan['fragments'])
+    out = {'reads_sampled': scan['fragments'], 'reads': res['reads'],
+           'reads_per_million': {k: round(1e6 * v / max(1, scan['fragments']), 1) for k, v in res['reads'].items()},
+           'species': {}}
+    groups = pnl.meta['groups']
+    gid = pnl.data['group'][row]
+    km = pnl.kmer[row]
+    for sp, n in list(res['reads'].items())[:2]:
+        if n < 20:
+            continue
+        gi = groups.index(sp)
+        sel = gid == gi
+        # positions of this species' hit k-mers in its reference genome
+        ref = _source_file(f'mycoplasma:{sp}')
+        names, codes_l, pos_l, contig_l = [], [], [], []
+        for ci, (name, seq) in enumerate(fasta_records(ref)):
+            canon, valid, _f, _c = kmers(encode(seq))
+            idx = np.nonzero(valid)[0]
+            codes_l.append(canon[idx]); pos_l.append(idx); contig_l.append(np.full(len(idx), ci))
+            names.append(name.split()[0])
+        codes, pos, contig = np.concatenate(codes_l), np.concatenate(pos_l), np.concatenate(contig_l)
+        o = np.argsort(codes)
+        codes, pos, contig = codes[o], pos[o], contig[o]
+        hk = km[sel]
+        ok = in_sorted(hk, codes)
+        j = np.searchsorted(codes, hk[ok])
+        hp, hc = pos[j], contig[j]
+        rd = read[sel][ok]
+        _u, first = np.unique(rd, return_index=True)            # one position per read
+        hp, hc = hp[first], hc[first]
+        glen = sum(len(c) for c in pos_l)
+        bins = set(zip(hc.tolist(), (hp // 1000).tolist()))
+        feats = _gff_features(sp)
+        kinds, prods = {'rRNA': 0, 'tRNA': 0, 'CDS': 0, 'intergenic': 0}, {}
+        byc = {}
+        for f in sorted(feats, key=lambda f: f[1]):
+            byc.setdefault(f[0], []).append(f)
+        hc_names = np.array(names)[hc] if len(hc) else np.array([])
+        for cname, fl in byc.items():
+            st = np.array([f[1] - 1 for f in fl])
+            en = np.array([f[2] for f in fl])
+            m = hc_names == cname
+            pp = hp[m]
+            i = np.searchsorted(st, pp, side='right') - 1
+            inside = (i >= 0) & (pp <= en[np.maximum(i, 0)])
+            kinds['intergenic'] += int((~inside).sum())
+            for k in i[inside].tolist():
+                kinds[fl[k][3]] += 1
+                if fl[k][3] == 'CDS':
+                    prods[fl[k][4]] = prods.get(fl[k][4], 0) + 1
+        placed_in_gff = sum(kinds.values())
+        kinds['intergenic'] += len(hp) - placed_in_gff         # contigs without features
+        n_reads = len(hp)
+        out['species'][sp] = {
+            'reads_placed': n_reads, 'genome_kb': round(glen / 1000, 1), 'kb_bins_hit': len(bins),
+            'genome_share_hit': round(len(bins) / max(1, glen / 1000), 3),
+            'feature_share': {k: round(v / max(1, n_reads), 3) for k, v in kinds.items()},
+            'cds_genes_hit': len(prods), 'top_cds': sorted(prods.items(), key=lambda x: -x[1])[:8],
+            'kmers_in_reference': int(ok.sum()), 'kmers_not_in_reference': int((~ok).sum())}
+    return out
 
 
 # ------------------------------------------------------------------------------------------------ results
@@ -1213,6 +1474,11 @@ def summary(res: dict) -> dict:
         'host_species': res.get('host', {}).get('species', ''), 'host_status': res.get('host', {}).get('status', ''),
         'host_sex': res.get('host', {}).get('sex', ''),
         'reads_sampled': res.get('reads_sampled', ''),
+        'strain_confidence': st.get('confidence', ''), 'species_confidence': sp.get('confidence', ''),
+        'host_confidence': res.get('host', {}).get('confidence', ''),
+        'sex_confidence': res.get('host', {}).get('sex_confidence', ''),
+        'mycoplasma_confidence': my.get('confidence', ''),
+        'virus_confidence': res.get('viruses', {}).get('confidence', ''),
         'status': res.get('status', ''), 'checked': res.get('checked', ''), 'version': res.get('version', '')}
 
 
@@ -1492,6 +1758,8 @@ def table() -> list:
                     res = json.loads(f.read_text())
                 except Exception:
                     continue
+                if res.get('status') != 'error':
+                    add_confidence(res)                     # current calibration, also for older checks
                 r = summary(res)
                 r['run'] = r['run'] or f.parent.name
                 r['study'] = r['study'] or f.parent.parent.name
@@ -1547,11 +1815,38 @@ def main(argv=None) -> int:
     v.add_argument('--max-reads', type=int, default=MAX_READS)
     v.add_argument('--out', default=str(PANEL_DIR / 'validation'))
     sub.add_parser('existing')
+    sub.add_parser('calibrate')
+    sub.add_parser('fetch-myco-strains')
+    md = sub.add_parser('myco-detail')
+    md.add_argument('runs', nargs='+')
+    md.add_argument('--out', default=str(PANEL_DIR / 'mycoplasma_detail'))
+    md.add_argument('--max-reads', type=int, default=MAX_READS)
+    sub.add_parser('build-myco-strains')
     sub.add_parser('table')
     sub.add_parser('progress')
     a = p.parse_args(argv)
     if a.cmd == 'fetch':
         fetch(a.kind)
+    elif a.cmd == 'fetch-myco-strains':
+        fetch_myco_strains()
+    elif a.cmd == 'build-myco-strains':
+        build_myco_strains()
+    elif a.cmd == 'myco-detail':
+        Path(a.out).mkdir(parents=True, exist_ok=True)
+        for run in a.runs:
+            dest = Path(a.out) / f'{run}.json'
+            if dest.exists():
+                continue
+            for attempt in range(4):
+                urls, _m = _ena_fastq(run)
+                d = myco_detail(urls, a.max_reads)
+                if d['reads_sampled'] >= 1000:
+                    break
+                time.sleep(120)
+            _save_json(dest, {'run': run, **d})
+            log(f"{run}: {d['reads_per_million']} " + '; '.join(
+                f"{k}: {v['kb_bins_hit']}/{v['genome_kb']} kb, rRNA {v['feature_share']['rRNA']}, "
+                f"{v['cds_genes_hit']} CDS" for k, v in d['species'].items()))
     elif a.cmd == 'build':
         build(a.panel)
     elif a.cmd == 'reads':
@@ -1560,6 +1855,8 @@ def main(argv=None) -> int:
         print(json.dumps(summary(res)))
     elif a.cmd == 'validate':
         validate(Path(a.set), Path(a.out), a.max_reads)
+    elif a.cmd == 'calibrate':
+        print(json.dumps(calibrate(), indent=1))
     elif a.cmd == 'existing':
         existing()
     elif a.cmd == 'table':
