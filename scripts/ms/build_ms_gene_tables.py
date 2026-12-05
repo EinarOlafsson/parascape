@@ -26,9 +26,14 @@ LABELLED = re.compile(r"itraq|tmt|tandem.?mass.?tag", re.I)
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--root", default="/nas_mnt/carruthers/Einar/parascape_omics")
+    # Item 125: the peptide thresholds are parameters; lfq.tsv (every peptide with its q-value) is kept, so another
+    # threshold is a re-run of this script into another --out, never a re-search or re-download.
+    ap.add_argument("--q-max", type=float, default=M.Q_MAX, help="peptide q-value cut-off (default %(default)s)")
+    ap.add_argument("--top", type=int, default=M.TOP, help="peptides averaged per gene and file (Top-N)")
+    ap.add_argument("--out", default=None, help="output folder (default <root>/prepared_ms_genes)")
     args = ap.parse_args(argv)
     src = os.path.join(args.root, "prepared_ms_uniform")
-    out = os.path.join(args.root, "prepared_ms_genes")
+    out = args.out or os.path.join(args.root, "prepared_ms_genes")
     os.makedirs(out, exist_ok=True)
     rows = []
     for done in sorted(glob.glob(os.path.join(src, "*", "done.json"))):
@@ -39,13 +44,13 @@ def main(argv=None) -> int:
                 rows.append({"project": project, "instrument": os.path.basename(folder), "note": "no lfq.tsv"})
                 continue
             lfq = pd.read_csv(path, sep="\t")
-            G, peptides = M.gene_table(lfq)
+            G, peptides = M.gene_table(lfq, q_max=args.q_max, top=args.top)
             dest = os.path.join(out, project, os.path.basename(folder))
             os.makedirs(dest, exist_ok=True)
             G.to_parquet(os.path.join(dest, "genes.parquet"))
             peptides.rename("unique_peptides").to_frame().to_parquet(os.path.join(dest, "peptides.parquet"))
             labelled = bool(LABELLED.search(" ".join(G.columns) + " " + project))
-            rows.append({**M.summary(project, lfq, G, labelled), "instrument": os.path.basename(folder),
+            rows.append({**M.summary(project, lfq, G, labelled, q_max=args.q_max), "instrument": os.path.basename(folder),
                          "note": ""})
             print(rows[-1], flush=True)
     S = pd.DataFrame(rows)
