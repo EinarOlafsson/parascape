@@ -1861,8 +1861,9 @@ def table() -> list:
                 except Exception:
                     continue
                 det = PANEL_DIR / 'mycoplasma_detail' / f'{f.parent.name}.json'
-                if det.exists() and res.get('mycoplasma', {}).get('reads') is not None:
-                    dd = json.loads(det.read_text())        # placement measured on re-streamed reads
+                dd = json.loads(det.read_text()) if det.exists() else {}
+                if dd.get('species') and dd.get('reads_sampled', 0) >= 1000 and \
+                        res.get('mycoplasma', {}).get('reads') is not None:   # placement on re-streamed reads
                     res['mycoplasma']['species_placement'] = {
                         k: {'bins': v['kb_bins_hit'], 'reads_with_kmers': v['reads_placed'],
                             'non_rrna_reads': int(round(v['reads_placed'] * (1 - v['feature_share']['rRNA']))),
