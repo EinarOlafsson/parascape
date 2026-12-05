@@ -343,12 +343,37 @@ def _resolve_symbol(sym):
     return hit[0] if hit else None
 
 
-def build_edges(nodes: pd.DataFrame):
+#: Item 125 (retain everything, filter on use): the edge layers are derived from node columns that are all
+#: kept, so these caps and cut-offs are settings of the graph build, not losses. `build_edges(nodes,
+#: settings={...})` overrides any of them; the defaults are the shipped graph.
+EDGE_SETTINGS = {
+    "orthogroup_cap": 60,        # orthogroups larger than this give no edges (too uninformative)
+    "compartment_cap": 250,
+    "domain_min": 2, "domain_max": 60,
+    "coexpression_r": 0.95, "coexpression_k": 25,
+    "cofitness_r": 0.90, "cofitness_k": 25,
+    "cotranslation_r": 0.95, "cotranslation_k": 25,
+    "corr_min_genes": 50,        # a correlation layer needs this many genes measured in every column
+}
+
+
+def edge_settings(settings: dict | None = None) -> dict:
+    """EDGE_SETTINGS with `settings` laid over; an unknown key is refused (a typo must not pass silently)."""
+    settings = dict(settings or {})
+    unknown = set(settings) - set(EDGE_SETTINGS)
+    if unknown:
+        raise ValueError(f"unknown edge settings: {sorted(unknown)}")
+    return {**EDGE_SETTINGS, **settings}
+
+
+def build_edges(nodes: pd.DataFrame, settings: dict | None = None):
     """Build every edge layer, kept separate and never merged into one score.
 
     Merging would let a co-mention borrow the credibility of a measured crosslink, and no weighting
-    recovers the difference afterwards -- see the Edges menu in the application.
+    recovers the difference afterwards -- see the Edges menu in the application. `settings`: caps and
+    cut-offs over EDGE_SETTINGS (item 125).
     """
+    S = edge_settings(settings)
     idx = {g: i for i, g in enumerate(nodes.gene_id)}
     edges = dict(literature_layer(nodes))
 
@@ -369,8 +394,8 @@ def build_edges(nodes: pd.DataFrame):
             log(f"{label}: {len(a):,} edges")
 
     if "orthogroup" in nodes.columns:
-        pair_from_groups(nodes.orthogroup.fillna("").astype(str), "orthogroup", cap=60)
-    pair_from_groups(nodes.compartment.astype(str), "compartment", cap=250)
+        pair_from_groups(nodes.orthogroup.fillna("").astype(str), "orthogroup", cap=S["orthogroup_cap"])
+    pair_from_groups(nodes.compartment.astype(str), "compartment", cap=S["compartment_cap"])
 
     ip = os.path.join(DS, "interpro_tgon.csv")
     if os.path.exists(ip):
@@ -389,7 +414,7 @@ def build_edges(nodes: pd.DataFrame):
         a, b, w = [], [], []
         for i, members in dom.items():
             ii = sorted(members)                     # canonical order, so a < b for every pair
-            if 2 <= len(ii) <= 60:
+            if S["domain_min"] <= len(ii) <= S["domain_max"]:
                 for x in range(len(ii)):
                     for y in range(x + 1, len(ii)):
                         a.append(ii[x]); b.append(ii[y]); w.append(1.0)
@@ -401,7 +426,7 @@ def build_edges(nodes: pd.DataFrame):
     def corr_edges(cols, label, thr, kmax=25):
         M = nodes[cols].to_numpy(dtype=float)
         ok = ~np.isnan(M).any(axis=1)
-        if ok.sum() < 50 or len(cols) < 3:
+        if ok.sum() < S["corr_min_genes"] or len(cols) < 3:
             return
         X = M[ok]
         X = (X - X.mean(0)) / (X.std(0) + 1e-9)
@@ -421,8 +446,8 @@ def build_edges(nodes: pd.DataFrame):
 
     rna = [c for c in nodes.columns if c.startswith("rna108740_")]
     if len(rna) >= 3:
-        corr_edges(rna, "coexpression", 0.95)
-    corr_edges(FIT, "cofitness", 0.90)
+        corr_edges(rna, "coexpression", S["coexpression_r"], S["coexpression_k"])
+    corr_edges(FIT, "cofitness", S["cofitness_r"], S["cofitness_k"])
     # Co-translation is the same construction over ribosome footprints that co-expression is over
     # transcripts, and it is a different layer rather than a copy: 97% of its edges are not
     # co-expression edges (Jaccard 0.003). What says it is measuring co-translation is that
@@ -430,7 +455,7 @@ def build_edges(nodes: pd.DataFrame):
     # together stoichiometrically, which is the textbook case.
     rpf = [c for c in nodes.columns if c.startswith("rpf")]
     if len(rpf) >= 3:
-        corr_edges(rpf, "cotranslation", 0.95)
+        corr_edges(rpf, "cotranslation", S["cotranslation_r"], S["cotranslation_k"])
 
     # Measured physical binding and structural similarity. Already keyed by TGME49_ gene id upstream, so
     # these bypass the identity layer entirely.

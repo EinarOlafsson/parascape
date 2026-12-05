@@ -283,7 +283,7 @@ def quiet(monkeypatch):
     monkeypatch.setattr(BG, "log", lambda *a, **k: None)
 
 
-def _build_edges(monkeypatch, nodes, tmp_path, lit=None, log=None):
+def _build_edges(monkeypatch, nodes, tmp_path, lit=None, log=None, settings=None):
     """Run build_edges with the file-reading layers stubbed out.
 
     `log` captures what the build says, which for one branch is the whole point: a column that is
@@ -298,7 +298,7 @@ def _build_edges(monkeypatch, nodes, tmp_path, lit=None, log=None):
     monkeypatch.setattr(BG, "OUT", str(tmp_path))
     monkeypatch.setattr(BG, "BASE", str(tmp_path))
     monkeypatch.setattr(BG, "TOXONET", str(tmp_path / "absent.parquet"))
-    return BG.build_edges(nodes)
+    return BG.build_edges(nodes, settings=settings)
 
 
 def test_genes_sharing_a_category_are_joined(monkeypatch, tmp_path, quiet):
@@ -319,6 +319,17 @@ def test_a_group_larger_than_the_cap_is_skipped(monkeypatch, tmp_path, quiet):
     edges = _build_edges(monkeypatch, nodes, tmp_path)
     assert "orthogroup" not in edges
     assert "compartment" in edges, "the same 70 genes are under compartment's larger cap"
+
+
+def test_the_caps_are_settings_of_the_build(monkeypatch, tmp_path, quiet):
+    """Item 125: the caps are build settings over kept columns; a larger cap joins the big family."""
+    nodes = _nodes(70)
+    nodes["orthogroup"] = "one_big_family"
+    edges = _build_edges(monkeypatch, nodes, tmp_path, settings={"orthogroup_cap": 100})
+    assert len(edges["orthogroup"][0]) == 70 * 69 // 2
+    assert BG.edge_settings() == BG.EDGE_SETTINGS
+    with pytest.raises(ValueError):
+        BG.edge_settings({"orthogroup_cpa": 100})
 
 
 def test_the_absence_categories_are_never_grouped(monkeypatch, tmp_path, quiet):
