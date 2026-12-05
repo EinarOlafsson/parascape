@@ -48,6 +48,20 @@ def test_qc_drops_shallow_runs_and_small_studies(toy):
     assert q.loc["A|KO_rep1", "pass"] and q.loc["A|KO_rep1", "replicate_r"] > 0.9
 
 
+def test_qc_thresholds_are_parameters_and_keep_every_run(toy):
+    """Item 125: every run stays in the table with its numbers; the thresholds only set the flags."""
+    M, R = toy
+    d = EV.qc(M, R)
+    same = EV.qc(M, R, min_parasite_reads=EV.MIN_PARASITE_READS, min_replicate_r=EV.MIN_REPLICATE_R,
+                 min_study_runs=EV.MIN_STUDY_RUNS)
+    pd.testing.assert_frame_equal(d, same)
+    assert len(d) == len(R)
+    loose = EV.qc(M, R, min_parasite_reads=0, min_study_runs=1)
+    assert loose.loc["A|WT_rep9", "pass_depth"] and loose.loc["C|x_rep0", "pass_study"]
+    strict = EV.qc(M, R, min_replicate_r=1.01)
+    assert not strict["pass_replicate"][strict["replicate_r"].notna()].any()
+
+
 def test_replicates_collapse_and_representations(toy):
     M, R = toy
     q = EV.qc(M, R)

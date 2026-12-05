@@ -133,15 +133,21 @@ def replicate_r(M: pd.DataFrame, R: pd.DataFrame) -> pd.Series:
     return out
 
 
-def qc(M: pd.DataFrame, R: pd.DataFrame) -> pd.DataFrame:
-    """The run table with replicate correlation and pass / fail per rule; studies under MIN_STUDY_RUNS fail."""
+def qc(M: pd.DataFrame, R: pd.DataFrame, min_parasite_reads: float | None = None,
+       min_replicate_r: float | None = None, min_study_runs: int | None = None) -> pd.DataFrame:
+    """The run table with replicate correlation and pass / fail per rule; studies under `min_study_runs`
+    passing runs fail. Nothing is dropped (item 125): every run keeps its numbers and flags, and the
+    thresholds are parameters (None = MIN_PARASITE_READS, MIN_REPLICATE_R, MIN_STUDY_RUNS)."""
+    min_parasite_reads = MIN_PARASITE_READS if min_parasite_reads is None else min_parasite_reads
+    min_replicate_r = MIN_REPLICATE_R if min_replicate_r is None else min_replicate_r
+    min_study_runs = MIN_STUDY_RUNS if min_study_runs is None else min_study_runs
     R = R.copy()
     R["replicate_r"] = replicate_r(M, R)
-    R["pass_depth"] = R["parasite_reads"] >= MIN_PARASITE_READS
-    R["pass_replicate"] = R["replicate_r"].isna() | (R["replicate_r"] >= MIN_REPLICATE_R)
+    R["pass_depth"] = R["parasite_reads"] >= min_parasite_reads
+    R["pass_replicate"] = R["replicate_r"].isna() | (R["replicate_r"] >= min_replicate_r)
     ok = R["pass_depth"] & R["pass_replicate"]
     n = ok.groupby(R["study"]).transform("sum")
-    R["pass_study"] = n >= MIN_STUDY_RUNS
+    R["pass_study"] = n >= min_study_runs
     R["pass"] = ok & R["pass_study"]
     return R
 
