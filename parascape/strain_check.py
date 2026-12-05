@@ -813,7 +813,7 @@ def build(which: list[str]) -> None:
 MIN_SITES = 30          # informative sites below which the strain is undetermined
 FIT = 0.03              # a strain fits when the sample differs from it at <= 3 % of compared sites
 WITHIN = 0.01           # strains within 1 point of the closest are reported with it
-MIN_SPECIES_READS = 50  # species-specific reads below which the species is undetermined
+MIN_SPECIES_READS = 200  # species-specific reads below which the species is undetermined
 
 
 def call_snp(pnl: Panel, read: np.ndarray, row: np.ndarray) -> dict:
@@ -1032,19 +1032,26 @@ def strain_status(call: dict, label: dict, organism: str) -> tuple[str, str]:
 
 
 def species_status(sp: dict, organism: str) -> tuple[str, str, str | None]:
+    """Parasite species from species-specific reads: called at >= MIN_SPECIES_READS reads and >= 100 per million
+    sampled (below: trace -- index hopping or k-mer noise in a host-only library), top species >= 80 %."""
     reads = sp.get('reads', {})
     tot = sum(reads.values())
-    if tot < MIN_SPECIES_READS:
-        return 'undetermined', f'{tot} species-specific reads (< {MIN_SPECIES_READS})', None
+    rpm = 1e6 * tot / max(1, sp.get('fragments', 0))
+    sp['parasite_rpm'] = round(rpm, 1)
+    want = ORGANISM_SPECIES.get(organism)
+    if tot < MIN_SPECIES_READS or rpm < 100:
+        return 'undetermined', f'{tot} species-specific reads ({rpm:.0f} per million; needs >= {MIN_SPECIES_READS} ' \
+            f'and >= 100 per million)', None
     top, n = next(iter(reads.items()))
     share = n / tot
     sp['top'], sp['top_share'] = top, round(share, 4)
-    want = ORGANISM_SPECIES.get(organism)
     if share < 0.8:
-        return ('mismatch' if want and reads.get(want, 0) / tot < 0.5 else 'match'), \
-            f'mixed species: {", ".join(f"{k} {v / tot:.0%}" for k, v in list(reads.items())[:3])}', top
+        why = f'mixed species: {", ".join(f"{k} {v / tot:.0%}" for k, v in list(reads.items())[:3])}'
+        if want is None:
+            return 'unlabelled', why, 'mixed'
+        return ('mismatch' if reads.get(want, 0) / tot < 0.5 else 'match'), why, 'mixed'
     if want is None:
-        return 'unlabelled', f'{top} ({share:.0%})', top
+        return 'unlabelled', f'{top} ({share:.0%} of {tot} species-specific reads)', top
     return ('match' if top == want else 'mismatch'), f'{top} ({share:.0%} of {tot} species-specific reads)', top
 
 
@@ -1247,6 +1254,9 @@ def validate(set_path: Path, out_dir: Path, max_reads: int = MAX_READS) -> dict:
             except Exception as ex:
                 log(f'{e["run"]}: FAILED {ex}')
                 continue
+        if res.get('species', {}).get('reads') is not None:     # re-scored with the current rule
+            sst, why, top = species_status(res['species'], e.get('organism', 'toxoplasma'))
+            res['species'].update(status=sst, evidence=why, called=top)
         st = res.get('strain', {})
         called_types = {_toxo_type(x) for x in st.get('within') or []} if e.get('organism', 'toxoplasma') == 'toxoplasma' \
             else set(st.get('within') or [])
