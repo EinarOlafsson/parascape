@@ -120,6 +120,7 @@ whenever an action is completed, replacing its percentage with a green tick.
 
 | # | Task |
 |---|---|
+| 125 | [Retain everything; filter on use (all data types)](open/125_retain_everything_filter_on_use.md) — **Einar 2026-12-05** · standing principle; audit running |
 | 124 | [Keep every gene; record n; user-set threshold](open/124_keep_all_genes_user_threshold.md) — **Einar 2026-12-05** · building |
 | 123 | [One reference (ME49) or each strain its own (GT1/VEG)](open/123_reference_genome_per_strain.md) — **Einar 2026-12-05** · proposal; test first |
 | 122 | [Genes present in only one condition (on/off)](open/122_on_off_genes.md) — **Einar 2026-12-05** · gap found (RNA 3-study filter; MS median fill); fix to choose |
