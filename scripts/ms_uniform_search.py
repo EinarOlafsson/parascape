@@ -237,7 +237,9 @@ def convert(source: Path, spectra: Path, record: dict) -> dict:
         # Plain mzML + gzip (-f 1 -g): with an indexed mzML (-f 2) and -g, ThermoRawFileParser 2.0.0.dev reopens an
         # uncompressed file to write the index and fails; an index has no use inside a gzip stream anyway.
         subprocess.run([str(BIN / 'thermorawfileparser'), '-i', str(source), '-o', str(spectra), '-f', '1', '-g',
-                        '-m', '0', '-l', '1'], check=True, stdout=subprocess.DEVNULL)
+                        '-m', '0', '-l', '1'], check=True, stdout=subprocess.DEVNULL,
+                       # 2026-12-05: a 0.8 GB RAW spun 7 h at 100 % CPU; cap one file at 2 h + 1 h per GB
+                       timeout=7200 + 3600 * source.stat().st_size / 1e9)
         mzml = spectra / (source.stem + '.mzML.gz')
         if not mzml.exists():
             raise RuntimeError(f'{source.name}: no mzML written')
@@ -358,9 +360,11 @@ def main():
         else:
             try:
                 receipts.append(convert(source, spectra, base))
-            except subprocess.CalledProcessError as error:   # one unreadable deposit must not sink the project
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:   # one unreadable deposit must not sink the project
+                why = (f'conversion timed out after {int(error.timeout)} s' if isinstance(error, subprocess.TimeoutExpired)
+                       else f'conversion failed (exit {error.returncode})')
                 unsupported.append(dict(file=f['filename'], bytes=base['source_bytes'],
-                                        reason=f'conversion failed (exit {error.returncode}); RAW as deposited not readable'))
+                                        reason=f'{why}; RAW as deposited not readable'))
                 for partial in spectra.glob(source.stem + '*'):
                     partial.unlink()
                 source.unlink(missing_ok=True)
