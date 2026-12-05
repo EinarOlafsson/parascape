@@ -1294,7 +1294,9 @@ def existing() -> list:
     out = []
     for k, r in enumerate(rows):
         p, margin = predict(X[k], c, sd)
-        call = p if margin >= 1.0 else 'undetermined'
+        # Only a check that recovers the labels of held-out studies may call anything (>= 80 %); measured
+        # 2026-12-05: 17 % -- salmon's selective alignment absorbs the strain SNPs, so no call is made.
+        call = p if margin >= 1.0 and acc >= 0.8 else 'undetermined'
         want = r['label'].get('type')
         status = ('undetermined' if call == 'undetermined' else 'unlabelled' if not want else
                   'match' if want == call or (want == 'atypical') else 'mismatch')
@@ -1305,8 +1307,9 @@ def existing() -> list:
                     'label_source': r['label'].get('source', ''), 'called_type': call, 'call': 'type (weak)',
                     'score_GT1': r['x'][0], 'score_VEG': r['x'][1], 'divergent_genes': r['genes'],
                     'margin': round(margin, 2), 'strain_status': status, 'status': status,
-                    'strain_evidence': f'mapping-rate check (weak): GT1 score {r["x"][0]}, VEG score {r["x"][1]}; '
-                                       f'leave-one-study-out accuracy {acc:.0%} on {tot} labelled runs',
+                    'strain_evidence': (f'mapping-rate check (weak): GT1 score {r["x"][0]}, VEG score {r["x"][1]}; '
+                                        f'leave-one-study-out accuracy {acc:.0%} on {tot} labelled runs'
+                                        + ('' if acc >= 0.8 else ' -- below 80 %, so no call: reads are needed')),
                     'checked': time.strftime('%Y-%m-%dT%H:%M:%S'), 'version': VERSION})
     _write_tsv(TOXO_STORE / 'catalogue' / 'strain_check_mapping_rate.tsv', out)
     _save_json(PANEL_DIR / 'mapping_rate_model.json', {
