@@ -144,6 +144,22 @@ def moderated_t(Y, X, contrast) -> tuple:
     return coef, t, p, {"df_residual": int(d), "df_prior": float(d0), "s2_prior": s02}
 
 
+def _ols_coef(Y, X, contrast) -> np.ndarray:
+    """The per-gene least-squares coefficient of `moderated_t` (the same arithmetic, gene by gene, so a gene's
+    coefficient does not depend on which other genes are in Y). Item 125: lets the below-floor genes keep a
+    value in the all-genes table while the moderated statistics stay fitted on the genes above the floor."""
+    X = np.asarray(X, dtype=float)
+    return np.asarray(Y, dtype=float) @ X @ np.linalg.pinv(X.T @ X) @ np.asarray(contrast, dtype=float)
+
+
+#: Item 125 (retain everything, filter on use): the expression floors below decide which genes the moderated
+#: model is fitted on and which reach the node table; `all_genes=True` returns every gene with its floor
+#: statistic and a `*_pass_floor` flag instead (written to deposit_<key>_all.tsv by `derive_all`).
+MRNA_DECAY_MIN_VEHICLE = 10.0
+HFF_MIN_FPKM = 1.0
+HEPATOCYTE_MIN_COUNT = 10.0
+
+
 def _file(root: str, *parts) -> str | None:
     path = os.path.join(root, *parts)
     return path if os.path.exists(path) else None
@@ -278,7 +294,8 @@ def riboseq_302107(root: str) -> pd.DataFrame:
 GSE329845 = ("transcription", "RNAseq", "GSE329845", "GSE329845_Processed_Data.csv.gz")
 
 
-def mrna_decay_329845(root: str, return_fit: bool = False):
+def mrna_decay_329845(root: str, return_fit: bool = False, min_vehicle: float = MRNA_DECAY_MIN_VEHICLE,
+                      all_genes: bool = False):
     """Wild-type mRNA remaining after 4 h of actinomycin D, log2 relative to vehicle.
 
     Median-of-ratios size factors over all twelve libraries (DESeq2's), genes kept at a mean of 10
@@ -296,13 +313,19 @@ def mrna_decay_329845(root: str, return_fit: bool = False):
     norm = d / size
     vehicle = [f"cWT_vehicle_REP{i}" for i in (1, 2, 3)]
     treated = [f"cWT_ActD_REP{i}" for i in (1, 2, 3)]
-    keep = norm[vehicle].mean(axis=1) >= 10
+    keep = norm[vehicle].mean(axis=1) >= min_vehicle
     L = np.log2(norm.loc[keep, vehicle + treated] + 1)
     X = np.column_stack([np.ones(6), [0, 0, 0, 1, 1, 1], [0, 1, 0, 0, 1, 0],
                          [0, 0, 1, 0, 0, 1]]).astype(float)
     coef, t, p, info = moderated_t(L.to_numpy(), X, [0, 1, 0, 0])
     out = pd.DataFrame({"gene_id": L.index.astype(str),
                         "mrna_log2_remaining_4h_actinomycin": coef})
+    if all_genes:
+        every = np.log2(norm[vehicle + treated] + 1)
+        return pd.DataFrame({"gene_id": every.index.astype(str),
+                             "mrna_log2_remaining_4h_actinomycin": _ols_coef(every.to_numpy(), X, [0, 1, 0, 0]),
+                             "mrna_decay_vehicle_mean_normalized": norm[vehicle].mean(axis=1).to_numpy(),
+                             "mrna_decay_pass_floor": keep.to_numpy()})
     if return_fit:
         return out, {"size_factors": size.to_dict(), "t": t, "p": p, **info,
                      "normalized": norm}
@@ -330,7 +353,7 @@ def _keyed(frame: pd.DataFrame, ensembl: pd.Series, names: pd.Series, index: dic
 HFF = ("host", "fibroblast_infection", "GSE335016", "GSE335016_245740-HOMO-gene_fpkm.txt.gz")
 
 
-def hff_tg_infection(root: str) -> pd.DataFrame:
+def hff_tg_infection(root: str, min_fpkm: float = HFF_MIN_FPKM, all_genes: bool = False) -> pd.DataFrame:
     """Human foreskin fibroblasts infected with wild-type Toxoplasma against uninfected, log2.
 
     Moderated t on log2(FPKM + 1) over the three arms (uninfected, wild-type, TGGT1_245740
@@ -346,7 +369,9 @@ def hff_tg_infection(root: str) -> pd.DataFrame:
     ko = [c for c in d.columns if "KO245740" in c]
     if not (len(ctrl) == len(wt) == len(ko) == 3):
         return pd.DataFrame()
-    expressed = d[ctrl + wt + ko].mean(axis=1) >= 1
+    mean = d[ctrl + wt + ko].mean(axis=1)
+    expressed = mean >= min_fpkm
+    every = d
     d = d[expressed].reset_index(drop=True)
     L = np.log2(d[ctrl + wt + ko] + 1)
     X = np.column_stack([np.ones(9), [0] * 3 + [1] * 3 + [0] * 3,
@@ -356,6 +381,13 @@ def hff_tg_infection(root: str) -> pd.DataFrame:
     index = _index(root, "human")
     if not index:
         return pd.DataFrame()
+    if all_genes:
+        padj = pd.Series(frame["hff_tg_infection_padj"].to_numpy(), index=expressed[expressed].index)
+        frame = pd.DataFrame({
+            "hff_tg_infection_log2fc": _ols_coef(np.log2(every[ctrl + wt + ko] + 1).to_numpy(), X, [0, 1, 0]),
+            "hff_tg_infection_padj": padj.reindex(every.index).to_numpy(),
+            "hff_tg_infection_mean_fpkm": mean.to_numpy(), "hff_tg_infection_pass_floor": expressed.to_numpy()})
+        return _keyed(frame, every["gene_id"], every["gene_name"], index, every[ctrl + wt].mean(axis=1))
     return _keyed(frame, d["gene_id"], d["gene_name"], index, d[ctrl + wt].mean(axis=1))
 
 
@@ -387,7 +419,8 @@ HEPATOCYTE = ("host", "hepatocyte_infection", "GSE263643",
               "GSE263643_deseq2-normalized_counts.txt.gz")
 
 
-def hepatocyte_pf_infection(root: str) -> pd.DataFrame:
+def hepatocyte_pf_infection(root: str, min_count: float = HEPATOCYTE_MIN_COUNT,
+                            all_genes: bool = False) -> pd.DataFrame:
     """Primary human hepatocytes infected with P. falciparum against uninfected, log2.
 
     The paper never makes this comparison; it is made here from its DESeq2-normalized counts with
@@ -405,11 +438,20 @@ def hepatocyte_pf_infection(root: str) -> pd.DataFrame:
     X = np.column_stack([np.ones(len(cols)), [t == "iwp2" for t in treatment],
                          [t == "5c" for t in treatment], [r == "rep2" for r in replicate],
                          infected]).astype(float)
-    expressed = d[cols].mean(axis=1) >= 10
+    expressed = d[cols].mean(axis=1) >= min_count
     L = np.log2(d.loc[expressed, cols] + 1)
     coef, _t, p, _info = moderated_t(L.to_numpy(), X, [0, 0, 0, 0, 1])
     frame = pd.DataFrame({"hepatocyte_pf_infection_log2fc": coef,
                           "hepatocyte_pf_infection_padj": bh(p)})
+    if all_genes:
+        padj = pd.Series(frame["hepatocyte_pf_infection_padj"].to_numpy(), index=L.index)
+        L = np.log2(d[cols] + 1)
+        frame = pd.DataFrame({
+            "hepatocyte_pf_infection_log2fc": _ols_coef(L.to_numpy(), X, [0, 0, 0, 0, 1]),
+            "hepatocyte_pf_infection_padj": padj.reindex(L.index).to_numpy(),
+            "hepatocyte_pf_infection_mean_count": d[cols].mean(axis=1).to_numpy(),
+            "hepatocyte_pf_infection_pass_floor": expressed.to_numpy()})
+        expressed = pd.Series(True, index=d.index)
     full = _index(root, "human", symbols=True)
     index = full["by_ensembl"]
     if not index:
@@ -798,7 +840,7 @@ PF_M6A_SHEETS = {28: "Supplementary Table 6", 32: "Supplementary Table 7",
 PF_M6A_MIN_DEPTH = 20
 
 
-def pf_m6a(root: str) -> pd.DataFrame:
+def pf_m6a(root: str, min_depth: float = PF_M6A_MIN_DEPTH, all_genes: bool = False) -> pd.DataFrame:
     """How many methylated adenosines a transcript carries, and how fully they are methylated
     (bioRxiv 2026, Supplementary Tables 6-8): nanopore direct RNA sequencing at three time points.
 
@@ -829,9 +871,14 @@ def pf_m6a(root: str) -> pd.DataFrame:
     out = pd.DataFrame({"m6a_n_canonical_sites": sites.map(len).astype(float)})
     deepest = a.sort_values("average_depth_g1", ascending=False).drop_duplicates(
         ["gene_id", "hour"])
-    read = deepest[deepest["average_depth_g1"] >= PF_M6A_MIN_DEPTH]
+    read = deepest[deepest["average_depth_g1"] >= min_depth]
     methylated = read[read["sites"].map(len) > 0]
     out["m6a_canonical_stoichiometry"] = methylated.groupby("gene_id")["canonical_wam_g1"].mean()
+    if all_genes:       # item 125: every time point's value, whatever its depth, with the depth
+        every = deepest[deepest["sites"].map(len) > 0]
+        out["m6a_canonical_stoichiometry_any_depth"] = every.groupby("gene_id")["canonical_wam_g1"].mean()
+        out["m6a_max_depth"] = deepest.groupby("gene_id")["average_depth_g1"].max()
+        out["m6a_pass_depth"] = out["m6a_max_depth"] >= min_depth
     out.index.name = "gene_id"
     return out.reset_index()
 
@@ -1974,6 +2021,7 @@ class Deposit:
     organism: str            # the species measured, including separate human and mouse deposits
     derive: Callable         # dataset_root -> frame; first column gene_id, or host_id + host_name
     combine: str = "mean"    # rows resolving to one gene: "mean" for replicate-like rows
+    all_genes: bool = False  # item 125: derive(root, all_genes=True) gives every gene + floor evidence
 
 
 DEPOSITS = (
@@ -1983,14 +2031,14 @@ DEPOSITS = (
     Deposit("crispr_parasite_density", organisms.TOXOPLASMA, density_screen),
     Deposit("gse302107_riboseq", "Tg", riboseq_302107),
     Deposit("gse302108_utr5", "Tg", utr5_architecture),
-    Deposit("mrna_decay_gse329845", "Tg", mrna_decay_329845),
+    Deposit("mrna_decay_gse329845", "Tg", mrna_decay_329845, all_genes=True),
     Deposit("brady_subtypes", "Tg", bradyzoite_subtypes),
     Deposit("iron_depletion_proteome", "Tg", iron_depletion),
     Deposit("organelle_surface_turboid", "Tg", organelle_surface),
     Deposit("pf_meltome", "Pf", pf_melting_temperature),
     Deposit("pf_pb_fertility_transfer", "Pf", pb_fertility),
     Deposit("pf_latency_transcriptome", "Pf", pf_latency),
-    Deposit("pf_m6a_nanopore", "Pf", pf_m6a),
+    Deposit("pf_m6a_nanopore", "Pf", pf_m6a, all_genes=True),
     Deposit("pf_gametocyte_proteome", "Pf", pf_gametocyte_proteome),
     Deposit("pf_target_engagement", "Pf", pf_target_engagement),
     Deposit("pf_febrile_phospho", "Pf", pf_febrile_phospho),
@@ -2006,9 +2054,9 @@ DEPOSITS = (
     Deposit("pf_translation_efficiency", organisms.FALCIPARUM, pf_translation_efficiency),
     Deposit("pf_dbsp_occupancy", organisms.FALCIPARUM, pf_dbsp_occupancy),
     Deposit("pf_midgut_transcriptome", organisms.FALCIPARUM, pf_midgut_transcriptome),
-    Deposit("host_hff_tg_infection", "Hs", hff_tg_infection),
+    Deposit("host_hff_tg_infection", "Hs", hff_tg_infection, all_genes=True),
     Deposit("host_bmdm_baseline", "Mm", bmdm_baseline),
-    Deposit("host_hepatocyte_pf_infection", "Hs", hepatocyte_pf_infection),
+    Deposit("host_hepatocyte_pf_infection", "Hs", hepatocyte_pf_infection, all_genes=True),
     Deposit("host_k562_rhoptry_screen", "Hs", k562_rhoptry_screen),
     Deposit("host_immune_cell_rna", organisms.HUMAN, human_immune_cell_rna),
     Deposit("host_brain_cell_rna", organisms.HUMAN, human_brain_cell_rna),
@@ -2046,9 +2094,16 @@ HELD_OUT_OF_NODES = {
 }
 
 
-def table_path(base: str, key: str) -> str:
-    """Where a derived deposit table is cached, so the merge can run without the raw files."""
-    return os.path.join(base, "parascape", "data", f"deposit_{key}.tsv")
+def table_path(base: str, key: str, all_genes: bool = False) -> str:
+    """Where a derived deposit table is cached, so the merge can run without the raw files. `all_genes`: the
+    item-125 table of every gene with its floor evidence (never merged into the node table)."""
+    return os.path.join(base, "parascape", "data", f"deposit_{key}{'_all' if all_genes else ''}.tsv")
+
+
+def all_genes_table(base: str, key: str) -> pd.DataFrame:
+    """The every-gene table of one deposit (floor statistic + `*_pass_floor` / `*_pass_depth`), or empty."""
+    path = table_path(base, key, all_genes=True)
+    return pd.read_csv(path, sep="\t") if os.path.exists(path) else pd.DataFrame()
 
 
 def _on_shipped_host_rows(frame: pd.DataFrame, dep: "Deposit", base: str, log=print) -> pd.DataFrame:
@@ -2087,6 +2142,10 @@ def derive_all(dataset_root: str, base: str, keys=None, log=print) -> dict:
             continue
         frame = _on_shipped_host_rows(frame, dep, base, log)
         frame.to_csv(table_path(base, dep.key), sep="\t", index=False, float_format="%.10g")
+        if dep.all_genes:
+            every = _on_shipped_host_rows(dep.derive(dataset_root, all_genes=True), dep, base, log)
+            every.to_csv(table_path(base, dep.key, all_genes=True), sep="\t", index=False, float_format="%.10g")
+            log(f"deposit {dep.key}: every-gene table {len(every):,} rows (item 125)")
         out[dep.key] = frame
         log(f"deposit {dep.key}: {len(frame):,} rows x {frame.shape[1] - 1} columns")
     return out

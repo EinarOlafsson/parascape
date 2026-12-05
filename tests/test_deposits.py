@@ -683,3 +683,64 @@ def test_the_density_columns_are_held_out_with_what_they_restate(tg):
     own = search.excluded_for(tg, "fit_density_dependence")
     assert {"fit_density_dependence", "fit_density_low", "fit_density_high",
             "fit_density_dependence_log10padj", "fit_density_dim"} <= own
+
+
+# ---------------------------------------------------------------- item 125: below-floor genes kept with evidence
+def _decay_root(tmp_path):
+    rng = np.random.default_rng(3)
+    cols = [f"cWT_vehicle_REP{i}" for i in (1, 2, 3)] + [f"cWT_ActD_REP{i}" for i in (1, 2, 3)] + \
+           [f"other_{i}" for i in range(6)]
+    n = 300
+    level = np.r_[rng.uniform(20, 2000, n - 40), rng.uniform(1, 9, 40)]   # 40 genes under the floor of 10
+    counts = np.round(level[:, None] * rng.lognormal(0, 0.2, (n, len(cols)))) + 1
+    d = pd.DataFrame(counts, columns=cols)
+    d.insert(0, "Gene_ID", [f"TGME49_{i:06d}" for i in range(n)])
+    folder = tmp_path.joinpath(*D.GSE329845[:-1])
+    folder.mkdir(parents=True)
+    d.to_csv(folder / D.GSE329845[-1], index=False, compression="gzip")
+    return str(tmp_path)
+
+
+def test_decay_keeps_every_gene_with_its_floor_and_the_default_is_unchanged(tmp_path):
+    root = _decay_root(tmp_path)
+    default = D.mrna_decay_329845(root)
+    every = D.mrna_decay_329845(root, all_genes=True)
+    assert len(every) == 300 and every["mrna_decay_pass_floor"].sum() == len(default)
+    passed = every[every["mrna_decay_pass_floor"]].reset_index(drop=True)
+    np.testing.assert_allclose(passed["mrna_log2_remaining_4h_actinomycin"],
+                               default["mrna_log2_remaining_4h_actinomycin"], rtol=0, atol=1e-12)
+    assert list(passed["gene_id"]) == list(default["gene_id"])
+    lower = D.mrna_decay_329845(root, min_vehicle=0)
+    assert len(lower) == 300
+
+
+def test_hff_keeps_every_gene_and_its_passing_rows_match_the_default(tmp_path, monkeypatch):
+    rng = np.random.default_rng(4)
+    n = 200
+    cols = [f"Control_{i}" for i in range(3)] + [f"WTinf_{i}" for i in range(3)] + [f"KO245740_{i}" for i in range(3)]
+    level = np.r_[rng.uniform(2, 200, n - 30), rng.uniform(0, 0.9, 30)]
+    d = pd.DataFrame(level[:, None] * rng.lognormal(0, 0.3, (n, 9)), columns=cols)
+    d.insert(0, "gene_name", [f"G{i}" for i in range(n)])
+    d.insert(0, "gene_id", [f"ENSG{i:011d}" for i in range(n)])
+    folder = tmp_path.joinpath(*D.HFF[:-1])
+    folder.mkdir(parents=True)
+    d.to_csv(folder / D.HFF[-1], sep="\t", index=False, compression="gzip")
+    monkeypatch.setattr(D, "_index", lambda root, species, symbols=False:
+                        {f"ENSG{i:011d}": f"P{i:05d}" for i in range(n)})
+    default = D.hff_tg_infection(str(tmp_path)).set_index("host_id")
+    every = D.hff_tg_infection(str(tmp_path), all_genes=True).set_index("host_id")
+    assert len(every) == n and int(every["hff_tg_infection_pass_floor"].sum()) == len(default)
+    passed = every[every["hff_tg_infection_pass_floor"]].reindex(default.index)
+    np.testing.assert_allclose(passed["hff_tg_infection_log2fc"], default["hff_tg_infection_log2fc"], atol=1e-12)
+    np.testing.assert_allclose(passed["hff_tg_infection_padj"], default["hff_tg_infection_padj"], atol=1e-12)
+    assert every.loc[~every["hff_tg_infection_pass_floor"], "hff_tg_infection_padj"].isna().all()
+
+
+def test_derive_all_writes_the_every_gene_table_beside_the_default(tmp_path):
+    root = _decay_root(tmp_path)
+    (tmp_path / "parascape" / "data").mkdir(parents=True)
+    D.derive_all(root, str(tmp_path), keys={"mrna_decay_gse329845"}, log=lambda *a: None)
+    default = pd.read_csv(D.table_path(str(tmp_path), "mrna_decay_gse329845"), sep="\t")
+    every = D.all_genes_table(str(tmp_path), "mrna_decay_gse329845")
+    assert list(default.columns) == ["gene_id", "mrna_log2_remaining_4h_actinomycin"]
+    assert len(every) > len(default) and "mrna_decay_pass_floor" in every
