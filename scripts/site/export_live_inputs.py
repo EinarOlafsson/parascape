@@ -171,7 +171,9 @@ def main(argv=None) -> int:
     res, pids = paper["res"], np.asarray(paper["ids"]).astype(str)
     checks["gene_order_matches_paper"] = bool(np.array_equal(pids, ids))
     for v in res.blocks:
-        checks[f"block_{v}"] = bool(v in blocks and np.allclose(blocks[v], res.blocks[v], equal_nan=True, atol=1e-5))
+        # a block whose shape changed since the paper result (new columns, item 125) is recorded False, not a crash
+        checks[f"block_{v}"] = bool(v in blocks and np.shape(blocks[v]) == np.shape(res.blocks[v])
+                                    and np.allclose(blocks[v], res.blocks[v], equal_nan=True, atol=1e-5))
     checks["embedding"] = bool(E.shape == res.embedding.shape and
                                np.allclose(np.abs(E), np.abs(res.embedding), atol=1e-3))
     checks["rows"] = bool(np.array_equal(rows, res.rows))

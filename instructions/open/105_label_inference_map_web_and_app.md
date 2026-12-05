@@ -107,3 +107,5 @@ APP, AS BUILT (2026-12-04)
       the app draws the links of the chosen gene only.
     - The data folder is a workstation path: shipping the presets with a release (Hugging Face pack) is
       step 6 territory.
+
+STATE 2026-12-05 12:45: live-export (run outside sched) stops: the export must reproduce the paper result, but the data grew (item 125: chromatin 11->15 columns, more MS) so a block is (8140,107) vs (8140,293) in the paper pickle. Shape guard committed (clean refusal instead of a numpy crash). DECISION needed: export against current data (paper result kept frozen separately) or rebuild the paper result.
