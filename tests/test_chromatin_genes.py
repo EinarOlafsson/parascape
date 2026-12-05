@@ -93,3 +93,12 @@ def test_every_non_input_sample_keeps_its_values():
         pytest.skip("no sample tables shipped")
     want = {f"{r.study}|{r.sample}" for r in s[s["role"] != "control"].itertuples()}
     assert want == set(P.columns)                                      # perturbed, factor, variants included
+
+
+def test_a_hyphenated_iaa_arm_is_perturbed_but_a_minus_iaa_arm_is_not():
+    """PRJNA1133890 writes its depleted arms "KD-IAA" and its controls "KD-UT"; PRJNA1119404 writes its
+    control "-IAA" (minus auxin). The hyphen after a word is a separator, after a space or underscore a minus."""
+    assert C.PERTURBED_RE.search("ATACseq-MORC-KD-IAA_replicate-1")
+    assert not C.PERTURBED_RE.search("ATACseq-MORC-KD-UT_replicate-1")
+    assert not C.PERTURBED_RE.search("iSNF2L -IAA ATAC-seq 1")
+    assert not C.PERTURBED_RE.search("AP2X-1-mAID-HA_-IAA_MORC-2Ty-Rep1")

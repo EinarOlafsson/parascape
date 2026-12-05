@@ -61,7 +61,7 @@ KEPT = ("pass", "weak", "unsigned")
 ACTIVE = {"atac", "h3k4me3", "h3k4me1", "h3k9ac", "h3k14ac", "h3k27ac", "h4k31ac", "h4k5ack8ack12ack16ac"}
 REPRESSIVE = {"h3k9me3", "h3k27me3", "h4k20me3"}
 MARK_RE = re.compile(r"H[234][AB]?K\d+(?:me[123]|ac)(?:K\d+ac)*", re.I)
-PERTURBED_RE = re.compile(r"\+\s*IAA|[_ ]IAA(?!\w)|IAA\d+h|PruKo|\bKO\b|knock-?out|\+\s*(rapa|ATc)", re.I)
+PERTURBED_RE = re.compile(r"\+\s*IAA|[_ ]IAA(?!\w)|(?<=[A-Za-z0-9])-IAA(?![A-Za-z0-9])|IAA\d+h|PruKo|\bKO\b|knock-?out|\+\s*(rapa|ATc)", re.I)
 
 
 def expected_sign(mark: str) -> int:
