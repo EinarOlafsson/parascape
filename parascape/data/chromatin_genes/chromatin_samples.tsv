@@ -27,6 +27,29 @@ PRJNA1133888	GSM8388723	SNF2h_KD_HA_HA_antibody_UT	SNF2h-KD-HA_HA-antibody_UT	ch
 PRJNA1133888	GSM8388724	SNF2h_KD_HA_HA_antibody_IAA24h	SNF2h-KD-HA_HA-antibody_IAA24h	chip	signal	False			False	perturbed arm (depleted, knocked out or treated)	
 PRJNA1133888	GSM8388725	SNF2h_KD_HA_MORC_antibody_UT	SNF2h-KD-HA_MORC-antibody_UT	chip	signal	False			False	factor occupancy (not a histone mark), no a priori sign	
 PRJNA1133888	GSM8388726	SNF2h_KD_HA_MORC_antibody_IAA24h	SNF2h-KD-HA_MORC-antibody_IAA24h	chip	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA1133890	GSM8388728	ATACseq_SNF2h_KD_UT_replicate_2	ATACseq-SNF2h-KD-UT_replicate-2	atac	signal	False	atac	ATACseq-SNF2h-KD-UT_replicate	True		atac_promoter_prjna1133890_snf2h_kd_ut_replicate
+PRJNA1133890	GSM8388729	ATACseq_SNF2h_KD_UT_replicate_3	ATACseq-SNF2h-KD-UT_replicate-3	atac	signal	False	atac	ATACseq-SNF2h-KD-UT_replicate	True		atac_promoter_prjna1133890_snf2h_kd_ut_replicate
+PRJNA1133890	GSM8388730	ATACseq_SNF2h_KD_IAA_replicate_1	ATACseq-SNF2h-KD-IAA_replicate-1	atac	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA1133890	GSM8388731	ATACseq_SNF2h_KD_IAA_replicate_2	ATACseq-SNF2h-KD-IAA_replicate-2	atac	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA1133890	GSM8388732	ATACseq_SNF2h_KD_IAA_replicate_3	ATACseq-SNF2h-KD-IAA_replicate-3	atac	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA1133890	GSM8388733	ATACseq_RFTS_KD_UT_replicate_1	ATACseq-RFTS-KD-UT_replicate-1	atac	signal	False	atac	ATACseq-RFTS-KD-UT_replicate	True		atac_promoter_prjna1133890_rfts_kd_ut_replicate
+PRJNA1133890	GSM8388734	ATACseq_RFTS_KD_UT_replicate_2	ATACseq-RFTS-KD-UT_replicate-2	atac	signal	False	atac	ATACseq-RFTS-KD-UT_replicate	True		atac_promoter_prjna1133890_rfts_kd_ut_replicate
+PRJNA1133890	GSM8388735	ATACseq_RFTS_KD_UT_replicate_3	ATACseq-RFTS-KD-UT_replicate-3	atac	signal	False	atac	ATACseq-RFTS-KD-UT_replicate	True		atac_promoter_prjna1133890_rfts_kd_ut_replicate
+PRJNA1133890	GSM8388736	ATACseq_RFTS_KD_IAA_replicate_1	ATACseq-RFTS-KD-IAA_replicate-1	atac	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA1133890	GSM8388737	ATACseq_RFTS_KD_IAA_replicate_2	ATACseq-RFTS-KD-IAA_replicate-2	atac	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA1133890	GSM8388738	ATACseq_RFTS_KD_IAA_replicate_3	ATACseq-RFTS-KD-IAA_replicate-3	atac	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA1133890	GSM8388739	ATACseq_SNF2L_KD_UT_replicate_1	ATACseq-SNF2L-KD-UT_replicate-1	atac	signal	False	atac	ATACseq-SNF2L-KD-UT_replicate	True		atac_promoter_prjna1133890_snf2l_kd_ut_replicate
+PRJNA1133890	GSM8388740	ATACseq_SNF2L_KD_UT_replicate_2	ATACseq-SNF2L-KD-UT_replicate-2	atac	signal	False	atac	ATACseq-SNF2L-KD-UT_replicate	True		atac_promoter_prjna1133890_snf2l_kd_ut_replicate
+PRJNA1133890	GSM8388741	ATACseq_SNF2L_KD_UT_replicate_3	ATACseq-SNF2L-KD-UT_replicate-3	atac	signal	False	atac	ATACseq-SNF2L-KD-UT_replicate	True		atac_promoter_prjna1133890_snf2l_kd_ut_replicate
+PRJNA1133890	GSM8388742	ATACseq_SNF2L_KD_IAA_replicate_1	ATACseq-SNF2L-KD-IAA_replicate-1	atac	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA1133890	GSM8388743	ATACseq_SNF2L_KD_IAA_replicate_2	ATACseq-SNF2L-KD-IAA_replicate-2	atac	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA1133890	GSM8388744	ATACseq_SNF2L_KD_IAA_replicate_3	ATACseq-SNF2L-KD-IAA_replicate-3	atac	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA1133890	GSM8388745	ATACseq_MORC_KD_UT_replicate_1	ATACseq-MORC-KD-UT_replicate-1	atac	signal	False	atac	ATACseq-MORC-KD-UT_replicate	True		atac_promoter_prjna1133890_morc_kd_ut_replicate
+PRJNA1133890	GSM8388746	ATACseq_MORC_KD_UT_replicate_2	ATACseq-MORC-KD-UT_replicate-2	atac	signal	False	atac	ATACseq-MORC-KD-UT_replicate	True		atac_promoter_prjna1133890_morc_kd_ut_replicate
+PRJNA1133890	GSM8388747	ATACseq_MORC_KD_UT_replicate_3	ATACseq-MORC-KD-UT_replicate-3	atac	signal	False	atac	ATACseq-MORC-KD-UT_replicate	True		atac_promoter_prjna1133890_morc_kd_ut_replicate
+PRJNA1133890	GSM8388748	ATACseq_MORC_KD_IAA_replicate_1	ATACseq-MORC-KD-IAA_replicate-1	atac	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA1133890	GSM8388749	ATACseq_MORC_KD_IAA_replicate_2	ATACseq-MORC-KD-IAA_replicate-2	atac	signal	False			False	perturbed arm (depleted, knocked out or treated)	
+PRJNA1133890	GSM8388750	ATACseq_MORC_KD_IAA_replicate_3	ATACseq-MORC-KD-IAA_replicate-3	atac	signal	False			False	perturbed arm (depleted, knocked out or treated)	
 PRJNA386277	GSM2612412	H3K9me3	H3K9me3	chip	signal	False	h3k9me3	h3k9me3	True		histone_h3k9me3_prjna386277
 PRJNA386277	GSM2612413	H4K20me3	H4K20me3	chip	signal	False	h4k20me3	h4k20me3	True		histone_h4k20me3_prjna386277
 PRJNA386277	GSM2612414	H3K4me1	H3K4me1	chip	signal	False	h3k4me1	h3k4me1	True		histone_h3k4me1_prjna386277

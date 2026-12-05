@@ -1,6 +1,10 @@
 column	study	mark	group	n_samples	samples	value	no_input	alignment_rate_mean	n_genes	spearman_rho	label_shuffle_mean	label_shuffle_sd	shuffled_window_rho	top_minus_bottom_decile	expected_sign	status
 atac_promoter_prjna1047515	PRJNA1047515	atac	Pru [ATAC-Seq]	1	GSM8540998	log2 CPM + 1	False	38.0	7739	0.4991	-0.0007	0.0114	0.0239	2.926	1	pass
 atac_promoter_prjna1119404	PRJNA1119404	atac	iSNF2L -IAA ATAC-seq	3	GSM8302171;GSM8302172;GSM8302173	log2 CPM + 1	False	99.5	7739	0.4596	-0.0005	0.0113	0.0268	1.099	1	pass
+atac_promoter_prjna1133890_morc_kd_ut_replicate	PRJNA1133890	atac	ATACseq-MORC-KD-UT_replicate	3	GSM8388745;GSM8388746;GSM8388747	log2 CPM + 1	False	60.0	7739	0.5318	-0.0007	0.0115	0.0298	2.918	1	pass
+atac_promoter_prjna1133890_rfts_kd_ut_replicate	PRJNA1133890	atac	ATACseq-RFTS-KD-UT_replicate	3	GSM8388733;GSM8388734;GSM8388735	log2 CPM + 1	False	62.4	7739	0.5325	-0.0007	0.0116	0.0274	2.417	1	pass
+atac_promoter_prjna1133890_snf2l_kd_ut_replicate	PRJNA1133890	atac	ATACseq-SNF2L-KD-UT_replicate	3	GSM8388739;GSM8388740;GSM8388741	log2 CPM + 1	False	69.7	7739	0.532	-0.0007	0.0115	0.0314	2.631	1	pass
+atac_promoter_prjna1133890_snf2h_kd_ut_replicate	PRJNA1133890	atac	ATACseq-SNF2h-KD-UT_replicate	2	GSM8388728;GSM8388729	log2 CPM + 1	False	76.1	7739	0.5299	-0.0007	0.0116	0.0326	2.786	1	pass
 histone_h3k14ac_prjna386277	PRJNA386277	h3k14ac	h3k14ac	1	GSM2612416	log2 CPM + 1	True	59.2	7739	0.2937	-0.0001	0.0111	0.0473	1.056	1	pass
 histone_h3k4me1_prjna386277	PRJNA386277	h3k4me1	h3k4me1	1	GSM2612414	log2 CPM + 1	True	24.0	7739	-0.1305	-0.0	0.0112	0.028	0.02	1	fail
 histone_h3k4me3_prjna386277	PRJNA386277	h3k4me3	h3k4me3	1	GSM2612415	log2 CPM + 1	True	30.4	7739	0.2922	-0.0003	0.0112	0.0383	2.284	1	pass
