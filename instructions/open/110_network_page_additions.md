@@ -6,3 +6,5 @@ Einar 2026-12-04, each a request:
 UPDATE 2026-12-04 (ledger audit): also DONE today — drag-resizable gene card; layouts named by method (UMAP/PHATE/PaCMAP/MDE/TriMap); map and clustering dropdowns (feature step → method → setting) over all 905 clusterings / 168 maps; colour by any label with Known / Inferred / Confidence; unlabelled legend row; edge controls (source, evidence types with colour + tick, minimum types, partners, partner ring); ESCRT screen XGBoost + MaxViT permutation coefficients on the card and as colour (site-src 2dbfd54); every label marked by route — measured / papers / protein sequence / 3D structure (Foldseek 3Di) / DNA level (316014e). The dataset tally button moved to its own item 119. STILL OPEN here: oocyst iTRAQ proteome; background effect check; data-type tick boxes after sched 5925.
 
 Einar 2026-12-05: "on the toxo network page the right gene card panel is not modifiable in width anymore i can click and drag. please fix" -- OPEN (regression).
+
+Einar 2026-12-05: "the help section is not collapsing properly nothing happens when clicked only the arrow changes direction" -- OPEN (bug).
