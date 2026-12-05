@@ -120,6 +120,7 @@ whenever an action is completed, replacing its percentage with a green tick.
 
 | # | Task |
 |---|---|
+| 122 | [Genes present in only one condition (on/off)](open/122_on_off_genes.md) — **Einar 2026-12-05** · gap found (RNA 3-study filter; MS median fill); fix to choose |
 | 121 | [Keep working on six areas; progress report on each](open/121_progress_report_six_areas.md) — **Einar 2026-12-04** · standing |
 | 120 | [Live cloud clustering — dropped; own clusterings in the app](open/120_live_cloud_clustering_dropped.md) — **Einar 2026-12-04** · CLOSED → 105/114 |
 | 119 | [Dataset tally button right of the search field + modality table](open/119_dataset_tally_button.md) — **Einar 2026-12-04** · table given; button OPEN |
