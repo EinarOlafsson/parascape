@@ -71,3 +71,5 @@ finishes: give Plasmodium the whole allowance by raising the slice (AllowedCPUs=
 PARASCAPE_THREADS in parascape-pf-quant.
 
 STATE 2026-12-04 19:01: first P. falciparum 3D7 network page LIVE at https://einarolafsson.github.io/projects/parascape-network-pf/ (site-src 316f04b; builder scripts/plasmodium/build_pf_site_data.py, 0f46e026); Plasmodium tab live. Einar told.
+
+Einar 2026-12-04: the Plasmodium page gets its own password (value given in chat; never written to the repo). DONE: GitHub secret PARASCAPE_PF_PASSWORD on site-src; build.mjs maps parascape-network-pf to it; deploy.yml passes it; a password change now redeploys the page.
