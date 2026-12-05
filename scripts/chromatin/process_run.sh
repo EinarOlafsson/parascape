@@ -59,4 +59,19 @@ s = {
 json.dump(s, open('stats.json', 'w'), indent=1)
 print(json.dumps(s))
 PY
+# Instruction 126: strain / species / mycoplasma check on the raw reads before they are deleted. Writes
+# strain_check.json beside final.bam; a failing or missing check never fails the run.
+ORG=toxoplasma
+case "$IDX" in *Pf3D7*) ORG=pf;; *PvP01*) ORG=pv;; *PbANKA*) ORG=pb;; *Py17X*) ORG=py;; *PcAS*) ORG=pc;;
+    *PkH*) ORG=pk;; *PcyB*) ORG=pcy;; esac
+HERE=$(cd "$(dirname "$0")" && pwd)
+for SC in "$HERE/../strain_check.py" "$HERE/../../parascape/strain_check.py"; do
+    if [ -s "$SC" ] && [ ! -s strain_check.json ]; then
+        OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+        /home/carruthers/anaconda3/envs/starplast/bin/python -I "$SC" reads fastq/*.fastq.gz --organism "$ORG" \
+            --row "{\"run_accession\": \"$RUN\", \"library_layout\": \"$LAYOUT\"}" --out strain_check.json \
+            > logs/strain_check.log 2>&1 || echo "$RUN: strain check failed (run kept)"
+        break
+    fi
+done
 rm -rf tmp fastq

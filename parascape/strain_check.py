@@ -1,0 +1,1427 @@
+"""Check from the reads that a sequencing sample is what its metadata says (instruction 126, Einar 2026-12-05).
+
+"when downloading sequencing we should have a mechanism to test if the label is correct ... this should be done
+wherever possible."  Raw reads are deleted after processing (instruction 125), so the check runs on the reads
+while they exist: the download/quant workers call :func:`check_reads` after quantification and before deletion,
+and it writes ``<run>/strain_check.json``. Nothing is ever dropped: a mismatch is a flag, filtered on use.
+
+Every check is an exact k-mer (k = 31) lookup of a read subsample (2 M reads by default) against small panels
+built once from public genomes (``build``), stored with their sources under
+``references/strain_panel/`` on the omics store. Pure python + numpy; no aligner, no new environment.
+
+Steps of one check (each a section of strain_check.json and a column group of the results table):
+
+* ``strain``      Toxoplasma: the closest sequenced strain and haplogroup at diagnostic SNPs. A SNP site is a
+                  31-mer whose 15 + 15 flanks occur exactly once in every genome of the panel (single copy) while
+                  its middle base differs between genomes; sites are restricted to well-expressed single-copy ME49
+                  genes so RNA-seq covers them. Each read k-mer that equals a site's k-mer with one of the panel
+                  alleles is evidence for that allele. Per strain: the share of covered sites where the sample's
+                  allele differs from the strain's (distance). Call = closest strain (and every strain within
+                  1 point of it), its haplogroup, or ``mixed/recombinant`` when no strain fits, or ``undetermined``
+                  below 30 informative sites. P. falciparum: the same, across the sequenced Pf lines.
+* ``species``     Share of species-specific k-mer hits across Plasmodium species, T. gondii and close coccidia
+                  (Neospora, Hammondia): catches a run of the wrong organism.
+* ``mycoplasma``  Mycoplasma / Acholeplasma reads per million (k-mers shared with host, Toxoplasma or Plasmodium
+                  removed), the top species, and clean / trace / contaminated.
+* ``mapping``     Mapping rates against ME49 / GT1 / VEG (and other references) from the run's own salmon and
+                  kallisto outputs, when present.
+
+The label compared with is the curated ``catalogue/strain_reference.tsv`` of instruction 123 when it has the run,
+else the plan row's sample text. ``status``: match / mismatch / undetermined / unlabelled.
+
+Runs whose reads are gone get a weaker mapping-rate call (``existing``), labelled ``source = mapping_rate``.
+
+CLI::
+
+    python -I parascape/strain_check.py fetch                  # download the panel genomes (NCBI / Ensembl)
+    python -I parascape/strain_check.py build [--panel toxo]   # build the k-mer panels
+    python -I parascape/strain_check.py reads R1.fq.gz [R2] --organism toxoplasma [--out x.json]
+    python -I parascape/strain_check.py validate               # stream known runs from ENA and score the calls
+    python -I parascape/strain_check.py existing               # mapping-rate calls for runs without reads
+    python -I parascape/strain_check.py table                  # collect every strain_check.json -> results table
+    python -I parascape/strain_check.py progress               # one watchdog line
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import gzip
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import time
+import urllib.request
+
+import numpy as np
+
+STORE = Path(os.environ.get('PARASCAPE_OMICS', '/nas_mnt/carruthers/Einar/parascape_omics'))
+TOXO_STORE = Path('/nas_mnt/carruthers/Einar/parascape_omics')
+PF_STORE = Path('/nas_mnt/carruthers/Einar/parascape_omics_plasmodium')
+REFS = TOXO_STORE / 'references'
+PANEL_DIR = Path(os.environ.get('PARASCAPE_STRAIN_PANEL', str(REFS / 'strain_panel')))
+GENOMES = PANEL_DIR / 'genomes'
+RESULTS = TOXO_STORE / 'catalogue' / 'strain_check.tsv'
+LABELS = TOXO_STORE / 'catalogue' / 'strain_reference.tsv'
+K = 31
+MAX_READS = int(os.environ.get('PARASCAPE_STRAIN_CHECK_READS', '2000000'))
+VERSION = '1'
+NCBI = 'https://ftp.ncbi.nlm.nih.gov/genomes/all'
+ENSEMBL = 'https://ftp.ensemblgenomes.ebi.ac.uk/pub/protists/release-63/fasta'
+
+# ------------------------------------------------------------------------------------------------ sources
+#: Every T. gondii genome ToxoDB lists (organism record search "Genome Info and Stats", logged in, 2026-12-05),
+#: as the GenBank/RefSeq assembly ToxoDB names. Haplogroups after Su et al. 2012 (PNAS 109:5844) and Lorenzi et al.
+#: 2016 (Nat Commun 7:10147); '' where we do not have a citable assignment. `type` is the clonal type a label is
+#: compared with: I / II / III for the three archetypes, 'atypical' otherwise.
+TOXO_STRAINS = [
+    # name, assembly, haplogroup, type, local genome (None = fetched from NCBI)
+    ('ME49', 'GCA_000006565.2', 'HG2', 'II', 'ME49/Toxoplasma_gondii.GCA000006565v2.dna.toplevel.fa.gz'),
+    ('GT1', 'GCA_000149715.2', 'HG1', 'I', 'GT1/Toxoplasma_gondii_gt1_gca_000149715.TGGT1.dna.toplevel.fa.gz'),
+    ('VEG', 'GCA_000150015.2', 'HG3', 'III', 'VEG/Toxoplasma_gondii_veg_gca_000150015.TGVEG.dna.toplevel.fa.gz'),
+    ('RH-88', 'GCA_013099955.1', 'HG1', 'I', None),
+    ('RH-2016', 'GCA_001593265.1', 'HG1', 'I', None),
+    ('MAS', 'GCA_000224865.2', 'HG4', 'atypical', None),
+    ('RUB', 'GCA_000224805.2', 'HG5', 'atypical', None),
+    ('FOU', 'GCA_000224905.2', 'HG6', 'atypical', None),
+    ('GAB2-2007-GAL-DOM2', 'GCA_000325525.2', 'HG6', 'atypical', None),
+    ('CAST', 'GCA_000256705.2', 'HG7', 'atypical', None),
+    ('p89', 'GCA_000224885.2', 'HG9', 'atypical', None),
+    ('VAND', 'GCA_000224845.2', 'HG10', 'atypical', None),
+    ('COUG', 'GCA_000338675.2', 'HG11', 'atypical', None),
+    ('ARI', 'GCA_000250965.2', 'HG12', 'atypical', None),
+    ('TgCatPRC2', 'GCA_000256725.2', 'HG13', 'atypical', None),
+    ('TgCATBr9', 'GCA_000224825.2', '', 'atypical', None),
+    ('TgCATBr5', 'GCA_000259835.1', '', 'atypical', None),
+    ('CtCo5', 'GCA_000278365.1', '', 'atypical', None),
+    ('ME49xCTG-F1-S27', 'GCA_014898695.1', 'HG2xHG3 F1', 'II/III', None),
+]
+#: Not obtainable as a genome: CTG has no assembly of its own in ToxoDB (only the ME49 x CTG F1 progeny S27).
+
+#: P. falciparum lines PlasmoDB lists (same search on plasmodb.org, 2026-12-05) + the Broad lines Ensembl
+#: Genomes 63 carries. 3D7 is the local reference. Origin as published with each assembly (Otto et al. 2018
+#: Wellcome Open Res 3:52 for the Pf3k lines).
+PF_LINES = [
+    ('3D7', 'GCA_000002765.3', 'Africa (NF54 clone)', 'Pf3D7/Plasmodium_falciparum.GCA000002765v3.dna.toplevel.fa.gz'),
+    ('NF54', 'GCA_009761475.1', 'Africa', None), ('7G8', 'GCA_009761555.1', 'Brazil', None),
+    ('Dd2', 'GCA_900632045.1', 'Indochina', None), ('HB3', 'GCA_900631985.1', 'Honduras', None),
+    ('IT', 'GCA_900632055.1', 'Brazil (IT/FCR3)', None), ('GB4', 'GCA_900632035.1', 'Ghana', None),
+    ('CD01', 'GCA_900617135.1', 'DR Congo', None), ('GA01', 'GCA_900632005.1', 'Gabon', None),
+    ('GN01', 'GCA_900631995.1', 'Guinea', None), ('KE01', 'GCA_900631975.1', 'Kenya', None),
+    ('KH01', 'GCA_900632025.1', 'Cambodia', None), ('KH02', 'GCA_900632015.1', 'Cambodia', None),
+    ('ML01', 'GCA_900632085.1', 'Mali', None), ('NF135.C10', 'GCA_009761425.1', 'Cambodia', None),
+    ('NF166', 'GCA_009761515.1', 'Guinea', None), ('SD01', 'GCA_900632095.1', 'Sudan', None),
+    ('SN01', 'GCA_900632075.1', 'Senegal', None), ('TG01', 'GCA_900632065.1', 'Togo', None),
+    ('Santa-Lucia', 'GCA_000150455', 'El Salvador', None), ('RAJ116', 'GCA_000186025', 'India', None),
+    ('IGH-CR14', 'GCA_000186055', 'India', None), ('CAMP-Malaysia', 'GCA_000521115', 'Malaysia', None),
+    ('FCH-4', 'GCA_000521155', '', None), ('MaliPS096-E11', 'GCA_000521035', 'Mali', None),
+    ('Palo-Alto-Uganda', 'GCA_000521095', 'Uganda', None), ('Tanzania-2000708', 'GCA_000521055', 'Tanzania', None),
+    ('UGT5.1', 'GCA_000401715', '', None), ('Vietnam-Oak-Knoll-FVO', 'GCA_000521015', 'Vietnam', None),
+]
+#: Lab-line synonyms: a label naming the left is matched by a call of any line on the right.
+PF_EQUIVALENT = {'3D7': {'3D7', 'NF54'}, 'NF54': {'3D7', 'NF54'}, 'IT': {'IT'}, 'FCR3': {'IT'}, 'IT4': {'IT'},
+                 'DD2': {'Dd2'}, 'W2': {'Dd2'}, 'HB3': {'HB3'}, '7G8': {'7G8'}, 'GB4': {'GB4'}}
+
+#: One genome per species for the species panel (PlasmoDB / ToxoDB reference assemblies; local where built).
+SPECIES = [
+    ('Plasmodium falciparum', 'GCA_000002765.3', 'Plasmodium/Pf3D7'),
+    ('Plasmodium vivax', 'GCA_900093555.2', 'Plasmodium/PvP01'),
+    ('Plasmodium knowlesi', 'GCA_000006355.3', 'Plasmodium/PkH'),
+    ('Plasmodium cynomolgi', 'GCA_000321355.1', 'Plasmodium/PcyB'),
+    ('Plasmodium berghei', 'GCA_900002375.2', 'Plasmodium/PbANKA'),
+    ('Plasmodium yoelii', 'GCA_900002385.2', 'Plasmodium/Py17X'),
+    ('Plasmodium chabaudi', 'GCA_900002335.2', 'Plasmodium/PcAS'),
+    ('Plasmodium malariae', 'GCA_900090045.1', None), ('Plasmodium ovale curtisi', 'GCA_900090035.2', None),
+    ('Plasmodium ovale wallikeri', 'GCA_900090025.2', None), ('Plasmodium reichenowi', 'GCA_000723685.1', None),
+    ('Plasmodium gaboni', 'GCA_001602025.1', None), ('Plasmodium praefalciparum', 'GCA_900095595.1', None),
+    ('Plasmodium adleri', 'GCA_900097015.1', None), ('Plasmodium billcollinsi', 'GCA_900257145.2', None),
+    ('Plasmodium blacklocki', 'GCA_900097035.1', None), ('Plasmodium coatneyi', 'GCA_001680005.1', None),
+    ('Plasmodium fragile', 'GCA_000956335.1', None), ('Plasmodium inui', 'GCA_000524495.1', None),
+    ('Plasmodium gallinaceum', 'GCA_900005855.1', None), ('Plasmodium relictum', 'GCA_900005765.1', None),
+    ('Plasmodium vinckei', 'GCA_900681995.1', None), ('Plasmodium brasilianum', 'GCA_023973825.1', None),
+    ('Toxoplasma gondii', 'GCA_000006565.2', 'ME49'),
+    ('Neospora caninum', 'GCA_016097395.1', None), ('Hammondia hammondi', 'GCA_000258005.2', None),
+]
+#: The organism keys of the quant workers -> species name.
+ORGANISM_SPECIES = {'toxoplasma': 'Toxoplasma gondii', 'pf': 'Plasmodium falciparum', 'pv': 'Plasmodium vivax',
+                    'pb': 'Plasmodium berghei', 'py': 'Plasmodium yoelii', 'pc': 'Plasmodium chabaudi',
+                    'pk': 'Plasmodium knowlesi', 'pcy': 'Plasmodium cynomolgi'}
+
+#: The species behind nearly all cell-culture mycoplasma contamination (RefSeq reference assemblies).
+MYCOPLASMA = [('Mesomycoplasma hyorhinis', 'Mesomycoplasma_hyorhinis'), ('Metamycoplasma orale', 'Metamycoplasma_orale'),
+              ('Mycoplasmopsis arginini', 'Mycoplasmopsis_arginini'),
+              ('Mycoplasmopsis fermentans', 'Mycoplasmopsis_fermentans'),
+              ('Metamycoplasma hominis', 'Metamycoplasma_hominis'),
+              ('Metamycoplasma salivarium', 'Metamycoplasma_salivarium'), ('Acholeplasma laidlawii', 'Acholeplasma_laidlawii')]
+#: Viruses looked for in every run (step 3 of instruction 126): accession lists, fetched from ENA / NCBI.
+#: Apocryptovirus odysseus: the narnavirus of T. gondii RUB and COUGAR (Gupta et al. 2024 Virus Evol 10:veae040,
+#: doi:10.1093/ve/veae040, PMID 38817668; BioProject PRJEB71349). Matryoshka RNA virus 1: P. vivax (Charon et al.
+#: 2019 PLoS Pathog 15:e1008216, doi:10.1371/journal.ppat.1008216). Cell-culture viruses: squirrel monkey
+#: retrovirus (SMRV), Epstein-Barr virus (human herpesvirus 4), bovine viral diarrhea virus 1 (serum-borne).
+VIRUSES = [('Apocryptovirus odysseus', ['OZ005311', 'OZ008440', 'OZ005310', 'OZ008439']),
+           ('Matryoshka RNA virus 1', ['MN698829', 'MN698826', 'OZ409366', 'OZ409368']),
+           ('Squirrel monkey retrovirus', ['NC_001514']), ('Epstein-Barr virus', ['NC_007605']),
+           ('Bovine viral diarrhea virus 1', ['NC_001461'])]
+#: Mycoplasma reads per million sampled reads: >= CONTAMINATED is contaminated, >= TRACE is trace, below is clean.
+MYCO_CONTAMINATED, MYCO_TRACE, MYCO_MIN_READS = 100.0, 10.0, 100_000
+#: Host transcriptomes whose k-mers are removed from every panel (Ensembl 116, already on the store).
+HOST_FASTA = [REFS / 'ME49_host' / 'Homo_sapiens.GRCh38.cdna.all.fa.gz',
+              REFS / 'ME49_host' / 'Homo_sapiens.GRCh38.ncrna.fa.gz',
+              REFS / 'ME49_host' / 'Mus_musculus.GRCm39.cdna.all.fa.gz',
+              REFS / 'ME49_host' / 'Mus_musculus.GRCm39.ncrna.fa.gz']
+
+
+def log(msg: str) -> None:
+    print(time.strftime('%H:%M:%S'), msg, flush=True)
+
+
+def _get(url: str, timeout: int = 120) -> bytes:
+    req = urllib.request.Request(url, headers={'User-Agent': 'parascape-strain-check'})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def _ncbi_dir(acc: str) -> str:
+    """The NCBI FTP folder of an assembly; an accession without version takes the latest version present."""
+    pre, num = acc.split('_')
+    num = num.split('.')[0]
+    base = f'{NCBI}/{pre}/{num[0:3]}/{num[3:6]}/{num[6:9]}/'
+    names = re.findall(r'href="(GC[AF]_\d+\.\d+[^"/]*)/"', _get(base).decode())
+    names = [n for n in names if n.startswith(acc if '.' in acc else acc + '.')]
+    if not names:
+        raise FileNotFoundError(f'{acc}: no folder under {base}')
+    return base + sorted(names, key=lambda n: int(n.split('_')[1].split('.')[1]))[-1] + '/'
+
+
+def _download(url: str, dest: Path) -> dict:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if not dest.exists():
+        part = dest.with_suffix(dest.suffix + '.part')
+        req = urllib.request.Request(url, headers={'User-Agent': 'parascape-strain-check'})
+        with urllib.request.urlopen(req, timeout=600) as r, open(part, 'wb') as fh:
+            while True:
+                b = r.read(1 << 20)
+                if not b:
+                    break
+                fh.write(b)
+        part.rename(dest)
+    return {'url': url, 'file': str(dest), 'sha256': _sha256(dest), 'bytes': dest.stat().st_size}
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, 'rb') as fh:
+        for b in iter(lambda: fh.read(1 << 20), b''):
+            h.update(b)
+    return h.hexdigest()
+
+
+def genome_path(name: str, acc: str, local: str | None, folder: str) -> Path:
+    if local:
+        p = REFS / local
+        if p.is_dir():
+            hits = sorted(p.glob('*.dna.toplevel.fa.gz'))
+            if hits:
+                return hits[0]
+        return p
+    return GENOMES / folder / f'{re.sub(r"[^A-Za-z0-9._-]", "_", name)}.fna.gz'
+
+
+def fetch(which: list[str] | None = None) -> dict:
+    """Download every panel genome not on disk; returns and writes sources.json (url, sha256 per genome).
+    A genome that cannot be obtained is recorded with the reason, never silently skipped."""
+    sources = _load_sources()
+    jobs = []
+    for name, acc, _hg, _t, local in TOXO_STRAINS:
+        jobs.append(('toxo', name, acc, local))
+    for name, acc, _o, local in PF_LINES:
+        jobs.append(('pf', name, acc, local))
+    for name, acc, local in SPECIES:
+        jobs.append(('species', name, acc, local))
+    for name, folder in MYCOPLASMA:
+        jobs.append(('mycoplasma', name, folder, None))
+    for name, accs in VIRUSES:
+        jobs.append(('virus', name, ','.join(accs), None))
+    for kind, name, acc, local in jobs:
+        if which and kind not in which:
+            continue
+        key = f'{kind}:{name}'
+        if key in sources and sources[key].get('sha256'):
+            continue
+        try:
+            if kind == 'virus':
+                dest = GENOMES / kind / f'{re.sub(r"[^A-Za-z0-9._-]", "_", name)}.fa'
+                if not dest.exists():
+                    parts = []
+                    for a in acc.split(','):
+                        url = (f'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore&id={a}'
+                               f'&rettype=fasta&retmode=text' if a.startswith('NC_') else
+                               f'https://www.ebi.ac.uk/ena/browser/api/fasta/{a}')
+                        parts.append(_get(url).decode().strip())
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_text('\n'.join(parts) + '\n')
+                sources[key] = {'accessions': acc.split(','), 'file': str(dest), 'sha256': _sha256(dest),
+                                'bytes': dest.stat().st_size}
+                log(f'{key}: {dest.stat().st_size / 1e3:.1f} kB')
+                _save_json(PANEL_DIR / 'sources.json', sources)
+                continue
+            if kind == 'mycoplasma':
+                url = _refseq_reference(acc)
+            elif local:
+                p = genome_path(name, acc, local, kind)
+                sources[key] = {'file': str(p), 'assembly': acc, 'sha256': _sha256(p), 'source': 'local reference'}
+                continue
+            else:
+                d = _ncbi_dir(acc)
+                url = d + d.rstrip('/').rsplit('/', 1)[1] + '_genomic.fna.gz'
+            dest = GENOMES / kind / f'{re.sub(r"[^A-Za-z0-9._-]", "_", name)}.fna.gz'
+            rec = _download(url, dest)
+            rec['assembly'] = url.rstrip('/').rsplit('/', 1)[1].split('_genomic')[0]
+            sources[key] = rec
+            log(f'{key}: {rec["bytes"] / 1e6:.1f} MB')
+        except Exception as e:                       # recorded, the next genome continues
+            sources[key] = {'assembly': acc, 'error': str(e)[:300]}
+            log(f'{key}: NOT OBTAINED ({e})')
+        _save_json(PANEL_DIR / 'sources.json', sources)
+    return sources
+
+
+def _refseq_reference(folder: str) -> str:
+    base = f'https://ftp.ncbi.nlm.nih.gov/genomes/refseq/bacteria/{folder}/'
+    for sub in ('reference', 'representative', 'latest_assembly_versions'):
+        try:
+            names = re.findall(r'href="(GC[AF]_[^"/]+)/"', _get(base + sub + '/').decode())
+        except Exception:
+            continue
+        if names:
+            n = names[0]
+            return f'{base}{sub}/{n}/{n}_genomic.fna.gz'
+    raise FileNotFoundError(f'no RefSeq assembly under {base}')
+
+
+def _load_sources() -> dict:
+    p = PANEL_DIR / 'sources.json'
+    return json.loads(p.read_text()) if p.exists() else {}
+
+
+def _save_json(path: Path, value) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + '.tmp')
+    tmp.write_text(json.dumps(value, indent=1, default=_json_default))
+    tmp.replace(path)
+
+
+def _json_default(o):
+    if isinstance(o, (np.integer,)):
+        return int(o)
+    if isinstance(o, (np.floating,)):
+        return float(o)
+    if isinstance(o, np.ndarray):
+        return o.tolist()
+    return str(o)
+
+
+# ------------------------------------------------------------------------------------------------ k-mers
+_LUT = np.full(256, 4, np.uint8)
+for _i, _c in enumerate(b'ACGT'):
+    _LUT[_c] = _i
+    _LUT[_c + 32] = _i
+MID = np.uint64(2 * (K // 2))                          # bit offset of the middle base (canonical code)
+MID_MASK = np.uint64(3) << MID
+KEY_MASK = ~MID_MASK
+_HASH = np.uint64(0x9E3779B97F4A7C15)
+
+
+def encode(seq: bytes) -> np.ndarray:
+    """A/C/G/T -> 0..3, anything else (N, separators) -> 4."""
+    return _LUT[np.frombuffer(seq, np.uint8)]
+
+
+def kmers(codes: np.ndarray, lowcomplex: bool = False):
+    """Canonical 31-mer codes of every window, and masks: valid (no N), flank_ok (the canonical strand is fixed by
+    the first 15 bases, so it does not depend on the middle base) and, with `lowcomplex`, complex (no base more
+    than 24 of 31 times). Codes: first base in the highest bits, so the middle base sits at bits 30-31."""
+    n = len(codes)
+    m = n - K + 1
+    if m <= 0:
+        e = np.zeros(0, np.uint64)
+        return e, np.zeros(0, bool), np.zeros(0, bool), np.zeros(0, bool)
+    c = (codes & 3).astype(np.uint64)
+    fwd = np.zeros(m, np.uint64)
+    rev = np.zeros(m, np.uint64)
+    two = np.uint64(2)
+    for j in range(K):
+        b = c[j:j + m]
+        fwd <<= two
+        fwd |= b
+        rev |= (b ^ np.uint64(3)) << np.uint64(2 * j)
+    bad = np.concatenate([[0], np.cumsum(codes == 4, dtype=np.int64)])
+    valid = (bad[K:] - bad[:m]) == 0
+    flank_ok = (fwd >> np.uint64(32)) != (rev >> np.uint64(32))
+    canon = np.minimum(fwd, rev)
+    del fwd, rev
+    cx = np.ones(m, bool)
+    if lowcomplex:
+        for base in range(4):
+            cs = np.concatenate([[0], np.cumsum(codes == base, dtype=np.int32)])
+            cx &= (cs[K:] - cs[:m]) <= 24
+    return canon, valid, flank_ok, cx
+
+
+def fasta_records(path):
+    """(name, sequence bytes) of every record of a (gzipped) FASTA."""
+    op = gzip.open if str(path).endswith('.gz') else open
+    name, parts = None, []
+    with op(path, 'rb') as fh:
+        for line in fh:
+            if line.startswith(b'>'):
+                if name is not None:
+                    yield name, b''.join(parts)
+                name, parts = line[1:].strip().decode(errors='replace'), []
+            else:
+                parts.append(line.strip())
+    if name is not None:
+        yield name, b''.join(parts)
+
+
+def fasta_chunks(paths, size: int = 4_000_000):
+    """Concatenated records (N-separated) in chunks of about `size` bases, each a code array."""
+    buf, n = [], 0
+    for path in ([paths] if isinstance(paths, (str, Path)) else paths):
+        for _name, seq in fasta_records(path):
+            for i in range(0, len(seq), size):
+                piece = seq[max(0, i - K + 1) if i else 0:i + size]
+                buf.append(piece)
+                n += len(piece) + 1
+                if n >= size:
+                    yield encode(b'N'.join(buf))
+                    buf, n = [], 0
+    if buf:
+        yield encode(b'N'.join(buf))
+
+
+def in_sorted(values: np.ndarray, table: np.ndarray) -> np.ndarray:
+    if not len(table) or not len(values):
+        return np.zeros(len(values), bool)
+    i = np.searchsorted(table, values)
+    i[i == len(table)] = 0
+    return table[i] == values
+
+
+def sampled(canon: np.ndarray, shift: int) -> np.ndarray:
+    """Keep 1 / 2**shift of k-mers, chosen by hash (the same k-mers in every genome)."""
+    if shift <= 0:
+        return np.ones(len(canon), bool)
+    with np.errstate(over='ignore'):
+        h = canon * _HASH
+    return (h >> np.uint64(64 - shift)) == 0
+
+
+def _present_in(table: np.ndarray, paths) -> np.ndarray:
+    """Which k-mers of a sorted `table` occur anywhere in `paths` (streamed; small memory)."""
+    hit = np.zeros(len(table), bool)
+    for codes in fasta_chunks(paths):
+        canon, valid, _f, _c = kmers(codes)
+        canon = canon[valid]
+        sel = in_sorted(canon, table)
+        if sel.any():
+            hit[np.searchsorted(table, canon[sel])] = True
+    return hit
+
+
+# ------------------------------------------------------------------------------------------------ reads
+def read_chunks(paths, max_reads: int = MAX_READS, chunk: int = 50_000):
+    """(codes, starts, ids) for chunks of reads from FASTQ (gz or plain) files; mates of a pair share an id.
+    At most `max_reads` reads in all (split evenly over the files)."""
+    paths = [p for p in paths if p]
+    per = max(1, max_reads // max(1, len(paths)))
+    for path in paths:
+        with _open_reads(path) as fh:
+            seqs, rid, i = [], 0, 0
+            for i, line in enumerate(fh):
+                if i % 4 == 1:
+                    seqs.append(line.rstrip())
+                    if len(seqs) >= chunk:
+                        yield _pack(seqs, rid)
+                        rid += len(seqs)
+                        seqs = []
+                    if rid + len(seqs) >= per:
+                        break
+            if seqs:
+                yield _pack(seqs, rid)
+
+
+class _open_reads:
+    """A FASTQ file (gz or plain), or an http/ftp URL streamed with curl (only the reads needed are fetched)."""
+
+    def __init__(self, path):
+        self.path, self.proc = str(path), None
+
+    def __enter__(self):
+        import subprocess
+        if re.match(r'^(https?|ftp)://', self.path):
+            self.proc = subprocess.Popen(['curl', '-sL', '--retry', '3', self.path], stdout=subprocess.PIPE)
+            self.fh = gzip.GzipFile(fileobj=self.proc.stdout) if self.path.endswith('.gz') else self.proc.stdout
+        else:
+            self.fh = gzip.open(self.path, 'rb') if self.path.endswith('.gz') else open(self.path, 'rb')
+        return self._lines()
+
+    def _lines(self):
+        try:
+            yield from self.fh
+        except (EOFError, OSError):
+            return
+
+    def __exit__(self, *exc):
+        if self.proc:
+            self.proc.kill()
+            self.proc.wait()
+        else:
+            self.fh.close()
+        return False
+
+
+def _pack(seqs: list, first_id: int):
+    lengths = np.fromiter((len(s) + 1 for s in seqs), np.int64, len(seqs))
+    starts = np.concatenate([[0], np.cumsum(lengths)[:-1]])
+    return encode(b'N'.join(seqs) + b'N'), starts, np.arange(first_id, first_id + len(seqs))
+
+
+class Panel:
+    """A loaded k-mer panel (npz)."""
+
+    def __init__(self, path: Path):
+        z = np.load(path, allow_pickle=False)
+        self.path = path
+        self.data = {k: z[k] for k in z.files}
+        self.kmer = self.data['kmer']
+        self.meta = json.loads(str(self.data['meta'])) if 'meta' in self.data else {}
+
+
+_PANELS: dict = {}
+
+
+def panel(name: str) -> Panel | None:
+    p = PANEL_DIR / f'{name}.npz'
+    if not p.exists():
+        return None                                   # not built yet: looked for again on the next check
+    mtime = p.stat().st_mtime
+    if name not in _PANELS or _PANELS[name][0] != mtime:
+        _PANELS[name] = (mtime, Panel(p))             # a rebuilt panel is reloaded by long-running workers
+    return _PANELS[name][1]
+
+
+def scan_reads(paths, panels: dict, max_reads: int = MAX_READS) -> dict:
+    """One pass over the reads; per panel the hits as (read id, panel row) arrays; plus read counts."""
+    hits = {name: ([], []) for name in panels}
+    n_reads, n_bases, lengths = 0, 0, []
+    ids_seen = 0
+    for codes, starts, ids in read_chunks(paths, max_reads):
+        n_reads += len(ids)
+        n_bases += len(codes) - len(ids)
+        if len(lengths) < 2000:
+            lengths.extend(np.diff(np.concatenate([starts, [len(codes)]]))[:2000].tolist())
+        ids_seen = max(ids_seen, int(ids[-1]) + 1)
+        canon, valid, _f, _c = kmers(codes)
+        pos = np.nonzero(valid)[0]
+        canon = canon[pos]
+        for name, pnl in panels.items():
+            sel = in_sorted(canon, pnl.kmer)
+            if sel.any():
+                row = np.searchsorted(pnl.kmer, canon[sel])
+                read = ids[np.searchsorted(starts, pos[sel], side='right') - 1]
+                hits[name][0].append(read)
+                hits[name][1].append(row)
+    out = {name: (np.concatenate(r) if r else np.zeros(0, np.int64),
+                  np.concatenate(w) if w else np.zeros(0, np.int64)) for name, (r, w) in hits.items()}
+    return {'hits': out, 'reads': n_reads, 'fragments': ids_seen, 'bases': n_bases,
+            'read_length': float(np.median(lengths)) - 1 if lengths else None}
+
+
+# ------------------------------------------------------------------------------------------------ panel builds
+#: Classic Toxoplasma typing loci that fall in transcripts (ME49 gene ids); always among the candidate genes.
+TYPING_LOCI = {'TGME49_233460': 'SAG1', 'TGME49_271050': 'SAG2', 'TGME49_308020': 'SAG3',
+               'TGME49_266960': 'BTUB', 'TGME49_275440': 'GRA6'}
+
+
+def _expressed_toxo_genes(n_runs: int = 60, min_tpm: float = 20.0) -> dict:
+    """Median TPM per ME49 gene over salmon_ME49 quantifications of up to `n_runs` runs (one per study first)."""
+    import random
+    runs = sorted(TOXO_STORE.glob('rnaseq/*/*/salmon_ME49/quant.sf.gz'))
+    by_study = {}
+    for q in runs:
+        by_study.setdefault(q.parts[-4], []).append(q)
+    pick = [v[0] for v in by_study.values()]
+    random.Random(126).shuffle(pick)
+    pick = pick[:n_runs]
+    tpm = {}
+    for q in pick:
+        with gzip.open(q, 'rt') as fh:
+            next(fh)
+            for line in fh:
+                f = line.split('\t')
+                tpm.setdefault(f[0].split('-t')[0], []).append(float(f[3]))
+    med = {g: float(np.median(v)) for g, v in tpm.items()}
+    return {g: v for g, v in med.items() if v >= min_tpm}, len(pick)
+
+
+def _single_copy_me49() -> set:
+    """ME49 genes with exactly one syntenic GT1 and one syntenic VEG ortholog (catalogue/strain_ortholog_map_*)."""
+    keep = None
+    for s in ('GT1', 'VEG'):
+        counts, pairs = {}, {}
+        with open(TOXO_STORE / 'catalogue' / f'strain_ortholog_map_{s}.tsv') as fh:
+            for row in csv.DictReader(fh, delimiter='\t'):
+                if row['me49_gene'] and row['rule'] == 'syntenic':
+                    counts[row['me49_gene']] = counts.get(row['me49_gene'], 0) + 1
+        one = {g for g, c in counts.items() if c == 1}
+        keep = one if keep is None else keep & one
+    return keep
+
+
+def _longest_cdna(path, genes: set | None) -> dict:
+    out = {}
+    for name, seq in fasta_records(path):
+        m = re.search(r'gene:(\S+)', name)
+        g = m.group(1) if m else name.split()[0]
+        if genes is not None and g not in genes:
+            continue
+        if len(seq) > len(out.get(g, b'')):
+            out[g] = seq
+    return out
+
+
+def build_snp_panel(name: str, strains: list, cdna: dict, meta: dict) -> dict:
+    """Diagnostic SNP k-mers: candidate keys from `cdna` (gene -> sequence), alleles read from every genome in
+    `strains` [(name, genome path)]. See the module docstring for the site definition."""
+    genes = sorted(cdna)
+    keys, gidx = [], []
+    for gi, g in enumerate(genes):
+        canon, valid, flank_ok, cx = kmers(encode(cdna[g]), lowcomplex=True)
+        ok = valid & flank_ok & cx
+        keys.append(canon[ok] & KEY_MASK)
+        gidx.append(np.full(int(ok.sum()), gi, np.int32))
+    keys, gidx = np.concatenate(keys), np.concatenate(gidx)
+    u, first, cnt = np.unique(keys, return_index=True, return_counts=True)
+    cand, cand_gene = u[cnt == 1], gidx[first[cnt == 1]]
+    log(f'{name}: {len(cand):,} candidate keys in {len(genes):,} genes')
+    alleles = np.full((len(cand), len(strains)), 4, np.uint8)       # 4 missing, 5 more than one copy
+    for si, (sname, path) in enumerate(strains):
+        ks, ms = [], []
+        for codes in fasta_chunks(path):
+            canon, valid, flank_ok, _c = kmers(codes)
+            ok = valid & flank_ok
+            key = canon[ok] & KEY_MASK
+            sel = in_sorted(key, cand)
+            ks.append(key[sel])
+            ms.append(((canon[ok][sel] >> MID) & np.uint64(3)).astype(np.uint8))
+        k_, m_ = np.concatenate(ks), np.concatenate(ms)
+        uk, ui, uc = np.unique(k_, return_index=True, return_counts=True)
+        col = np.where(uc == 1, m_[ui], 5).astype(np.uint8)
+        alleles[np.searchsorted(cand, uk), si] = col
+        log(f'  {sname}: {int((col < 4).sum()):,} single-copy, {int((uc > 1).sum()):,} multi-copy')
+    present = (alleles < 4).sum(1)
+    multi = (alleles == 5).sum(1)
+    distinct = np.zeros(len(cand), np.int8)
+    for a in range(4):
+        distinct += (alleles == a).any(1)
+    need = max(3, int(np.ceil(0.6 * len(strains))))
+    site = (alleles[:, 0] < 4) & (present >= need) & (multi <= 1) & (distinct >= 2)
+    s_key, s_all, s_gene = cand[site], alleles[site], cand_gene[site]
+    s_all[s_all == 5] = 4
+    log(f'{name}: {len(s_key):,} variable single-copy sites')
+    km, ks, ka = [], [], []
+    for a in range(4):
+        has = (s_all == a).any(1)
+        idx = np.nonzero(has)[0]
+        km.append(s_key[idx] | (np.uint64(a) << MID))
+        ks.append(idx.astype(np.int32))
+        ka.append(np.full(len(idx), a, np.uint8))
+    km, ks, ka = np.concatenate(km), np.concatenate(ks), np.concatenate(ka)
+    order = np.argsort(km)
+    km, ks, ka = km[order], ks[order], ka[order]
+    host = _present_in(km, [p for p in HOST_FASTA if p.exists()])
+    log(f'{name}: {int(host.sum()):,} allele k-mers also in host transcripts removed')
+    km, ks, ka = km[~host], ks[~host], ka[~host]
+    meta = {**meta, 'kind': 'snp', 'k': K, 'strains': [s for s, _ in strains], 'n_sites': int(len(s_key)),
+            'n_kmers': int(len(km)), 'n_genes': len(genes), 'built': time.strftime('%Y-%m-%dT%H:%M:%S'),
+            'version': VERSION}
+    np.savez_compressed(PANEL_DIR / f'{name}.npz', kmer=km, site=ks, allele=ka, site_key=s_key,
+                        site_alleles=s_all, site_gene=s_gene, genes=np.array(genes), meta=json.dumps(meta))
+    _save_json(PANEL_DIR / f'{name}.json', meta)
+    return meta
+
+
+def build_containment_panel(name: str, groups: list, exclude: list, shift: int, meta: dict) -> dict:
+    """Group-specific k-mers: every (or 1 / 2**shift, by hash) k-mer of each group's sequences that occurs in no
+    other group and not in `exclude` (host, parasites); low-complexity k-mers removed."""
+    allk, allg, sizes = [], [], {}
+    for gi, (gname, paths) in enumerate(groups):
+        parts = []
+        for codes in fasta_chunks(paths):
+            canon, valid, _f, cx = kmers(codes, lowcomplex=True)
+            keep = valid & cx & sampled(canon, shift)
+            parts.append(np.unique(canon[keep]))
+        u = np.unique(np.concatenate(parts)) if parts else np.zeros(0, np.uint64)
+        allk.append(u)
+        allg.append(np.full(len(u), gi, np.int16))
+        sizes[gname] = int(len(u))
+        log(f'  {gname}: {len(u):,} k-mers')
+    k_, g_ = np.concatenate(allk), np.concatenate(allg)
+    order = np.argsort(k_, kind='stable')
+    k_, g_ = k_[order], g_[order]
+    u, first, cnt = np.unique(k_, return_index=True, return_counts=True)
+    km, kg = u[cnt == 1], g_[first[cnt == 1]]
+    log(f'{name}: {len(km):,} group-specific k-mers ({int((cnt > 1).sum()):,} shared between groups removed)')
+    if exclude:
+        ex = _present_in(km, exclude)
+        km, kg = km[~ex], kg[~ex]
+        log(f'{name}: {int(ex.sum()):,} k-mers shared with host/parasite references removed')
+    specific = {gname: int((kg == gi).sum()) for gi, (gname, _p) in enumerate(groups)}
+    meta = {**meta, 'kind': 'containment', 'k': K, 'groups': [g for g, _ in groups], 'sampling': f'1/{2 ** shift}',
+            'kmers_per_group': specific, 'kmers_before_filter': sizes, 'n_kmers': int(len(km)),
+            'built': time.strftime('%Y-%m-%dT%H:%M:%S'), 'version': VERSION}
+    np.savez_compressed(PANEL_DIR / f'{name}.npz', kmer=km, group=kg, meta=json.dumps(meta))
+    _save_json(PANEL_DIR / f'{name}.json', meta)
+    return meta
+
+
+def _source_file(key: str) -> Path | None:
+    rec = _load_sources().get(key, {})
+    p = rec.get('file')
+    return Path(p) if p and Path(p).exists() else None
+
+
+def build(which: list[str]) -> None:
+    PANEL_DIR.mkdir(parents=True, exist_ok=True)
+    src = _load_sources()
+    if 'toxo' in which:
+        expressed, n_runs = _expressed_toxo_genes()
+        single = _single_copy_me49()
+        genes = (set(expressed) & single) | set(TYPING_LOCI)
+        cdna = _longest_cdna(REFS / 'ME49' / 'Toxoplasma_gondii.GCA000006565v2.cdna.all.fa.gz', genes)
+        strains = [(n, _source_file(f'toxo:{n}')) for n, *_ in TOXO_STRAINS]
+        missing = [n for n, p in strains if p is None]
+        strains = [(n, p) for n, p in strains if p is not None]
+        build_snp_panel('toxo_strains', strains, cdna, {
+            'organism': 'Toxoplasma gondii', 'genes_rule': f'ME49 genes with median TPM >= 20 over salmon_ME49 of '
+            f'{n_runs} runs (one per study) AND one syntenic GT1 + one syntenic VEG ortholog; plus typing loci',
+            'typing_loci': TYPING_LOCI, 'not_obtained': missing,
+            'haplogroups': {n: hg for n, _a, hg, _t, _l in TOXO_STRAINS},
+            'types': {n: t for n, _a, _h, t, _l in TOXO_STRAINS},
+            'sources': {n: src.get(f'toxo:{n}') for n, *_ in TOXO_STRAINS}})
+    if 'pf' in which:
+        cdna = _longest_cdna(REFS / 'Pf3D7' / 'Plasmodium_falciparum.GCA000002765v3.cdna.all.fa.gz', None)
+        strains = [(n, _source_file(f'pf:{n}')) for n, *_ in PF_LINES]
+        missing = [n for n, p in strains if p is None]
+        strains = [(n, p) for n, p in strains if p is not None]
+        build_snp_panel('pf_lines', strains, cdna, {
+            'organism': 'Plasmodium falciparum', 'genes_rule': 'every 3D7 transcript (longest per gene); sites '
+            'single copy in every line', 'not_obtained': missing,
+            'origins': {n: o for n, _a, o, _l in PF_LINES}, 'sources': {n: src.get(f'pf:{n}') for n, *_ in PF_LINES}})
+    if 'species' in which:
+        groups = [(n, [_source_file(f'species:{n}')]) for n, _a, _l in SPECIES if _source_file(f'species:{n}')]
+        build_containment_panel('species', groups, [p for p in HOST_FASTA if p.exists()], 5, {
+            'what': 'one genome per apicomplexan species; k-mers specific to one species, host transcripts removed',
+            'not_obtained': [n for n, _a, _l in SPECIES if not _source_file(f'species:{n}')],
+            'sources': {n: src.get(f'species:{n}') for n, _a, _l in SPECIES}})
+    if 'viruses' in which:
+        groups = [(n, [_source_file(f'virus:{n}')]) for n, _a in VIRUSES if _source_file(f'virus:{n}')]
+        exclude = [p for p in HOST_FASTA if p.exists()] + [
+            p for p in (_source_file('toxo:ME49'), _source_file('pf:3D7')) if p]
+        build_containment_panel('viruses', groups, exclude, 0, {
+            'what': 'virus genomes (every k-mer specific to one virus, absent from human/mouse transcripts, T. gondii '
+                    'ME49 and P. falciparum 3D7)', 'accessions': dict(VIRUSES),
+            'not_obtained': [n for n, _a in VIRUSES if not _source_file(f'virus:{n}')],
+            'sources': {n: src.get(f'virus:{n}') for n, _a in VIRUSES}})
+    if 'mycoplasma' in which:
+        groups = [(n, [_source_file(f'mycoplasma:{n}')]) for n, _f in MYCOPLASMA if _source_file(f'mycoplasma:{n}')]
+        exclude = [p for p in HOST_FASTA if p.exists()] + [
+            p for p in (_source_file('toxo:ME49'), _source_file('pf:3D7')) if p]
+        build_containment_panel('mycoplasma', groups, exclude, 0, {
+            'what': 'Mycoplasma/Acholeplasma RefSeq reference genomes; every k-mer specific to one species and absent '
+                    'from human/mouse transcripts, T. gondii ME49 and P. falciparum 3D7 genomes',
+            'not_obtained': [n for n, _f in MYCOPLASMA if not _source_file(f'mycoplasma:{n}')],
+            'sources': {n: src.get(f'mycoplasma:{n}') for n, _f in MYCOPLASMA}})
+
+
+# ------------------------------------------------------------------------------------------------ calls
+MIN_SITES = 30          # informative sites below which the strain is undetermined
+FIT = 0.03              # a strain fits when the sample differs from it at <= 3 % of compared sites
+WITHIN = 0.01           # strains within 1 point of the closest are reported with it
+MIN_SPECIES_READS = 50  # species-specific reads below which the species is undetermined
+
+
+def call_snp(pnl: Panel, read: np.ndarray, row: np.ndarray) -> dict:
+    """Closest strain from the allele hits of one read sample (see the module docstring)."""
+    d = pnl.data
+    strains = pnl.meta['strains']
+    site, allele = d['site'][row], d['allele'][row]
+    if len(read):
+        key = np.unique(read.astype(np.int64) * (len(d['site_key']) * 4) + site.astype(np.int64) * 4 + allele)
+        site, allele = (key % (len(d['site_key']) * 4)) // 4, key % 4
+    counts = np.zeros((len(d['site_key']), 4), np.int32)
+    np.add.at(counts, (site, allele), 1)
+    total = counts.sum(1)
+    covered = total > 0
+    top = counts.argmax(1)
+    share = np.where(covered, counts.max(1) / np.maximum(total, 1), 0)
+    called = covered & (share >= 0.8)
+    deep = total >= 4
+    second = np.sort(counts, 1)[:, -2]
+    het = deep & (second >= 0.2 * total)
+    out = {'panel': pnl.path.name, 'sites_in_panel': int(len(total)), 'sites_covered': int(covered.sum()),
+           'informative_sites': int(called.sum()), 'allele_reads': int(total.sum()),
+           'two_allele_sites': int(het.sum()), 'deep_sites': int(deep.sum()),
+           'two_allele_fraction': round(float(het.sum() / max(1, deep.sum())), 4)}
+    sa = d['site_alleles']
+    dist = {}
+    for si, s in enumerate(strains):
+        comp = called & (sa[:, si] < 4)
+        n = int(comp.sum())
+        if n:
+            dist[s] = (round(float((top[comp] != sa[comp, si]).sum() / n), 4), n)
+    out['distance'] = {s: {'differs': v[0], 'sites': v[1]} for s, v in sorted(dist.items(), key=lambda x: x[1][0])}
+    if out['informative_sites'] < MIN_SITES or not dist:
+        out.update(call='undetermined', closest=None, reason=f'{out["informative_sites"]} informative sites '
+                   f'(< {MIN_SITES})')
+        return out
+    ranked = sorted(dist.items(), key=lambda x: x[1][0])
+    best, (bd, bn) = ranked[0]
+    within = [s for s, (dd, _n) in ranked if dd <= bd + WITHIN]
+    out.update(closest=best, closest_differs=bd, within=within,
+               runner_up=ranked[len(within)][0] if len(ranked) > len(within) else None,
+               runner_up_differs=ranked[len(within)][1][0] if len(ranked) > len(within) else None)
+    # best two-strain mosaic: share of called sites carrying either strain's allele
+    cand = [s for s, _ in ranked[:8]]
+    idx = {s: strains.index(s) for s in cand}
+    best_pair, best_cov = None, 0.0
+    cs = np.nonzero(called)[0]
+    for i, a in enumerate(cand):
+        for b in cand[i + 1:]:
+            ia, ib = idx[a], idx[b]
+            ok = (sa[cs, ia] < 4) & (sa[cs, ib] < 4)
+            if ok.sum() < MIN_SITES:
+                continue
+            t = top[cs][ok]
+            cov = float(((t == sa[cs, ia][ok]) | (t == sa[cs, ib][ok])).mean())
+            if cov > best_cov:
+                best_pair, best_cov = (a, b), cov
+    out['best_pair'] = list(best_pair) if best_pair else None
+    out['best_pair_explains'] = round(best_cov, 4)
+    if bd <= FIT and out['two_allele_fraction'] < 0.2:
+        out['call'] = 'strain'
+        out['confidence'] = 'high' if (out['runner_up_differs'] or 1) - bd >= 0.05 and bn >= 100 else 'moderate'
+    elif out['two_allele_fraction'] >= 0.2:
+        out['call'] = 'mixed'
+        out['reason'] = f'{out["two_allele_fraction"]:.0%} of deep sites carry two alleles (mixed infection)'
+    else:
+        out['call'] = 'mixed'
+        out['reason'] = (f'no sequenced strain fits (closest {best} differs at {bd:.1%}); recombinant/atypical' +
+                         (f', best pair {best_pair[0]}+{best_pair[1]} explains {best_cov:.1%}' if best_pair else ''))
+    return out
+
+
+VIRUS_MIN_READS = 10
+
+
+def _kmers_seen(pnl: Panel, row: np.ndarray) -> dict:
+    """Share of each group's panel k-mers seen at least once: a genome-coverage proxy."""
+    g = pnl.data['group']
+    tot = np.bincount(g, minlength=len(pnl.meta['groups']))
+    seen = np.bincount(g[np.unique(row)], minlength=len(tot)) if len(row) else np.zeros(len(tot), int)
+    return {pnl.meta['groups'][i]: round(float(seen[i] / tot[i]), 4) for i in range(len(tot)) if seen[i]}
+
+
+def call_containment(pnl: Panel, read: np.ndarray, row: np.ndarray, fragments: int) -> dict:
+    """Reads per group: a read counts for a group when >= 2 of its k-mers hit that group and none another."""
+    groups = pnl.meta['groups']
+    g = pnl.data['group'][row].astype(np.int64)
+    out = {'panel': pnl.path.name, 'fragments': int(fragments)}
+    if not len(read):
+        out['reads'] = {}
+        return out
+    key = read.astype(np.int64) * len(groups) + g
+    uk, cnt = np.unique(key, return_counts=True)
+    r_, g_ = uk // len(groups), uk % len(groups)
+    n_groups = np.bincount(np.searchsorted(np.unique(r_), r_))
+    ur = np.unique(r_)
+    single = n_groups == 1
+    good = single[np.searchsorted(ur, r_)] & (cnt >= 2)
+    per = np.bincount(g_[good], minlength=len(groups))
+    out['reads'] = {groups[i]: int(per[i]) for i in np.argsort(-per) if per[i]}
+    out['ambiguous_reads'] = int((~single).sum())
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ labels
+_TOXO_LABELS = [
+    ('I', r'(?<![A-Za-z])RH(?![A-Z])|(?<![A-Za-z])GT-?1(?!\d)|\bGT1\b|\bType[- ]?I\b(?!I)|\btype[- ]?1\b|\bENT\b'),
+    ('II', r'(?<![A-Za-z])ME-?49|\b[Pp]ru(?:gniaud)?\b|\bPRU|\bPru[A-Zd]|\bPLK\b|\bPTG\b|\b76K\b|\b[Tt]ype[- ]?II\b(?!I)'
+           r'|\btype[- ]?2\b'),
+    ('III', r'\bVEG\b|\bCTG\b|\bCEP\b|\b[Tt]ype[- ]?III\b|\btype[- ]?3\b'),
+    ('atypical', r'\b(?:MAS|RUB|FOU|CAST|[Pp]89|VAND|COUG|ARI|TgCatPRC2|TgCATBr\d+|TgCatBr\d+|GUY-\w+|TgCkUg\d|'
+                 r'Chinese ?1|haplogroup ?1[2-6])\b'),
+]
+_PF_LABELS = r'\b(3D7|NF54|Dd2|DD2|HB3|7G8|IT4?|FCR3|W2|GB4|K1|D10|NF135|CS2|FCB)\b'
+
+
+def _curated_labels() -> dict:
+    """catalogue/strain_reference.tsv of instruction 123 (one row per run) when present."""
+    if not LABELS.exists():
+        return {}
+    with open(LABELS) as fh:
+        return {r['run_accession']: r for r in csv.DictReader(fh, delimiter='\t')}
+
+
+def label_of(row: dict | None, organism: str) -> dict:
+    """The metadata label: the curated table first, else the sample text of the plan row."""
+    row = row or {}
+    run = row.get('run_accession', '')
+    cur = _curated_labels().get(run) if run else None
+    if cur and cur.get('strain_type'):
+        t = re.sub(r'\s*\(indirect\)', '', cur['strain_type'].replace('type ', '').replace('Type ', '')).strip()
+        if t not in ('I', 'II', 'III', 'atypical'):
+            t = None                                  # 'unstated' / 'not applicable': no strain to compare with
+        return {'source': 'catalogue/strain_reference.tsv', 'strain': cur.get('strain', ''), 'type': t,
+                'curated_type': cur['strain_type'], 'decision': cur.get('decision', '')}
+    if row.get('strain_type'):
+        return {'source': 'plan row', 'strain': row.get('strain', ''), 'type': row['strain_type']}
+    text = ' '.join(str(row.get(k, '')) for k in ('strain', 'sample_title', 'sample_alias', 'experiment_title',
+                                                  'study_title', 'sample_description') if row.get(k))
+    out = {'source': 'sample text', 'text': text[:300], 'species': ORGANISM_SPECIES.get(organism)}
+    if organism == 'toxoplasma':
+        found = [t for t, pat in _TOXO_LABELS if re.search(pat, text)]
+        out['type'] = found[0] if len(found) == 1 else None
+        if len(found) > 1:
+            out['note'] = f'conflicting strain words: {found}'
+    elif organism == 'pf':
+        m = re.findall(_PF_LABELS, text)
+        out['strain'] = m[0].upper() if len(set(x.upper() for x in m)) == 1 else None
+    return out
+
+
+def _toxo_type(strain: str) -> str:
+    return next((t for n, _a, _h, t, _l in TOXO_STRAINS if n == strain), '')
+
+
+def strain_status(call: dict, label: dict, organism: str) -> tuple[str, str]:
+    if not call or call.get('call') == 'undetermined':
+        return 'undetermined', (call or {}).get('reason', 'no strain panel')
+    if organism == 'toxoplasma':
+        want = (label or {}).get('type')
+        if not want:
+            return 'unlabelled', 'no strain in the metadata'
+        if call['call'] == 'mixed':
+            return ('match', 'atypical label, mixed/recombinant call') if want == 'atypical' else (
+                'mismatch', f'label type {want}, data {call.get("reason")}')
+        types = {_toxo_type(s) for s in call['within']}
+        if want in types:
+            return 'match', f'label type {want}; closest {call["closest"]} ({_toxo_type(call["closest"])})'
+        return 'mismatch', f'label type {want}; data closest {call["closest"]} (type {"/".join(sorted(types))})'
+    if organism == 'pf':
+        want = (label or {}).get('strain')
+        if not want:
+            return 'unlabelled', 'no line in the metadata'
+        ok = PF_EQUIVALENT.get(want.upper(), {want})
+        if call['call'] == 'strain' and set(call['within']) & ok:
+            return 'match', f'label {want}; closest {call["closest"]}'
+        if want.upper() not in PF_EQUIVALENT:
+            return 'unlabelled', f'label {want} has no sequenced genome in the panel'
+        return 'mismatch', f'label {want}; data {call.get("closest")} ({call["call"]})'
+    return 'undetermined', 'no strain panel for this organism'
+
+
+def species_status(sp: dict, organism: str) -> tuple[str, str, str | None]:
+    reads = sp.get('reads', {})
+    tot = sum(reads.values())
+    if tot < MIN_SPECIES_READS:
+        return 'undetermined', f'{tot} species-specific reads (< {MIN_SPECIES_READS})', None
+    top, n = next(iter(reads.items()))
+    share = n / tot
+    sp['top'], sp['top_share'] = top, round(share, 4)
+    want = ORGANISM_SPECIES.get(organism)
+    if share < 0.8:
+        return ('mismatch' if want and reads.get(want, 0) / tot < 0.5 else 'match'), \
+            f'mixed species: {", ".join(f"{k} {v / tot:.0%}" for k, v in list(reads.items())[:3])}', top
+    if want is None:
+        return 'unlabelled', f'{top} ({share:.0%})', top
+    return ('match' if top == want else 'mismatch'), f'{top} ({share:.0%} of {tot} species-specific reads)', top
+
+
+def myco_status(m: dict, reads: int) -> tuple[str, float, str | None]:
+    n = sum(m.get('reads', {}).values())
+    rpm = 1e6 * n / reads if reads else 0.0
+    top = next(iter(m.get('reads', {})), None)
+    if reads < MYCO_MIN_READS:
+        return 'undetermined', round(rpm, 2), top
+    return ('contaminated' if rpm >= MYCO_CONTAMINATED else 'trace' if rpm >= MYCO_TRACE else 'clean'), round(rpm, 2), top
+
+
+# ------------------------------------------------------------------------------------------------ mapping rates
+def mapping_rates(run_dir) -> dict:
+    """Mapping rates the run's own quantifications recorded: salmon percent_mapped, kallisto p_pseudoaligned."""
+    out = {}
+    if not run_dir:
+        return out
+    for base in (Path(run_dir), Path(run_dir) / 'own_strain'):
+        for d in sorted(base.glob('salmon_*')):
+            mi = d / 'aux_info' / 'meta_info.json'
+            if mi.exists():
+                j = json.loads(mi.read_text())
+                out.setdefault(d.name[7:], {})['salmon_percent_mapped'] = round(j.get('percent_mapped', 0), 3)
+                out[d.name[7:]]['salmon_num_mapped'] = j.get('num_mapped')
+        for d in sorted(base.glob('kallisto_*')):
+            ri = d / 'run_info.json'
+            if ri.exists():
+                j = json.loads(ri.read_text())
+                out.setdefault(d.name[9:], {})['kallisto_p_pseudoaligned'] = j.get('p_pseudoaligned')
+                out[d.name[9:]]['kallisto_n_pseudoaligned'] = j.get('n_pseudoaligned')
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ the hook
+def check_reads(fastq_paths, organism: str = 'toxoplasma', run_dir=None, row: dict | None = None,
+                out: str | None = None, max_reads: int = MAX_READS) -> dict:
+    """Every read check on a run's FASTQ while it exists; writes <run_dir>/strain_check.json (or `out`).
+    Called by the quant/chromatin workers after quantification and before the reads are deleted. Never raises:
+    an error is written into strain_check.json (status 'error') so the worker continues and deletes the reads."""
+    try:
+        return _check_reads(fastq_paths, organism, run_dir, row, out, max_reads)
+    except Exception as e:                                  # recorded, never fails the run
+        import traceback
+        res = {'run': (row or {}).get('run_accession') or (Path(run_dir).name if run_dir else None),
+               'study': (row or {}).get('study'), 'organism': organism, 'version': VERSION, 'source': 'reads',
+               'checked': time.strftime('%Y-%m-%dT%H:%M:%S'), 'status': 'error', 'error': repr(e)[:500],
+               'traceback': traceback.format_exc()[-2000:]}
+        dest = Path(out) if out else (Path(run_dir) / 'strain_check.json' if run_dir else None)
+        try:
+            if dest:
+                _save_json(dest, res)
+        except Exception:
+            pass
+        return res
+
+
+def _check_reads(fastq_paths, organism, run_dir, row, out, max_reads) -> dict:
+    t0 = time.time()
+    organism = (organism or 'toxoplasma').lower()
+    names = ['species', 'mycoplasma', 'viruses'] + (['toxo_strains'] if organism == 'toxoplasma' else
+                                         ['pf_lines'] if organism == 'pf' else [])
+    panels = {n: panel(n) for n in names}
+    panels = {n: p for n, p in panels.items() if p is not None}
+    scan = scan_reads([str(p) for p in fastq_paths], panels, max_reads)
+    row = row or {}
+    res = {'run': row.get('run_accession') or (Path(run_dir).name if run_dir else None),
+           'study': row.get('study'), 'organism': organism, 'version': VERSION,
+           'checked': time.strftime('%Y-%m-%dT%H:%M:%S'), 'source': 'reads',
+           'reads_sampled': scan['reads'], 'fragments_sampled': scan['fragments'], 'bases_sampled': scan['bases'],
+           'read_length_median': scan['read_length'],
+           'library': {k: row.get(k) for k in ('library_strategy', 'library_selection', 'library_source',
+                                               'library_layout') if row.get(k)},
+           'panels': {n: {'file': str(p.path), 'built': p.meta.get('built')} for n, p in panels.items()}}
+    label = label_of(row, organism)
+    res['label'] = label
+    if 'species' in panels:
+        sp = call_containment(panels['species'], *scan['hits']['species'], scan['fragments'])
+        st, why, top = species_status(sp, organism)
+        res['species'] = {**sp, 'status': st, 'evidence': why, 'called': top}
+    else:
+        res['species'] = {'status': 'not checked', 'evidence': 'species panel not built'}
+    if 'mycoplasma' in panels:
+        my = call_containment(panels['mycoplasma'], *scan['hits']['mycoplasma'], scan['fragments'])
+        st, rpm, top = myco_status(my, scan['fragments'])
+        res['mycoplasma'] = {**my, 'status': st, 'reads_per_million': rpm, 'top_species': top,
+                             'thresholds': {'contaminated_rpm': MYCO_CONTAMINATED, 'trace_rpm': MYCO_TRACE,
+                                            'min_reads': MYCO_MIN_READS},
+                             'sensitivity_note': 'poly(A) selection lowers sensitivity (few mycoplasma RNAs are '
+                                                 'polyadenylated); total RNA / DNA libraries are most sensitive'}
+    else:
+        res['mycoplasma'] = {'status': 'not checked', 'evidence': 'mycoplasma panel not built'}
+    if 'viruses' in panels:
+        vi = call_containment(panels['viruses'], *scan['hits']['viruses'], scan['fragments'])
+        vi['reads_per_million'] = {v: round(1e6 * n / max(1, scan['fragments']), 2) for v, n in vi['reads'].items()}
+        vi['genome_kmers_seen'] = _kmers_seen(panels['viruses'], scan['hits']['viruses'][1])
+        vi['detected'] = [v for v, n in vi['reads'].items() if n >= VIRUS_MIN_READS]
+        vi['status'] = 'detected' if vi['detected'] else 'trace' if vi['reads'] else 'not detected'
+        vi['rule'] = f'detected: >= {VIRUS_MIN_READS} reads with >= 2 virus-specific k-mers and none of another group'
+        res['viruses'] = vi
+    else:
+        res['viruses'] = {'status': 'not checked', 'evidence': 'virus panel not built'}
+    sname = 'toxo_strains' if organism == 'toxoplasma' else 'pf_lines' if organism == 'pf' else None
+    if sname and sname in panels:
+        c = call_snp(panels[sname], *scan['hits'][sname])
+        if organism == 'toxoplasma' and c.get('closest'):
+            c['haplogroup'] = panels[sname].meta.get('haplogroups', {}).get(c['closest'])
+            c['type'] = _toxo_type(c['closest'])
+            c['type_distance'] = {t: c['distance'].get(s, {}).get('differs') for t, s in
+                                  (('I', 'GT1'), ('II', 'ME49'), ('III', 'VEG'))}
+        st, why = strain_status(c, label, organism)
+        res['strain'] = {**c, 'status': st, 'evidence': why}
+    else:
+        res['strain'] = {'status': 'not applicable', 'evidence': f'no strain panel for {organism}'}
+    res['mapping'] = mapping_rates(run_dir)
+    sts = [res['species'].get('status'), res['strain'].get('status')]
+    res['status'] = 'mismatch' if 'mismatch' in sts else 'match' if 'match' in sts else 'undetermined'
+    res['seconds'] = round(time.time() - t0, 1)
+    dest = Path(out) if out else (Path(run_dir) / 'strain_check.json' if run_dir else None)
+    if dest:
+        _save_json(dest, res)
+    return res
+
+
+# ------------------------------------------------------------------------------------------------ results
+def summary(res: dict) -> dict:
+    """One flat row of a check (the results table)."""
+    st, sp, my = res.get('strain', {}), res.get('species', {}), res.get('mycoplasma', {})
+    lab = res.get('label', {}) or {}
+    return {
+        'run': res.get('run'), 'study': res.get('study'), 'organism': res.get('organism'), 'source': res.get('source'),
+        'label': lab.get('strain') or lab.get('type') or '', 'label_type': lab.get('type') or '',
+        'label_source': lab.get('source', ''),
+        'called': st.get('closest') or '', 'called_within': ','.join(st.get('within') or []),
+        'haplogroup': st.get('haplogroup') or '', 'called_type': st.get('type') or '', 'call': st.get('call', ''),
+        'differs': st.get('closest_differs', ''), 'informative_sites': st.get('informative_sites', ''),
+        'two_allele_fraction': st.get('two_allele_fraction', ''), 'confidence': st.get('confidence', ''),
+        'strain_status': st.get('status', ''), 'strain_evidence': st.get('evidence', ''),
+        'species_called': sp.get('called') or '', 'species_share': sp.get('top_share', ''),
+        'species_status': sp.get('status', ''),
+        'mycoplasma_rpm': my.get('reads_per_million', ''), 'mycoplasma_top': my.get('top_species') or '',
+        'mycoplasma_status': my.get('status', ''),
+        'viruses_detected': ','.join(res.get('viruses', {}).get('detected') or []),
+        'virus_rpm': ';'.join(f'{k}={v}' for k, v in (res.get('viruses', {}).get('reads_per_million') or {}).items()),
+        'reads_sampled': res.get('reads_sampled', ''),
+        'status': res.get('status', ''), 'checked': res.get('checked', ''), 'version': res.get('version', '')}
+
+
+def _ena_fastq(run: str) -> list:
+    url = (f'https://www.ebi.ac.uk/ena/portal/api/filereport?accession={run}&result=read_run'
+           f'&fields=run_accession,fastq_ftp,sample_title,library_layout,library_strategy,library_selection')
+    rows = list(csv.DictReader(io.StringIO(_get(url).decode()), delimiter='\t'))
+    if not rows or not rows[0].get('fastq_ftp'):
+        return [], {}
+    r = rows[0]
+    files = [f for f in r['fastq_ftp'].split(';') if f]
+    if len(files) == 3:                                  # unpaired leftovers + the two mates
+        files = files[1:]
+    return ['https://' + f for f in files], r
+
+
+def validate(set_path: Path, out_dir: Path, max_reads: int = MAX_READS) -> dict:
+    """Stream the first reads of known runs from ENA, check them and score the calls against the truth."""
+    spec = json.loads(set_path.read_text())
+    out_dir.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for e in spec['runs']:
+        dest = out_dir / f'{e["run"]}_{e.get("organism", "toxoplasma")}.json'
+        if dest.exists():
+            res = json.loads(dest.read_text())
+        else:
+            try:
+                urls, meta = _ena_fastq(e['run'])
+                if not urls:
+                    log(f'{e["run"]}: no FASTQ at ENA')
+                    continue
+                row = {'run_accession': e['run'], 'study': e.get('study'), 'sample_title': e.get('label', ''),
+                       **{k: meta.get(k) for k in ('library_layout', 'library_strategy', 'library_selection')}}
+                res = check_reads(urls, e.get('organism', 'toxoplasma'), row=row, out=str(dest), max_reads=max_reads)
+            except Exception as ex:
+                log(f'{e["run"]}: FAILED {ex}')
+                continue
+        st = res.get('strain', {})
+        called_types = {_toxo_type(x) for x in st.get('within') or []} if e.get('organism', 'toxoplasma') == 'toxoplasma' \
+            else set(st.get('within') or [])
+        verdict = ''
+        if e.get('expect_type'):
+            want = e['expect_type']
+            if want == 'undetermined':
+                verdict = 'correct' if st.get('call') in ('undetermined', None) else 'wrong'
+            elif want == 'atypical':
+                verdict = 'correct' if st.get('call') == 'mixed' or (called_types and called_types <= {'atypical'}) \
+                    else 'undetermined' if st.get('call') == 'undetermined' else 'wrong'
+            else:
+                verdict = 'correct' if st.get('call') == 'strain' and want in called_types else \
+                    'undetermined' if st.get('call') == 'undetermined' else 'wrong'
+        if e.get('expect_line'):
+            ok = PF_EQUIVALENT.get(e['expect_line'].upper(), {e['expect_line']})
+            verdict = 'correct' if st.get('call') == 'strain' and set(st.get('within') or []) & ok else \
+                'undetermined' if st.get('call') == 'undetermined' else 'wrong'
+        sv = ''
+        if e.get('expect_strain'):
+            sv = 'exact' if e['expect_strain'] in (st.get('within') or []) else 'other'
+        spv = ''
+        if e.get('expect_species'):
+            spv = 'correct' if res.get('species', {}).get('called') == e['expect_species'] else \
+                'undetermined' if res.get('species', {}).get('status') == 'undetermined' else 'wrong'
+        myv = ''
+        if e.get('expect_mycoplasma'):
+            got = res.get('mycoplasma', {}).get('status')
+            myv = 'correct' if (got == 'contaminated') == (e['expect_mycoplasma'] == 'contaminated') else 'wrong'
+        rows.append({**summary(res), 'truth': e.get('label', ''), 'expect_type': e.get('expect_type') or e.get(
+            'expect_line', ''), 'type_verdict': verdict, 'expect_strain': e.get('expect_strain', ''),
+            'strain_verdict': sv, 'expect_species': e.get('expect_species', ''), 'species_verdict': spv,
+            'expect_mycoplasma': e.get('expect_mycoplasma', ''), 'mycoplasma_verdict': myv})
+        log(f'{e["run"]} {e.get("label", "")}: {st.get("call")} {st.get("closest")} ({st.get("closest_differs")}, '
+            f'{st.get("informative_sites")} sites) -> {verdict} {sv}; species {res.get("species", {}).get("called")}; '
+            f'myco {res.get("mycoplasma", {}).get("reads_per_million")} rpm')
+    _write_tsv(out_dir / 'validation.tsv', rows)
+    score = {}
+    for col in ('type_verdict', 'strain_verdict', 'species_verdict', 'mycoplasma_verdict'):
+        vals = [r[col] for r in rows if r[col]]
+        score[col] = {v: vals.count(v) for v in sorted(set(vals))}
+    _save_json(out_dir / 'validation_summary.json', {'runs': len(rows), 'score': score,
+                                                     'max_reads': max_reads, 'when': time.strftime('%F %T')})
+    log(json.dumps(score))
+    return score
+
+
+def _gene_reads(run_dir: Path, ref: str, tx2gene: dict, to_me49: dict | None) -> dict:
+    q = run_dir / f'salmon_{ref}' / 'quant.sf.gz'
+    out = {}
+    with gzip.open(q, 'rt') as fh:
+        next(fh)
+        for line in fh:
+            f = line.rstrip('\n').split('\t')
+            g = tx2gene.get(f[0]) or f[0].split('-t')[0]
+            if to_me49 is not None:
+                g = to_me49.get(g)
+                if not g:
+                    continue
+            out[g] = out.get(g, 0.0) + float(f[4])
+    return out
+
+
+def _tx2gene(ref: str) -> dict:
+    with open(REFS / ref / 'tx2gene.tsv') as fh:
+        return dict(line.rstrip('\n').split('\t')[:2] for line in fh if '\t' in line)
+
+
+def _to_me49(strain: str) -> dict:
+    with open(TOXO_STORE / 'catalogue' / f'strain_ortholog_map_{strain}.tsv') as fh:
+        return {r['strain_gene']: r['me49_gene'] for r in csv.DictReader(fh, delimiter='\t')
+                if r['me49_gene'] and r['rule'] in ('syntenic', 'syntenic_tiebreak')}
+
+
+def mapping_scores(run_dir: Path, divergence: dict, maps: dict) -> dict | None:
+    """Self-normalised strain evidence from a run's kept salmon tables (no reads needed): per ME49 gene the log
+    ratio of reads assigned against GT1 (VEG) and against ME49; score = median ratio over genes where GT1 (VEG)
+    differs from ME49 at >= 2 panel sites minus the median over genes with no difference. A type I sample loses
+    reads against ME49 in divergent genes (score > 0 for GT1); a type II sample the reverse."""
+    try:
+        me = _gene_reads(run_dir, 'ME49', maps['ME49'], None)
+        res = {}
+        for s in ('GT1', 'VEG'):
+            other = _gene_reads(run_dir, s, maps[s], maps[f'{s}_to_me49'])
+            div, same = [], []
+            for g, d in divergence[s].items():
+                a, b = me.get(g, 0.0), other.get(g, 0.0)
+                if a + b < 50:
+                    continue
+                lr = float(np.log((b + 1) / (a + 1)))
+                (div if d >= 2 else same if d == 0 else []).append(lr)
+            if len(div) < 20 or len(same) < 20:
+                return None
+            res[s] = {'score': round(float(np.median(div) - np.median(same)), 4), 'divergent_genes': len(div),
+                      'control_genes': len(same)}
+        return res
+    except (FileNotFoundError, KeyError, StopIteration):
+        return None
+
+
+def existing() -> list:
+    """The weaker check for runs whose reads are gone: mapping_scores() of every run with salmon_ME49 + GT1 + VEG,
+    classified by nearest centroid of the curated labelled runs (leave-one-study-out accuracy recorded)."""
+    pnl = panel('toxo_strains')
+    if pnl is None:
+        raise SystemExit('toxo_strains panel not built')
+    strains = pnl.meta['strains']
+    sa, genes, sg = pnl.data['site_alleles'], pnl.data['genes'], pnl.data['site_gene']
+    divergence = {}
+    for s in ('GT1', 'VEG'):
+        i, j = strains.index('ME49'), strains.index(s)
+        both = (sa[:, i] < 4) & (sa[:, j] < 4)
+        d = np.bincount(sg[both], weights=(sa[both, i] != sa[both, j]), minlength=len(genes))
+        n = np.bincount(sg[both], minlength=len(genes))
+        divergence[s] = {str(genes[k]): int(d[k]) for k in range(len(genes)) if n[k]}
+    maps = {'ME49': _tx2gene('ME49'), 'GT1': _tx2gene('GT1'), 'VEG': _tx2gene('VEG'),
+            'GT1_to_me49': _to_me49('GT1'), 'VEG_to_me49': _to_me49('VEG')}
+    plan = {}
+    with open(TOXO_STORE / 'catalogue' / 'plan.jsonl') as fh:
+        for line in fh:
+            r = json.loads(line)
+            plan[r['run_accession']] = r
+    rows = []
+    for d in sorted(TOXO_STORE.glob('rnaseq/*/*/salmon_VEG')):
+        run_dir = d.parent
+        sc_ = mapping_scores(run_dir, divergence, maps)
+        if sc_ is None:
+            continue
+        row = plan.get(run_dir.name, {'run_accession': run_dir.name, 'study': run_dir.parent.name})
+        lab = label_of(row, 'toxoplasma')
+        rows.append({'run': run_dir.name, 'study': run_dir.parent.name, 'x': (sc_['GT1']['score'], sc_['VEG']['score']),
+                     'genes': sc_['GT1']['divergent_genes'], 'label': lab})
+    X = np.array([r['x'] for r in rows])
+    L = np.array([r['label'].get('type') or '' for r in rows], dtype=object)
+    S = np.array([r['study'] for r in rows])
+    types = ('I', 'II', 'III')
+
+    def fit(mask):
+        c = {t: np.median(X[mask & (L == t)], 0) for t in types if (mask & (L == t)).sum() >= 3}
+        sd = X[mask & np.isin(L, types)].std(0) + 1e-9
+        return c, sd
+
+    def predict(x, c, sd):
+        dd = sorted((float(np.sqrt((((x - v) / sd) ** 2).sum())), t) for t, v in c.items())
+        return dd[0][1], (dd[1][0] - dd[0][0]) if len(dd) > 1 else 0.0
+
+    ok = tot = 0
+    loso = {}
+    for st in sorted(set(S)):
+        te = (S == st) & np.isin(L, types)
+        if not te.any():
+            continue
+        c, sd = fit((S != st))
+        for k in np.nonzero(te)[0]:
+            p, _m = predict(X[k], c, sd)
+            loso[k] = p
+            ok += p == L[k]
+            tot += 1
+    c, sd = fit(np.ones(len(S), bool))
+    acc = ok / max(1, tot)
+    out = []
+    for k, r in enumerate(rows):
+        p, margin = predict(X[k], c, sd)
+        call = p if margin >= 1.0 else 'undetermined'
+        want = r['label'].get('type')
+        status = ('undetermined' if call == 'undetermined' else 'unlabelled' if not want else
+                  'match' if want == call or (want == 'atypical') else 'mismatch')
+        if want == 'atypical':
+            status = 'undetermined'                      # three references cannot place an atypical strain
+        out.append({'run': r['run'], 'study': r['study'], 'organism': 'toxoplasma', 'source': 'mapping_rate',
+                    'label': r['label'].get('strain') or r['label'].get('type') or '', 'label_type': want or '',
+                    'label_source': r['label'].get('source', ''), 'called_type': call, 'call': 'type (weak)',
+                    'score_GT1': r['x'][0], 'score_VEG': r['x'][1], 'divergent_genes': r['genes'],
+                    'margin': round(margin, 2), 'strain_status': status, 'status': status,
+                    'strain_evidence': f'mapping-rate check (weak): GT1 score {r["x"][0]}, VEG score {r["x"][1]}; '
+                                       f'leave-one-study-out accuracy {acc:.0%} on {tot} labelled runs',
+                    'checked': time.strftime('%Y-%m-%dT%H:%M:%S'), 'version': VERSION})
+    _write_tsv(TOXO_STORE / 'catalogue' / 'strain_check_mapping_rate.tsv', out)
+    _save_json(PANEL_DIR / 'mapping_rate_model.json', {
+        'centroids': {t: v.tolist() for t, v in c.items()}, 'sd': sd.tolist(), 'loso_accuracy': acc,
+        'loso_runs': tot, 'runs': len(out), 'margin_rule': 'call when the 2nd centroid is >= 1 sd-unit further',
+        'confusion': {f'{L[k]}->{p}': sum(1 for kk, pp in loso.items() if L[kk] == L[k] and pp == p)
+                      for k, p in loso.items()}})
+    log(f'mapping-rate check: {len(out)} runs, leave-one-study-out accuracy {acc:.1%} ({ok}/{tot})')
+    return out
+
+
+def _write_tsv(path: Path, rows: list) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cols = list(rows[0]) if rows else ['run']
+    for r in rows:
+        cols += [c for c in r if c not in cols]
+    tmp = path.with_suffix('.tmp')
+    with open(tmp, 'w', newline='') as fh:
+        w = csv.DictWriter(fh, cols, delimiter='\t', extrasaction='ignore')
+        w.writeheader()
+        w.writerows(rows)
+    tmp.replace(path)
+
+
+def table() -> list:
+    """Collect every strain_check.json (Toxoplasma + Plasmodium stores, RNA and chromatin) and the mapping-rate
+    calls of runs without reads into catalogue/strain_check.tsv. Nothing is dropped; mismatches are flagged."""
+    rows, seen = [], set()
+    for store in (TOXO_STORE, PF_STORE):
+        for pat in ('rnaseq/*/*/strain_check.json', 'chromatin/*/*/strain_check.json',
+                    'chromatin/*/runs/*/strain_check.json'):
+            for f in sorted(store.glob(pat)):
+                try:
+                    res = json.loads(f.read_text())
+                except Exception:
+                    continue
+                r = summary(res)
+                r['run'] = r['run'] or f.parent.name
+                r['study'] = r['study'] or f.parent.parent.name
+                r['modality'] = 'chromatin' if 'chromatin' in f.parts else 'rna'
+                r['file'] = str(f)
+                rows.append(r)
+                seen.add(r['run'])
+    mr = TOXO_STORE / 'catalogue' / 'strain_check_mapping_rate.tsv'
+    if mr.exists():
+        with open(mr) as fh:
+            for r in csv.DictReader(fh, delimiter='\t'):
+                if r['run'] not in seen:
+                    rows.append({**r, 'modality': 'rna'})
+    _write_tsv(RESULTS, rows)
+    mism = [r for r in rows if r.get('status') == 'mismatch' or r.get('mycoplasma_status') == 'contaminated']
+    _write_tsv(RESULTS.with_name('strain_check_flags.tsv'), mism)
+    log(progress_line(rows))
+    return rows
+
+
+def progress_line(rows: list | None = None) -> str:
+    if rows is None:
+        if not RESULTS.exists():
+            return 'Strain check: 0 checked, 0 mismatches, 0 mycoplasma'
+        with open(RESULTS) as fh:
+            rows = list(csv.DictReader(fh, delimiter='\t'))
+    reads = [r for r in rows if r.get('source') == 'reads']
+    weak = [r for r in rows if r.get('source') == 'mapping_rate']
+    mism = sum(r.get('status') == 'mismatch' for r in rows)
+    myco = sum(r.get('mycoplasma_status') == 'contaminated' for r in rows)
+    return (f'Strain check: {len(rows)} checked ({len(reads)} from reads, {len(weak)} mapping-rate only), '
+            f'{mism} mismatches, {myco} mycoplasma')
+
+
+# ------------------------------------------------------------------------------------------------ CLI
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    sub = p.add_subparsers(dest='cmd', required=True)
+    f = sub.add_parser('fetch')
+    f.add_argument('--kind', nargs='*', choices=['toxo', 'pf', 'species', 'mycoplasma', 'virus'])
+    b = sub.add_parser('build')
+    b.add_argument('--panel', nargs='*', default=['mycoplasma', 'viruses', 'species', 'toxo', 'pf'],
+                   choices=['mycoplasma', 'viruses', 'species', 'toxo', 'pf'])
+    r = sub.add_parser('reads')
+    r.add_argument('fastq', nargs='+')
+    r.add_argument('--organism', default='toxoplasma')
+    r.add_argument('--run-dir')
+    r.add_argument('--row', help='plan row as JSON (label text)')
+    r.add_argument('--out')
+    r.add_argument('--max-reads', type=int, default=MAX_READS)
+    v = sub.add_parser('validate')
+    v.add_argument('--set', default=str(Path(__file__).with_name('strain_check_validation.json')))
+    v.add_argument('--max-reads', type=int, default=MAX_READS)
+    v.add_argument('--out', default=str(PANEL_DIR / 'validation'))
+    sub.add_parser('existing')
+    sub.add_parser('table')
+    sub.add_parser('progress')
+    a = p.parse_args(argv)
+    if a.cmd == 'fetch':
+        fetch(a.kind)
+    elif a.cmd == 'build':
+        build(a.panel)
+    elif a.cmd == 'reads':
+        row = json.loads(a.row) if a.row else None
+        res = check_reads(a.fastq, a.organism, run_dir=a.run_dir, row=row, out=a.out, max_reads=a.max_reads)
+        print(json.dumps(summary(res)))
+    elif a.cmd == 'validate':
+        validate(Path(a.set), Path(a.out), a.max_reads)
+    elif a.cmd == 'existing':
+        existing()
+    elif a.cmd == 'table':
+        table()
+    elif a.cmd == 'progress':                     # the watchdog line; refreshes the results table first
+        import contextlib
+        with contextlib.redirect_stdout(io.StringIO()):
+            rows = table()
+        print(progress_line(rows))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -1,0 +1,365 @@
+{
+ "what": "known runs for instruction 126 validation; truth from the submitter strain names",
+ "sources": {
+  "PRJNA114693": "Melo et al. 2013 PLoS Pathog (macrophages infected with 29 strains)",
+  "GSE25183": "Olarerin-George & Hogenesch 2015 NAR 43:2535 (PMID 25712092) Table 1, 144,281 mycoplasma RPM (series-level: >=1 sample contaminated; which sample is not stated)",
+  "GSE49321": "Olarerin-George & Hogenesch 2015: DG-75 single-cell libraries ~10,000-36,000 mycoplasma RPM"
+ },
+ "runs": [
+  {
+   "run": "SRR446916",
+   "label": "GT1 strain",
+   "organism": "toxoplasma",
+   "study": "PRJNA114693",
+   "expect_type": "I",
+   "expect_species": "Toxoplasma gondii",
+   "expect_strain": "GT1"
+  },
+  {
+   "run": "SRR446931",
+   "label": "RH strain",
+   "organism": "toxoplasma",
+   "study": "PRJNA114693",
+   "expect_type": "I",
+   "expect_species": "Toxoplasma gondii",
+   "expect_strain": "RH-88"
+  },
+  {
+   "run": "SRR446922",
+   "label": "ME49 strain",
+   "organism": "toxoplasma",
+   "study": "PRJNA114693",
+   "expect_type": "II",
+   "expect_species": "Toxoplasma gondii",
+   "expect_strain": "ME49"
+  },
+  {
+   "run": "SRR446927",
+   "label": "PRU strain",
+   "organism": "toxoplasma",
+   "study": "PRJNA114693",
+   "expect_type": "II",
+   "expect_species": "Toxoplasma gondii"
+  },
+  {
+   "run": "SRR446910",
+   "label": "DEG strain",
+   "organism": "toxoplasma",
+   "study": "PRJNA114693",
+   "expect_type": "II",
+   "expect_species": "Toxoplasma gondii"
+  },
+  {
+   "run": "SRR446938",
+   "label": "VEG strain",
+   "organism": "toxoplasma",
+   "study": "PRJNA114693",
+   "expect_type": "III",
+   "expect_species": "Toxoplasma gondii",
+   "expect_strain": "VEG"
+  },
+  {
+   "run": "SRR446907",
+   "label": "CEP strain",
+   "organism": "toxoplasma",
+   "study": "PRJNA114693",
+   "expect_type": "III",
+   "expect_species": "Toxoplasma gondii"
+  },
+  {
+   "run": "SRR446905",
+   "label": "CAST strain",
+   "organism": "toxoplasma",
+   "study": "PRJNA114693",
+   "expect_type": "atypical",
+   "expect_species": "Toxoplasma gondii",
+   "expect_strain": "CAST"
+  },
+  {
+   "run": "SRR446909",
+   "label": "COUGAR strain",
+   "organism": "toxoplasma",
+   "study": "PRJNA114693",
+   "expect_type": "atypical",
+   "expect_species": "Toxoplasma gondii",
+   "expect_strain": "COUG"
+  },
+  {
+   "run": "SRR446912",
+   "label": "FOU strain",
+   "organism": "toxoplasma",
+   "study": "PRJNA114693",
+   "expect_type": "atypical",
+   "expect_species": "Toxoplasma gondii",
+   "expect_strain": "FOU"
+  },
+  {
+   "run": "SRR446921",
+   "label": "MAS strain",
+   "organism": "toxoplasma",
+   "study": "PRJNA114693",
+   "expect_type": "atypical",
+   "expect_species": "Toxoplasma gondii",
+   "expect_strain": "MAS"
+  },
+  {
+   "run": "SRR446926",
+   "label": "P89 strain",
+   "organism": "toxoplasma",
+   "study": "PRJNA114693",
+   "expect_type": "atypical",
+   "expect_species": "Toxoplasma gondii",
+   "expect_strain": "p89"
+  },
+  {
+   "run": "SRR446933",
+   "label": "RUB strain",
+   "organism": "toxoplasma",
+   "study": "PRJNA114693",
+   "expect_type": "atypical",
+   "expect_species": "Toxoplasma gondii",
+   "expect_strain": "RUB"
+  },
+  {
+   "run": "SRR446937",
+   "label": "VAND strain",
+   "organism": "toxoplasma",
+   "study": "PRJNA114693",
+   "expect_type": "atypical",
+   "expect_species": "Toxoplasma gondii",
+   "expect_strain": "VAND"
+  },
+  {
+   "run": "SRR446934",
+   "label": "TgCATBr5 strain",
+   "organism": "toxoplasma",
+   "study": "PRJNA114693",
+   "expect_type": "atypical",
+   "expect_species": "Toxoplasma gondii",
+   "expect_strain": "TgCATBr5"
+  },
+  {
+   "run": "SRR446901",
+   "label": "B41 strain (HG12, not sequenced)",
+   "organism": "toxoplasma",
+   "study": "PRJNA114693",
+   "expect_type": "atypical",
+   "expect_species": "Toxoplasma gondii"
+  },
+  {
+   "run": "SRR446917",
+   "label": "GUY-DOS strain",
+   "organism": "toxoplasma",
+   "study": "PRJNA114693",
+   "expect_type": "atypical",
+   "expect_species": "Toxoplasma gondii"
+  },
+  {
+   "run": "SRR446902",
+   "label": "BOF strain (HG6, not sequenced)",
+   "organism": "toxoplasma",
+   "study": "PRJNA114693",
+   "expect_type": "atypical",
+   "expect_species": "Toxoplasma gondii"
+  },
+  {
+   "run": "SRR33123152",
+   "label": "RH-1.Input",
+   "organism": "toxoplasma",
+   "expect_type": "I",
+   "expect_species": "Toxoplasma gondii"
+  },
+  {
+   "run": "SRR33123146",
+   "label": "ME49-1.Input",
+   "organism": "toxoplasma",
+   "expect_type": "II",
+   "expect_species": "Toxoplasma gondii"
+  },
+  {
+   "run": "SRR33123140",
+   "label": "VEG-1.Input",
+   "organism": "toxoplasma",
+   "expect_type": "III",
+   "expect_species": "Toxoplasma gondii"
+  },
+  {
+   "run": "SRR17053200",
+   "label": "RH_3",
+   "organism": "toxoplasma",
+   "expect_type": "I",
+   "expect_species": "Toxoplasma gondii"
+  },
+  {
+   "run": "SRR39092955",
+   "label": "RH strain wild-type tachyzoite",
+   "organism": "toxoplasma",
+   "expect_type": "I",
+   "expect_species": "Toxoplasma gondii"
+  },
+  {
+   "run": "SRR23924691",
+   "label": "RH",
+   "organism": "toxoplasma",
+   "expect_type": "I",
+   "expect_species": "Toxoplasma gondii"
+  },
+  {
+   "run": "SRR18790574",
+   "label": "ME49_Bz_+aux_rep2",
+   "organism": "toxoplasma",
+   "expect_type": "II",
+   "expect_species": "Toxoplasma gondii"
+  },
+  {
+   "run": "SRR40174701",
+   "label": "ME49 bradyzoites wild-type",
+   "organism": "toxoplasma",
+   "expect_type": "II",
+   "expect_species": "Toxoplasma gondii"
+  },
+  {
+   "run": "SRR17639034",
+   "label": "WT ME49 rep02",
+   "organism": "toxoplasma",
+   "expect_type": "II",
+   "expect_species": "Toxoplasma gondii"
+  },
+  {
+   "run": "SRR22434232",
+   "label": "VEG ROCY1 KO",
+   "organism": "toxoplasma",
+   "expect_type": "III",
+   "expect_species": "Toxoplasma gondii"
+  },
+  {
+   "run": "SRR22434235",
+   "label": "VEG ROCY1 KO",
+   "organism": "toxoplasma",
+   "expect_type": "III",
+   "expect_species": "Toxoplasma gondii"
+  },
+  {
+   "run": "SRR073735",
+   "label": "GSE25183 DU145_pe_rep5 (human, no parasite)",
+   "organism": "toxoplasma",
+   "expect_type": "undetermined",
+   "study": "GSE25183"
+  },
+  {
+   "run": "SRR073742",
+   "label": "GSE25183 LNCaP_sr_rep4 (human, no parasite)",
+   "organism": "toxoplasma",
+   "expect_type": "undetermined",
+   "study": "GSE25183"
+  },
+  {
+   "run": "SRR073757",
+   "label": "GSE25183 PrEC_pe_rep1 (human, no parasite)",
+   "organism": "toxoplasma",
+   "expect_type": "undetermined",
+   "study": "GSE25183"
+  },
+  {
+   "run": "SRR073761",
+   "label": "GSE25183 RWPE_sr_rep2 (human, no parasite)",
+   "organism": "toxoplasma",
+   "expect_type": "undetermined",
+   "study": "GSE25183"
+  },
+  {
+   "run": "ERR986823",
+   "label": "3D7 ring",
+   "organism": "pf",
+   "expect_line": "3D7",
+   "expect_species": "Plasmodium falciparum"
+  },
+  {
+   "run": "SRR18469354",
+   "label": "3D7 WT",
+   "organism": "pf",
+   "expect_line": "3D7",
+   "expect_species": "Plasmodium falciparum"
+  },
+  {
+   "run": "SRR29013555",
+   "label": "NF54 Day5",
+   "organism": "pf",
+   "expect_line": "NF54",
+   "expect_species": "Plasmodium falciparum"
+  },
+  {
+   "run": "SRR8922945",
+   "label": "Dd2 suspended",
+   "organism": "pf",
+   "expect_line": "Dd2",
+   "expect_species": "Plasmodium falciparum"
+  },
+  {
+   "run": "SRR28782143",
+   "label": "Dd2",
+   "organism": "pf",
+   "expect_line": "Dd2",
+   "expect_species": "Plasmodium falciparum"
+  },
+  {
+   "run": "ERR2234537",
+   "label": "PfHB3_08h_RNA",
+   "organism": "pf",
+   "expect_line": "HB3",
+   "expect_species": "Plasmodium falciparum"
+  },
+  {
+   "run": "SRR29020493",
+   "label": "IT4 SLI-var16",
+   "organism": "pf",
+   "expect_line": "IT",
+   "expect_species": "Plasmodium falciparum"
+  },
+  {
+   "run": "SRR36384168",
+   "label": "P. vivax sample",
+   "organism": "pv",
+   "expect_species": "Plasmodium vivax"
+  },
+  {
+   "run": "SRR2054517",
+   "label": "PbWT DR mouse3",
+   "organism": "pb",
+   "expect_species": "Plasmodium berghei"
+  },
+  {
+   "run": "ERR1122151",
+   "label": "P. chabaudi (tax 5825)",
+   "organism": "pc",
+   "expect_species": "Plasmodium chabaudi"
+  },
+  {
+   "run": "ERR986823",
+   "label": "3D7 ring checked as Toxoplasma",
+   "organism": "toxoplasma",
+   "expect_type": "undetermined",
+   "expect_species": "Plasmodium falciparum"
+  },
+  {
+   "run": "SRR944340",
+   "label": "GSE49321 DG-75 single cell BC_11 (human, no parasite)",
+   "organism": "human",
+   "study": "GSE49321",
+   "expect_mycoplasma": "contaminated"
+  },
+  {
+   "run": "SRR944341",
+   "label": "GSE49321 DG-75 single cell BC_12 (human, no parasite)",
+   "organism": "human",
+   "study": "GSE49321",
+   "expect_mycoplasma": "contaminated"
+  },
+  {
+   "run": "SRR944282",
+   "label": "GSE49321 HEK_100 (same lab and protocol)",
+   "organism": "human",
+   "study": "GSE49321"
+  }
+ ]
+}
