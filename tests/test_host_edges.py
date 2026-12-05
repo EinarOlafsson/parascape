@@ -30,3 +30,44 @@ def test_the_layers_carry_no_text_mining_and_name_their_evidence():
     assert "STRING experiments + curated databases" in labels["host_ppi"]
     assert "our host RNA-seq" in labels["host_coexpression"]
     assert not any("text" in labels[k] for k in E.LAYERS)
+
+
+# ---------------------------------------------------------------- item 125: every pair kept, cut-offs at use
+def _every_pair_tables(tmp_path):
+    import numpy as np
+    import pandas as pd
+    ppi = pd.DataFrame({"gene_a": ["A", "A", "B"], "gene_b": ["B", "C", "C"],
+                        "experimental": np.array([900, 100, 0], np.uint16),
+                        "database": np.array([0, 300, 450], np.uint16)})
+    ppi.to_parquet(tmp_path / "hs_ppi_all.parquet", index=False)
+    top = pd.DataFrame({"gene": ["A", "A", "B", "B", "C"], "partner": ["B", "C", "A", "C", "A"],
+                        "r": np.array([0.9, 0.5, 0.9, 0.7, 0.5], np.float32),
+                        "rank": np.array([1, 2, 1, 2, 1], np.uint16)})
+    top.to_parquet(tmp_path / "hs_coexpression_top.parquet", index=False)
+    return str(tmp_path / "hs_gene_edges.parquet")
+
+
+def test_other_cut_offs_come_from_the_every_pair_tables(tmp_path):
+    from parascape import host_edges as HE
+    where = _every_pair_tables(tmp_path)
+    t = HE.table_at(where)                                  # the shipped cut-offs
+    ppi = t[t.layer == "host_ppi"]
+    assert set(zip(ppi.gene_a, ppi.gene_b)) == {("A", "B"), ("B", "C")}
+    co = t[t.layer == "host_coexpression"]
+    assert set(zip(co.gene_a, co.gene_b)) == {("A", "B"), ("B", "C")}
+    t = HE.table_at(where, min_string=200, min_r=0.4, top_k=1)
+    assert set(zip(t[t.layer == "host_ppi"].gene_a, t[t.layer == "host_ppi"].gene_b)) == {("A", "B"), ("A", "C"), ("B", "C")}
+    co = t[t.layer == "host_coexpression"]
+    assert set(zip(co.gene_a, co.gene_b)) == {("A", "B"), ("A", "C")}
+
+
+def test_load_with_cut_offs_uses_the_every_pair_tables(tmp_path, monkeypatch):
+    import pandas as pd
+    from parascape import host_edges as HE
+    where = _every_pair_tables(tmp_path)
+    HE.table_at(where).to_parquet(where, index=False)
+    monkeypatch.setattr(HE, "path", lambda code: where)
+    nodes = pd.DataFrame({"gene_id": ["A", "B", "C"]})
+    d = HE.load("Hs", nodes)
+    x = HE.load("Hs", nodes, min_string=200)
+    assert len(x["host_ppi"]["a"]) == len(d["host_ppi"]["a"]) + 1
