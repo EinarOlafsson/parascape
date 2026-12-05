@@ -292,3 +292,21 @@ def test_gene_threshold_controls(lm, tmp_path, monkeypatch):
     lm.g_studies.setValue(d["min_studies"])
     lm.g_flat.setValue(d["flat_quantile"])
     lm._gene_stats = None
+
+
+def test_ms_and_chromatin_choice_controls(lm):
+    """Item 125: the proteomics projects and chromatin columns taken, with a live count and the spec keys."""
+    from parascape import column_choices as CC
+    d = CC.DEFAULTS
+    assert lm.ms_genes.value() == d["ms_min_genes"] and lm.ms_abundance.isChecked()
+    assert [s for s, b in lm.chromatin_boxes.items() if b.isChecked()] == list(d["chromatin_statuses"])
+    for w in (lm.ms_genes, lm.ms_rho, lm.ms_abundance, lm.chromatin_no_input, *lm.chromatin_boxes.values()):
+        assert w.toolTip()
+    assert CC.choose(lm.column_choices()) == {}                 # the screen defaults are the paper's
+    n = CC.count()
+    assert f"Takes {n['ms_projects']} of" in lm.choice_count_note.text()
+    lm.chromatin_boxes["fail"].setChecked(True)
+    assert f"{CC.count({'chromatin_statuses': list(CC.STATUSES)})['chromatin_columns']} of" in \
+        lm.choice_count_note.text()
+    assert "fail" in lm.spec()["chromatin_statuses"]
+    lm.chromatin_boxes["fail"].setChecked(False)

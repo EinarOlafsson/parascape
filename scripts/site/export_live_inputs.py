@@ -84,6 +84,37 @@ def rna_all_genes(ctx, used_extra, cols, ids, mats, checks, log) -> tuple:
     return out, {"stats": stats, "report": EV.filter_report(gf)}
 
 
+def choice_columns(ids, exported_views, DS, organisms, CA) -> tuple:
+    """({view: genes x columns}, column table) of EVERY uniform MS re-search project and chromatin column
+    (item 125), over the export's genes, in the exported views their columns belong to."""
+    from parascape import chromatin_genes as CG, column_choices as CC, ms_genes as MG
+    frames = []
+    for path in (os.path.join(CC.ms_root(), MG.TABLE_ALL), os.path.join(CG.HERE, CG.TABLE_ALL)):
+        if os.path.exists(path):
+            frames.append(pd.read_parquet(path).set_index("gene_id"))
+    if not frames:
+        return {}, None
+    full = pd.concat(frames, axis=1)
+    full.index = full.index.astype(str)
+    full = full.reindex(pd.Index(ids).astype(str))
+    rows, mats = [], {}
+    for c in full.columns:
+        v = CA._view_of(c)
+        if v not in exported_views:
+            continue
+        d = DS.provenance(c, organisms.TOXOPLASMA) or DS.provenance(c)
+        rows.append({"view": v, "column": c, "study": d.key if d else f"column:{c}",
+                     "study_name": d.name if d else c, "accession": (d.accession or "") if d else "",
+                     "scale": np.nan})
+    cols = pd.DataFrame(rows)
+    if cols.empty:
+        return {}, None
+    for v, g in cols.groupby("view", sort=False):
+        mats[v] = full[list(g["column"])].to_numpy(np.float32)
+    cols = pd.concat([cols[cols.view == v] for v in mats], ignore_index=True)
+    return mats, cols
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", default=DEFAULT_OUT)
@@ -159,6 +190,16 @@ def main(argv=None) -> int:
         log(f"item 124 files not written: {extra_checks}")
         rna_all = {}
     np.savez_compressed(os.path.join(args.out, "blocks.npz"), **mats)
+    # item 125: every MS re-search project and chromatin column, by view, so the app can take other ones
+    # (optional, like the item 124 files: a failure never stops the export the Space needs)
+    try:
+        cmats, ccols = choice_columns(ids, set(mats), DS, organisms, CA)
+        if ccols is not None:
+            np.savez_compressed(os.path.join(args.out, "choice_columns.npz"), **cmats)
+            ccols.to_parquet(os.path.join(args.out, "choice_columns.parquet"), index=False)
+            log(f"choice_columns: {len(ccols)} columns in {sorted(cmats)}")
+    except Exception as error:                     # noqa: BLE001
+        log(f"item 125 choice_columns not written: {error}")
     if rna_all:
         np.savez_compressed(os.path.join(args.out, "rna_all_genes.npz"), **rna_all)
         gene_filter["stats"].reset_index().to_parquet(os.path.join(args.out, "gene_counts.parquet"), index=False)

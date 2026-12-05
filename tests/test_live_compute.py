@@ -197,3 +197,34 @@ def test_infomap_is_offered_only_where_installed(inp):
     else:
         part = np.asarray(LC.compute({"algorithm": "infomap", "consensus": 1, "knn": 0}, inp)["partition"])
         assert (part >= 0).all()
+
+
+def test_ms_and_chromatin_choices_swap_the_columns_of_their_view():
+    """Item 125: the export carries every chromatin column; a choice takes other ones, the default none."""
+    from parascape import chromatin_genes as CG
+    ctl = CG.control_table()
+    if ctl.empty:
+        pytest.skip("no chromatin control table shipped")
+    base = synthetic()
+    n = len(base.genes)
+    rng = np.random.default_rng(1)
+    built = list(ctl["column"])
+    default = [c for c in built if c in set(CG.columns())]
+    every = rng.normal(size=(n, len(built))).astype(np.float32)
+    mats = dict(base.mats, chromatin=every[:, [built.index(c) for c in default]])
+    cols = pd.concat([base.columns, pd.DataFrame({"view": "chromatin", "column": default, "study": "C",
+                                                  "scale": np.nan, "study_name": "C", "accession": ""})],
+                     ignore_index=True)
+    views = base.views + [{"name": "chromatin", "mode": "table", "fill": True, "weight": 1.0}]
+    choice_cols = pd.DataFrame({"view": "chromatin", "column": built, "study": "C", "study_name": "C",
+                                "accession": "", "scale": np.nan})
+    inp = LC.LiveInputs(base.genes, views, mats, cols, {"source_commit": "test"},
+                        choice_mats={"chromatin": every}, choice_columns=choice_cols)
+    assert "chromatin_statuses" not in LC.validate({"chromatin_statuses": list(CG.KEPT)}, inp)
+    spec = LC.validate({"chromatin_statuses": ["pass", "weak", "unsigned", "fail"], "knn": 0}, inp)
+    *_, ncols = LC.profile(spec, inp)
+    assert ncols["chromatin"] == len(built)
+    *_, ncols = LC.profile(LC.validate({"knn": 0}, inp), inp)
+    assert ncols["chromatin"] == len(default)
+    with pytest.raises(LC.SpecError, match="no choice_columns"):
+        LC.validate({"ms_min_genes": 5}, base)

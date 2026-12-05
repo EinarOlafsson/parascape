@@ -748,7 +748,7 @@ def cluster_all(nodes: pd.DataFrame, views="all", weights: dict | None = None, e
                 resolution: float | None = None, consensus: int = E15_CONSENSUS, shuffles: int = 20,
                 expression=None, min_cover: float | None = None, log=None, method: str | None = None,
                 missing: dict | None = None, presence: bool | None = None, universe=None,
-                gene_thresholds: dict | None = None) -> Result:
+                gene_thresholds: dict | None = None, column_choices: dict | None = None) -> Result:
     """Cluster the genes of `nodes` on all information, or the chosen views.
 
     :param views: "all", "relevant", a label name (the views useful for it), or a list of views.
@@ -771,8 +771,14 @@ def cluster_all(nodes: pd.DataFrame, views="all", weights: dict | None = None, e
         {"min_studies", "min_runs", "flat_quantile", "specific_tau"}, each optional (None / missing = the
         default). A gene below them is left out of the RNA-seq clustering input only. How many genes each
         threshold kept and removed is in `settings["rna_gene_filter"]`.
+    :param column_choices: which MS re-search projects and chromatin columns are taken (item 125;
+        `column_choices.KEYS`, e.g. {"ms_min_genes": 50, "chromatin_statuses": ["pass"]}); None / {} = the
+        node table's own (the defaults). Recorded in `settings["column_choices"]`.
     """
     log = log or (lambda *_a: None)
+    from . import column_choices as CC
+    choice = CC.choose(column_choices)
+    nodes = CC.apply(nodes, choice, log=log)
     report: dict = {}
     used, used_extra, w, blocks, E, rows = _prepare(nodes, views, weights, extras, exclude, expression,
                                                      min_cover, log, missing, presence, universe, seed,
@@ -797,7 +803,7 @@ def cluster_all(nodes: pd.DataFrame, views="all", weights: dict | None = None, e
     settings = {"knn": knn, "method": method, "resolution": resolution, "consensus": consensus, "seed": seed,
                 "genes_clustered": int(len(rows)), "whitened_components": int(E.shape[1]),
                 "clusters": int(len(cohesion)), "labels_among_inputs": sorted(inputs),
-                "rna_gene_filter": report or None,
+                "rna_gene_filter": report or None, "column_choices": choice or None,
                 "source": "Infer benchmark E15 strategy (2026-11-28), all information (2026-11-30)"}
     return Result(part, conf, table, enr, drv, {**used, **{v: [] for v in used_extra}}, w, settings,
                   embedding=E.astype(np.float32), rows=rows,

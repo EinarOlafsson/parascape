@@ -561,6 +561,7 @@ class LabelMapPanel(QtCore.QObject):
         self.studies_section = self.shell.section("Studies used", self.studies, expanded=False)
         form.addRow(self.studies_section)
         form.addRow(self._gene_thresholds())
+        form.addRow(self._column_choice_section())
         row = QtWidgets.QHBoxLayout()
         self.compute_button = QtWidgets.QPushButton("Compute this clustering")
         self.compute_button.setToolTip(TH.tip("Cluster the ticked data with these settings on this computer, "
@@ -648,6 +649,84 @@ class LabelMapPanel(QtCore.QObject):
         self.gene_count_note.setText(f"Keeps {kept:,} of {total:,} genes for the RNA-seq data. Every gene "
                                      f"stays, with its n on the card; a gene left out here is clustered on its "
                                      f"other data.")
+
+    def _column_choice_section(self) -> QtWidgets.QWidget:
+        """Item 125 (Einar 2026-12-05: keep everything, filter on use): which proteomics projects and chromatin
+        columns the clustering takes. Every project and column is kept with its evidence; these only choose."""
+        from . import column_choices as CC
+        d = CC.DEFAULTS
+        box = QtWidgets.QWidget()
+        form = QtWidgets.QFormLayout(box)
+        form.setContentsMargins(0, 0, 0, 0)
+        self.ms_genes = QtWidgets.QSpinBox()
+        self.ms_genes.setRange(0, 100_000)
+        self.ms_genes.setValue(d["ms_min_genes"])
+        self.ms_genes.setToolTip(TH.tip("A re-searched proteomics project is taken only when it measured at "
+                                        "least this many parasite proteins (ms_min_genes; the paper: "
+                                        f"{d['ms_min_genes']})."))
+        form.addRow("proteins measured, at least", self.ms_genes)
+        self.ms_rho = QtWidgets.QDoubleSpinBox()
+        self.ms_rho.setDecimals(2)
+        self.ms_rho.setRange(-1.0, 1.0)
+        self.ms_rho.setSingleStep(0.05)
+        self.ms_rho.setValue(d["ms_min_rho"])
+        self.ms_rho.setToolTip(TH.tip("…and its protein amounts agree with the published proteome at least this "
+                                      "much (rank correlation, ms_min_rho; the paper: "
+                                      f"{d['ms_min_rho']:g}). Lower values let in pull-down-like projects."))
+        form.addRow("agreement with proteome", self.ms_rho)
+        self.ms_abundance = QtWidgets.QCheckBox("only projects that measure amounts")
+        self.ms_abundance.setChecked(bool(d["ms_abundance_only"]))
+        self.ms_abundance.setToolTip(TH.tip("Leave out projects curated as pull-downs, proximity labelling or "
+                                            "modification enrichment, whose values say what was enriched, not how "
+                                            "much protein there is (ms_abundance_only)."))
+        form.addRow(self.ms_abundance)
+        self.chromatin_boxes = {}
+        words = {"pass": "chromatin columns that passed their check", "weak": "…that passed weakly",
+                 "unsigned": "…with no expected direction", "fail": "…that failed their check"}
+        for status in CC.STATUSES:
+            b = QtWidgets.QCheckBox(words[status])
+            b.setChecked(status in d["chromatin_statuses"])
+            b.setToolTip(TH.tip("Each chromatin column is checked against tachyzoite expression: open or "
+                                "active marks must go up with expression, repressive marks down "
+                                f"(chromatin_statuses; the paper takes {', '.join(d['chromatin_statuses'])})."))
+            self.chromatin_boxes[status] = b
+            form.addRow(b)
+        self.chromatin_no_input = QtWidgets.QCheckBox("histone columns without an input sample")
+        self.chromatin_no_input.setChecked(bool(d["chromatin_no_input"]))
+        self.chromatin_no_input.setToolTip(TH.tip("A histone study with no input sample is read as raw counts "
+                                                  "rather than signal over input (chromatin_no_input)."))
+        form.addRow(self.chromatin_no_input)
+        self.choice_count_note = _muted("")
+        form.addRow(self.choice_count_note)
+        for w in (self.ms_genes, self.ms_rho):
+            w.valueChanged.connect(lambda *_: self._choice_count())
+        for w in (self.ms_abundance, self.chromatin_no_input, *self.chromatin_boxes.values()):
+            w.toggled.connect(lambda *_: self._choice_count())
+        self._choice_count()
+        self.choice_section = self.shell.section("Proteomics projects and chromatin columns taken", box,
+                                                 expanded=False)
+        return self.choice_section
+
+    def column_choices(self) -> dict:
+        """The MS / chromatin choices on screen (`live_compute` spec keys; a value equal to its default is dropped
+        when the spec is checked)."""
+        return {"ms_min_genes": int(self.ms_genes.value()), "ms_min_rho": round(float(self.ms_rho.value()), 2),
+                "ms_abundance_only": self.ms_abundance.isChecked(),
+                "chromatin_statuses": [s for s, b in self.chromatin_boxes.items() if b.isChecked()],
+                "chromatin_no_input": self.chromatin_no_input.isChecked()}
+
+    def _choice_count(self) -> None:
+        """Show how many proteomics projects and chromatin columns the choices on screen take."""
+        from . import column_choices as CC
+        try:
+            n = CC.count(self.column_choices())
+        except (OSError, ValueError, KeyError) as error:
+            self.choice_count_note.setText(escape(f"Cannot count here: {error}"))
+            return
+        self.choice_count_note.setText(
+            f"Takes {n['ms_projects']} of {n['ms_projects_kept']} proteomics projects and "
+            f"{n['chromatin_columns']} of {n['chromatin_columns_kept']} chromatin columns. Every project and "
+            f"column stays in the data, with its check; this only chooses what the clustering reads.")
 
     def _calling(self) -> QtWidgets.QWidget:
         box = QtWidgets.QWidget()
@@ -1043,6 +1122,7 @@ class LabelMapPanel(QtCore.QObject):
                 params[p] = ("auto" if w.value() == 0 else int(w.value())) if kind == "auto_or_int" else w.value()
             s["map_params"] = params
         s.update(self.gene_thresholds())       # live_compute drops a threshold equal to its default
+        s.update(self.column_choices())        # item 125: likewise for the MS / chromatin choices
         views = getattr(self, "input_views", None)
         if views:
             weights = {v: float(w.value()) for v, w in self.weight_spins.items()}

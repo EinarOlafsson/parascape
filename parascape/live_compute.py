@@ -36,6 +36,10 @@ Spec (every key optional except none; unknown keys and values are rejected, `val
                      optional export files gene_counts.parquet (the n of every gene) and rna_all_genes.npz (the
                      RNA-seq views for every gene); a key equal to its default is dropped, so the paper spec and
                      its cache key do not change.
+  ms_min_genes, ms_min_rho, ms_abundance_only, chromatin_statuses, chromatin_no_input   (item 125) which uniform MS
+                     re-search projects and chromatin columns are taken (`column_choices`; defaults = the node
+                     table). Needs the optional export files choice_columns.parquet + choice_columns.npz (every
+                     project / built column); a key equal to its default is dropped.
 
 Result (`compute`): {"partition": cluster per gene in the order of the release nodes.parquet (-1 = unplaced),
 "map": {"x": [...], "y": [...]} rescaled to 0-1000 (None = unplaced), "knn": [[[gene index, cosine similarity],
@@ -87,7 +91,10 @@ GRAPH_DEFAULTS = {"leiden_cpm": {"k": CA.default_knn("leiden_cpm"), "resolution"
                   "infomap": {"k": 15, "resolution": 1.0}}
 HDBSCAN_DEFAULTS = {"min_cluster_size": 20, "min_samples": 0}
 COMMON_KEYS = {"views", "exclude_studies", "weights", "feature_step", "algorithm", "map_method", "map_params",
-               "map_feature_step", "knn"} | {"min_studies", "min_runs", "flat_quantile"}
+               "map_feature_step", "knn"} | {"min_studies", "min_runs", "flat_quantile"} | {
+                   "ms_min_genes", "ms_min_rho", "ms_abundance_only", "chromatin_statuses", "chromatin_no_input"}
+#: item 125: which MS projects and chromatin columns are taken (`column_choices.KEYS`)
+CHOICE_KEYS = ("ms_min_genes", "ms_min_rho", "ms_abundance_only", "chromatin_statuses", "chromatin_no_input")
 #: item 124: gene thresholds of the RNA-seq run views -> (type, low, high)
 GENE_THRESHOLD_KEYS = {"min_studies": (int, 0, 10_000), "min_runs": (int, 0, 1_000_000),
                        "flat_quantile": (float, 0.0, 0.5)}
@@ -187,6 +194,8 @@ class LiveInputs:
     version: str = ""                 # sha256 of the export files (`inputs_version`): part of every cache key
     gene_stats: pd.DataFrame | None = None   # item 124: the n of every gene (gene_counts.parquet), by gene_id
     rna_all: dict = field(default_factory=dict)   # item 124: RNA-seq views for every gene (rna_all_genes.npz)
+    choice_mats: dict = field(default_factory=dict)   # item 125: view -> genes x every MS / chromatin column
+    choice_columns: pd.DataFrame | None = None        # item 125: view, column, study, ... of choice_mats
 
     def gene_thresholds(self) -> dict:
         """The default gene thresholds of this export (`expression_views.thresholds`)."""
@@ -247,13 +256,24 @@ def load_inputs(directory: str) -> LiveInputs:
         if v["name"] in rna_all and rna_all[v["name"]].shape != mats[v["name"]].shape:
             raise ValueError(f"export is inconsistent: rna_all_genes {v['name']} has shape "
                              f"{rna_all[v['name']].shape}, the block {mats[v['name']].shape}")
-    return LiveInputs(genes, manifest["views"], mats, columns, manifest, version, stats, rna_all)
+    choice_mats, choice_columns = {}, None
+    if all(os.path.exists(os.path.join(directory, f)) for f in CHOICE_INPUT_FILES):
+        choice_columns = pd.read_parquet(os.path.join(directory, "choice_columns.parquet"))
+        with np.load(os.path.join(directory, "choice_columns.npz")) as z:
+            choice_mats = {k: z[k].astype(np.float32) for k in z.files}
+        for v, m in choice_mats.items():
+            if m.shape != (len(genes), int((choice_columns["view"] == v).sum())):
+                raise ValueError(f"export is inconsistent: choice_columns {v} has shape {m.shape}")
+    return LiveInputs(genes, manifest["views"], mats, columns, manifest, version, stats, rna_all,
+                      choice_mats, choice_columns)
 
 
 INPUT_FILES = ("manifest.json", "genes.parquet", "columns.parquet", "blocks.npz")
 #: item 124, read when both are present (and then part of the version): the n of every gene, the RNA-seq views
 #: for every gene
 OPTIONAL_INPUT_FILES = ("gene_counts.parquet", "rna_all_genes.npz")
+#: item 125, read when both are present: every MS re-search project and chromatin column, by view
+CHOICE_INPUT_FILES = ("choice_columns.parquet", "choice_columns.npz")
 
 
 def inputs_version(directory: str) -> str:
@@ -262,6 +282,7 @@ def inputs_version(directory: str) -> str:
     h = hashlib.sha256()
     names = INPUT_FILES + (OPTIONAL_INPUT_FILES if all(os.path.exists(os.path.join(directory, f))
                                                        for f in OPTIONAL_INPUT_FILES) else ())
+    names += CHOICE_INPUT_FILES if all(os.path.exists(os.path.join(directory, f)) for f in CHOICE_INPUT_FILES) else ()
     for name in names:
         h.update(name.encode() + b"\0")
         with open(os.path.join(directory, name), "rb") as fh:
@@ -380,7 +401,33 @@ def validate(spec: dict, inputs: LiveInputs) -> dict:
         if given and inputs.gene_stats is None:
             raise SpecError("this export has no per-gene counts (gene_counts.parquet): gene thresholds cannot be set")
         out.update(given)
+    # MS projects and chromatin columns (item 125): kept only where they differ from the defaults
+    try:
+        choice = CC_choose({k: spec[k] for k in CHOICE_KEYS if k in spec})
+    except ValueError as error:
+        raise SpecError(str(error)) from None
+    if choice and not inputs.choice_mats:
+        raise SpecError("this export has no choice_columns files: MS project and chromatin choices cannot be set")
+    out.update(choice)
     return out
+
+
+def CC_choose(choice: dict) -> dict:
+    from . import column_choices as CC
+    return CC.choose(choice)
+
+
+def choice_block(name: str, A: np.ndarray, m: np.ndarray, spec: dict, inputs: "LiveInputs") -> np.ndarray:
+    """View `name` with its MS / chromatin columns replaced by the ones the spec chooses (item 125): the view's
+    other columns as they are, then the chosen columns from the every-column export, minus excluded studies."""
+    from . import column_choices as CC
+    ms, ch = CC.columns({k: spec[k] for k in CHOICE_KEYS if k in spec})
+    managed = set(inputs.choice_columns["column"])
+    cols = inputs.columns.loc[inputs.columns["view"] == name, "column"].to_numpy()[m]
+    base = np.array([c not in managed for c in cols], bool)
+    cc = inputs.choice_columns[inputs.choice_columns["view"] == name].reset_index(drop=True)
+    take = (cc["column"].isin(set(ms) | set(ch)) & ~cc["study"].isin(spec.get("exclude_studies", []))).to_numpy()
+    return np.hstack([A[:, base], inputs.choice_mats[name][:, take]])
 
 
 def _canon(x):
@@ -546,6 +593,7 @@ def profile(spec: dict, inputs: LiveInputs):
     keep = ~inputs.columns["study"].isin(spec["exclude_studies"]).to_numpy()
     thresholds = any(k in spec for k in GENE_THRESHOLD_KEYS)
     gene_keep = inputs.gene_keep(spec)[0] if thresholds else None
+    choices = any(k in spec for k in CHOICE_KEYS)
     table_views, extras, ncols = {}, {}, {}
     frames = {}
     for v in inputs.views:
@@ -554,11 +602,15 @@ def profile(spec: dict, inputs: LiveInputs):
         if not m.any():
             continue
         A = inputs.mats[name][:, m]
+        if choices and name in inputs.choice_mats:
+            A = choice_block(name, A, m, spec, inputs)
+            if A.shape[1] == 0:
+                continue
         if thresholds and name in THRESHOLD_VIEWS:
             # every gene's values where exported, then only the genes the thresholds keep
             A = (inputs.rna_all[name][:, m] if name in inputs.rna_all else A).copy()
             A[~gene_keep] = np.nan
-        ncols[name] = int(m.sum())
+        ncols[name] = int(A.shape[1])
         if v["mode"] == "table":
             cols = [f"{name}::{j}" for j in range(A.shape[1])]
             frames[name] = pd.DataFrame(A.astype(float), columns=cols)
