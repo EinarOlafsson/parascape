@@ -1567,6 +1567,7 @@ def summary(res: dict) -> dict:
         'species_status': sp.get('status', ''),
         'mycoplasma_rpm': my.get('reads_per_million', ''), 'mycoplasma_top': my.get('top_species') or '',
         'mycoplasma_status': my.get('status', ''),
+        'library': '/'.join(str(v) for v in (res.get('library') or {}).values()),
         'mycoplasma_strain': ((my.get('strain') or {}).get('closest') or '') if (my.get('strain') or {}).get('call') == 'strain'
         else (my.get('strain') or {}).get('call', ''),
         'mycoplasma_strain_confidence': (my.get('strain') or {}).get('confidence', ''),
@@ -1962,6 +1963,9 @@ def main(argv=None) -> int:
                 if d['reads_sampled'] >= 1000:
                     break
                 time.sleep(120)
+            else:
+                log(f'{run}: no reads could be streamed from ENA; not saved')
+                continue
             _save_json(dest, {'run': run, **d})
             log(f"{run}: {d['reads_per_million']} " + '; '.join(
                 f"{k}: {v['kb_bins_hit']}/{v['genome_kb']} kb, rRNA {v['feature_share']['rRNA']}, "
