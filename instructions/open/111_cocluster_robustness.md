@@ -6,3 +6,5 @@ STATE: agent building parascape/cocluster.py (pilot, then sched P3). GRA8: with 
 STATE 2026-12-04: parascape/cocluster.py + tests (be958936); adaptive Besag-Clifford to 200,000 shuffles, shared seeded blocks; host-facing + hyperLOPIT computed, the rest queued (sched 5931, ~3 h). GRA8 host-facing: 44 % of 663 clusterings, chance 31 %, 1.42x, p 5e-6, q 1.8e-4.
 Einar 2026-12-04: display rule on the gene card = FDR <= 5 % AND >= 1.5x chance (values below shown greyed with their numbers; every value kept in the data).
 TO DO: gene card section "Co-clustering across all clusterings" per label; same in the app.
+
+STATE 2026-12-05 11:55: full cocluster run DONE outside sched (capped unit, 12,344 s), every label category incl. GO process by orthology -> /media/carruthers/mnt2/parascape/network_browser/cocluster/*.json.gz. NEXT: gene card section (FDR <= 5 % and >= 1.5x chance) - agent dispatched.
