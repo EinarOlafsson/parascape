@@ -496,7 +496,7 @@ class _open_reads:
     def __enter__(self):
         import subprocess
         if re.match(r'^(https?|ftp)://', self.path):
-            self.proc = subprocess.Popen(['curl', '-sL', '--retry', '3', self.path], stdout=subprocess.PIPE)
+            self.proc = subprocess.Popen(['curl', '-sL', '--retry', '3', '--speed-limit', '1000', '--speed-time', '120', self.path], stdout=subprocess.PIPE)
             self.fh = gzip.GzipFile(fileobj=self.proc.stdout) if self.path.endswith('.gz') else self.proc.stdout
         else:
             self.fh = gzip.open(self.path, 'rb') if self.path.endswith('.gz') else open(self.path, 'rb')
