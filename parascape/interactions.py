@@ -77,14 +77,30 @@ def load_toxonet(path: str, node_ids, log=print):
 #: Weight = the pair's best z. Kept apart from the curated `ip_ms`.
 PULLDOWNS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "ms_uniform",
                          "ms_pulldown_pairs.parquet")
+#: Item 125 (retain everything, filter on use): every gene of every named-bait condition with its z, so the
+#: prey cut-off is a parameter of use (`z_min`); PULLDOWNS is this table at z >= PULLDOWN_Z_MIN.
+PULLDOWNS_ALL = PULLDOWNS.replace(".parquet", "_all.parquet")
+PULLDOWN_Z_MIN = 2.0
 
 
-def load_pulldowns(node_ids, path: str = PULLDOWNS, log=print) -> dict:
-    """The re-processed pull-down pairs as the `pulldown_reprocessed` edge layer."""
-    if not os.path.exists(path):
+def pulldown_pairs(path: str = PULLDOWNS, z_min: float | None = None) -> pd.DataFrame:
+    """The bait-prey pairs at prey z >= `z_min` (None = PULLDOWN_Z_MIN: the shipped pairs table as it is; another
+    cut-off reads the every-gene table, or filters `path` when a non-default table is given)."""
+    if z_min is None or z_min == PULLDOWN_Z_MIN:
+        return pd.read_parquet(path) if os.path.exists(path) else pd.DataFrame()
+    src = PULLDOWNS_ALL if path == PULLDOWNS else path
+    if not os.path.exists(src):
+        return pd.DataFrame()
+    p = pd.read_parquet(src)
+    return p[p["z"] >= z_min].reset_index(drop=True)
+
+
+def load_pulldowns(node_ids, path: str = PULLDOWNS, log=print, z_min: float | None = None) -> dict:
+    """The re-processed pull-down pairs as the `pulldown_reprocessed` edge layer (prey z >= `z_min`)."""
+    p = pulldown_pairs(path, z_min)
+    if p.empty:
         log(f"re-processed pull-downs absent ({path}); that layer will be empty")
         return {}
-    p = pd.read_parquet(path)
     idx = {g: i for i, g in enumerate(node_ids)}
     a, b = p["bait"].map(idx), p["prey"].map(idx)
     ok = a.notna() & b.notna() & (a != b)
@@ -98,12 +114,14 @@ def load_pulldowns(node_ids, path: str = PULLDOWNS, log=print) -> dict:
     return {"pulldown_reprocessed": (pair.a.to_numpy(), pair.b.to_numpy(), w, w.copy())}
 
 
-def pulldown_labels(base: str = "", log=print, resolve=None, path: str = PULLDOWNS) -> pd.DataFrame:
+def pulldown_labels(base: str = "", log=print, resolve=None, path: str = PULLDOWNS,
+                    z_min: float | None = None) -> pd.DataFrame:
     """Per-gene `n_pulldown_partners` (distinct re-processed pull-down partners), joined by build_graph.load_nodes."""
-    if not os.path.exists(path):
+    p = pulldown_pairs(path, z_min)
+    if p.empty:
         log(f"re-processed pull-downs absent ({path}); n_pulldown_partners left out")
         return pd.DataFrame()
-    p = pd.read_parquet(path, columns=["bait", "prey"]).astype(str)
+    p = p[["bait", "prey"]].astype(str)
     if resolve is not None:
         p = p.apply(lambda c: c.map(lambda g: resolve(g) or g))
     p = p[p.bait != p.prey]

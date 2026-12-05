@@ -25,3 +25,23 @@ def test_shipped_table_is_graded_and_nonempty():
     assert {"bait", "prey", "project", "condition", "z"} <= set(t.columns)
     assert len(t) > 1000 and (t["z"] >= 2).all()
     assert not t["condition"].str.contains("control|untagged|parental|mock", case=False).any()
+
+
+# ---------------------------------------------------------------- item 125: every prey z kept, cut-off at use
+def test_every_prey_z_is_kept_and_the_default_cut_reproduces_the_shipped_pairs():
+    import os
+    import pandas as pd
+    import pytest
+    from parascape import interactions as I
+    if not (os.path.exists(I.PULLDOWNS) and os.path.exists(I.PULLDOWNS_ALL)):
+        pytest.skip("pull-down tables not shipped")
+    shipped = pd.read_parquet(I.PULLDOWNS)
+    every = pd.read_parquet(I.PULLDOWNS_ALL)
+    assert len(every) > len(shipped)
+    cut = every[every["z"] >= I.PULLDOWN_Z_MIN].reset_index(drop=True)
+    pd.testing.assert_frame_equal(cut, shipped.reset_index(drop=True))
+    assert len(I.pulldown_pairs(z_min=3.0)) < len(shipped) < len(I.pulldown_pairs(z_min=1.5))
+    genes = sorted(set(shipped.bait) | set(shipped.prey))
+    d = I.load_pulldowns(genes, log=lambda *a: None)["pulldown_reprocessed"]
+    x = I.load_pulldowns(genes, log=lambda *a: None, z_min=1.5)["pulldown_reprocessed"]
+    assert len(x[0]) > len(d[0])
