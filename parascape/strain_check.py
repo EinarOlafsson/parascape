@@ -165,6 +165,25 @@ VIRUSES = [('Apocryptovirus odysseus', ['OZ005311', 'OZ008440', 'OZ005310', 'OZ0
            ('Matryoshka RNA virus 1', ['MN698829', 'MN698826', 'OZ409366', 'OZ409368']),
            ('Squirrel monkey retrovirus', ['NC_001514']), ('Epstein-Barr virus', ['NC_007605']),
            ('Bovine viral diarrhea virus 1', ['NC_001461'])]
+#: Host transcriptomes for the host-species step (Ensembl 116 cDNA; local copies where the quantifier has them).
+_E116 = 'https://ftp.ensembl.org/pub/release-116/fasta'
+HOSTS = [('Homo sapiens', ['ME49_host/Homo_sapiens.GRCh38.cdna.all.fa.gz']),
+         ('Mus musculus', ['ME49_host/Mus_musculus.GRCm39.cdna.all.fa.gz']),
+         ('Rattus norvegicus', ['ME49_rat/Rattus_norvegicus.GRCr8.cdna.all.fa.gz']),
+         ('Bos taurus', ['ME49_cow/Bos_taurus.ARS-UCD2.0.cdna.all.fa.gz']),
+         ('Sus scrofa', ['ME49_pig/Sus_scrofa.Sscrofa11.1.cdna.all.fa.gz']),
+         ('Felis catus', ['ME49_cat/Felis_catus.F.catus_Fca126_mat1.0.cdna.all.fa.gz']),
+         ('Mesocricetus auratus', ['ME49_hamster/Mesocricetus_auratus.MesAur1.0.cdna.all.fa.gz']),
+         ('Chlorocebus sabaeus', [f'{_E116}/chlorocebus_sabaeus/cdna/Chlorocebus_sabaeus.ChlSab1.1.cdna.all.fa.gz']),
+         ('Macaca mulatta', [f'{_E116}/macaca_mulatta/cdna/Macaca_mulatta.Mmul_10.cdna.all.fa.gz']),
+         ('Gallus gallus', [f'{_E116}/gallus_gallus/cdna/Gallus_gallus.bGalGal1.mat.broiler.GRCg7b.cdna.all.fa.gz'])]
+#: Host sex markers: XIST / Xist and every transcript on chrY (human GRCh38, mouse GRCm39), k-mers absent from the
+#: rest of that species' transcriptome (so X-linked homologues and PAR copies do not count).
+SEX_MARKERS = {'human XIST': ('Homo sapiens', r'gene_symbol:XIST\b'), 'human chrY': ('Homo sapiens', r'chromosome:GRCh38:Y:'),
+               'mouse Xist': ('Mus musculus', r'gene_symbol:Xist\b'), 'mouse chrY': ('Mus musculus', r'chromosome:GRCm39:Y:')}
+SEX_FASTA = {'Homo sapiens': ['ME49_host/Homo_sapiens.GRCh38.cdna.all.fa.gz', 'ME49_host/Homo_sapiens.GRCh38.ncrna.fa.gz'],
+             'Mus musculus': ['ME49_host/Mus_musculus.GRCm39.cdna.all.fa.gz', 'ME49_host/Mus_musculus.GRCm39.ncrna.fa.gz']}
+MIN_HOST_READS = 200
 #: Mycoplasma reads per million sampled reads: >= CONTAMINATED is contaminated, >= TRACE is trace, below is clean.
 MYCO_CONTAMINATED, MYCO_TRACE, MYCO_MIN_READS = 100.0, 10.0, 100_000
 #: Host transcriptomes whose k-mers are removed from every panel (Ensembl 116, already on the store).
@@ -245,6 +264,10 @@ def fetch(which: list[str] | None = None) -> dict:
         jobs.append(('mycoplasma', name, folder, None))
     for name, accs in VIRUSES:
         jobs.append(('virus', name, ','.join(accs), None))
+    for name, files in HOSTS:
+        for f in files:
+            if f.startswith('http'):
+                jobs.append(('host', name, f, None))
     for kind, name, acc, local in jobs:
         if which and kind not in which:
             continue
@@ -266,6 +289,13 @@ def fetch(which: list[str] | None = None) -> dict:
                 sources[key] = {'accessions': acc.split(','), 'file': str(dest), 'sha256': _sha256(dest),
                                 'bytes': dest.stat().st_size}
                 log(f'{key}: {dest.stat().st_size / 1e3:.1f} kB')
+                _save_json(PANEL_DIR / 'sources.json', sources)
+                continue
+            if kind == 'host':
+                dest = GENOMES / 'host' / acc.rsplit('/', 1)[1]
+                rec = _download(acc, dest)
+                sources[key] = rec
+                log(f'{key}: {rec["bytes"] / 1e6:.1f} MB')
                 _save_json(PANEL_DIR / 'sources.json', sources)
                 continue
             if kind == 'mycoplasma':
@@ -387,11 +417,14 @@ def fasta_records(path):
         yield name, b''.join(parts)
 
 
-def fasta_chunks(paths, size: int = 4_000_000):
-    """Concatenated records (N-separated) in chunks of about `size` bases, each a code array."""
+def fasta_chunks(paths, size: int = 4_000_000, keep=None):
+    """Concatenated records (N-separated) in chunks of about `size` bases, each a code array. `keep(header)`
+    selects records."""
     buf, n = [], 0
     for path in ([paths] if isinstance(paths, (str, Path)) else paths):
         for _name, seq in fasta_records(path):
+            if keep is not None and not keep(_name):
+                continue
             for i in range(0, len(seq), size):
                 piece = seq[max(0, i - K + 1) if i else 0:i + size]
                 buf.append(piece)
@@ -420,10 +453,10 @@ def sampled(canon: np.ndarray, shift: int) -> np.ndarray:
     return (h >> np.uint64(64 - shift)) == 0
 
 
-def _present_in(table: np.ndarray, paths) -> np.ndarray:
+def _present_in(table: np.ndarray, paths, keep=None) -> np.ndarray:
     """Which k-mers of a sorted `table` occur anywhere in `paths` (streamed; small memory)."""
     hit = np.zeros(len(table), bool)
-    for codes in fasta_chunks(paths):
+    for codes in fasta_chunks(paths, keep=keep):
         canon, valid, _f, _c = kmers(codes)
         canon = canon[valid]
         sel = in_sorted(canon, table)
@@ -661,7 +694,10 @@ def build_containment_panel(name: str, groups: list, exclude: list, shift: int, 
     allk, allg, sizes = [], [], {}
     for gi, (gname, paths) in enumerate(groups):
         parts = []
-        for codes in fasta_chunks(paths):
+        keep = None
+        if isinstance(paths, tuple):                          # (paths, header filter)
+            paths, keep = paths
+        for codes in fasta_chunks(paths, keep=keep):
             canon, valid, _f, cx = kmers(codes, lowcomplex=True)
             keep = valid & cx & sampled(canon, shift)
             parts.append(np.unique(canon[keep]))
@@ -677,7 +713,10 @@ def build_containment_panel(name: str, groups: list, exclude: list, shift: int, 
     km, kg = u[cnt == 1], g_[first[cnt == 1]]
     log(f'{name}: {len(km):,} group-specific k-mers ({int((cnt > 1).sum()):,} shared between groups removed)')
     if exclude:
-        ex = _present_in(km, exclude)
+        ex = np.zeros(len(km), bool)
+        for item in exclude:
+            paths, keep = item if isinstance(item, tuple) else ([item], None)
+            ex |= _present_in(km, paths, keep)
         km, kg = km[~ex], kg[~ex]
         log(f'{name}: {int(ex.sum()):,} k-mers shared with host/parasite references removed')
     specific = {gname: int((kg == gi).sum()) for gi, (gname, _p) in enumerate(groups)}
@@ -728,6 +767,28 @@ def build(which: list[str]) -> None:
             'what': 'one genome per apicomplexan species; k-mers specific to one species, host transcripts removed',
             'not_obtained': [n for n, _a, _l in SPECIES if not _source_file(f'species:{n}')],
             'sources': {n: src.get(f'species:{n}') for n, _a, _l in SPECIES}})
+    if 'host' in which:
+        groups = []
+        for name, files in HOSTS:
+            paths = [REFS / f if not f.startswith('http') else GENOMES / 'host' / f.rsplit('/', 1)[1] for f in files]
+            paths = [p for p in paths if p.exists()]
+            if paths:
+                groups.append((name, paths))
+        build_containment_panel('host', groups, [], 6, {
+            'what': 'host transcriptomes (Ensembl 116 cDNA), 1/64 of k-mers by hash, specific to one species',
+            'not_obtained': [n for n, _f in HOSTS if n not in [g for g, _p in groups]],
+            'sources': {n: [str(REFS / f) if not f.startswith('http') else f for f in fs] for n, fs in HOSTS}})
+    if 'host_sex' in which:
+        groups, exclude = [], []
+        for name, (sp, pat) in SEX_MARKERS.items():
+            rx = re.compile(pat)
+            groups.append((name, ([REFS / f for f in SEX_FASTA[sp]], lambda h, rx=rx: bool(rx.search(h)))))
+        for sp, files in SEX_FASTA.items():
+            rxs = [re.compile(p) for n, (s2, p) in SEX_MARKERS.items() if s2 == sp]
+            exclude.append(([REFS / f for f in files], lambda h, rxs=rxs: not any(r.search(h) for r in rxs)))
+        build_containment_panel('host_sex', groups, exclude, 0, {
+            'what': 'XIST/Xist and chrY transcripts of human and mouse; k-mers absent from the rest of the species '
+                    'transcriptome (X homologues and PAR copies removed)', 'markers': SEX_MARKERS})
     if 'viruses' in which:
         groups = [(n, [_source_file(f'virus:{n}')]) for n, _a in VIRUSES if _source_file(f'virus:{n}')]
         exclude = [p for p in HOST_FASTA if p.exists()] + [
@@ -826,6 +887,41 @@ def call_snp(pnl: Panel, read: np.ndarray, row: np.ndarray) -> dict:
 
 
 VIRUS_MIN_READS = 10
+
+
+def host_step(panels: dict, scan: dict, row: dict) -> dict:
+    """Host species (share of host-specific reads) and host sex (XIST vs chrY reads)."""
+    out = {}
+    if 'host' not in panels:
+        return {'status': 'not checked', 'evidence': 'host panel not built'}
+    h = call_containment(panels['host'], *scan['hits']['host'], scan['fragments'])
+    reads = h.get('reads', {})
+    tot = sum(reads.values())
+    out['species_reads'] = reads
+    if tot < MIN_HOST_READS:
+        out.update(species='undetermined', species_evidence=f'{tot} host-specific reads (< {MIN_HOST_READS}); '
+                   'a Plasmodium blood-stage or purified-parasite sample has almost no host mRNA')
+    else:
+        top, n = next(iter(reads.items()))
+        out['species'] = top if n / tot >= 0.8 else 'mixed'
+        out['species_share'] = round(n / tot, 4)
+        out['species_evidence'] = ', '.join(f'{k} {v / tot:.0%}' for k, v in list(reads.items())[:3])
+    want = (row or {}).get('host_scientific_name') or (row or {}).get('host')
+    out['label'] = want or ''
+    out['status'] = ('undetermined' if out['species'] in ('undetermined',) else 'unlabelled' if not want else
+                     'match' if want.lower() == out['species'].lower() else 'mismatch')
+    if 'host_sex' in panels:
+        sx = call_containment(panels['host_sex'], *scan['hits']['host_sex'], scan['fragments'])
+        r = sx.get('reads', {})
+        sp = 'human' if out.get('species') == 'Homo sapiens' else 'mouse' if out.get('species') == 'Mus musculus' else None
+        out['sex_reads'] = r
+        if sp is None:
+            out['sex'] = 'not applicable' if out.get('species') not in ('undetermined', 'mixed') else 'undetermined'
+        else:
+            x, y = r.get(f'{sp} {"XIST" if sp == "human" else "Xist"}', 0), r.get(f'{sp} chrY', 0)
+            out['sex'] = ('male' if y >= 10 else 'female' if x >= 10 and y < 3 else 'undetermined')
+            out['sex_rule'] = 'male: >= 10 chrY reads; female: >= 10 XIST reads and < 3 chrY reads (cell lines can lose Y or XIST)'
+    return out
 
 
 def _kmers_seen(pnl: Panel, row: np.ndarray) -> dict:
@@ -1009,7 +1105,7 @@ def check_reads(fastq_paths, organism: str = 'toxoplasma', run_dir=None, row: di
 def _check_reads(fastq_paths, organism, run_dir, row, out, max_reads) -> dict:
     t0 = time.time()
     organism = (organism or 'toxoplasma').lower()
-    names = ['species', 'mycoplasma', 'viruses'] + (['toxo_strains'] if organism == 'toxoplasma' else
+    names = ['species', 'mycoplasma', 'viruses', 'host', 'host_sex'] + (['toxo_strains'] if organism == 'toxoplasma' else
                                          ['pf_lines'] if organism == 'pf' else [])
     panels = {n: panel(n) for n in names}
     panels = {n: p for n, p in panels.items() if p is not None}
@@ -1041,6 +1137,7 @@ def _check_reads(fastq_paths, organism, run_dir, row, out, max_reads) -> dict:
                                                  'polyadenylated); total RNA / DNA libraries are most sensitive'}
     else:
         res['mycoplasma'] = {'status': 'not checked', 'evidence': 'mycoplasma panel not built'}
+    res['host'] = host_step(panels, scan, row)
     if 'viruses' in panels:
         vi = call_containment(panels['viruses'], *scan['hits']['viruses'], scan['fragments'])
         vi['reads_per_million'] = {v: round(1e6 * n / max(1, scan['fragments']), 2) for v, n in vi['reads'].items()}
@@ -1093,6 +1190,8 @@ def summary(res: dict) -> dict:
         'mycoplasma_status': my.get('status', ''),
         'viruses_detected': ','.join(res.get('viruses', {}).get('detected') or []),
         'virus_rpm': ';'.join(f'{k}={v}' for k, v in (res.get('viruses', {}).get('reads_per_million') or {}).items()),
+        'host_species': res.get('host', {}).get('species', ''), 'host_status': res.get('host', {}).get('status', ''),
+        'host_sex': res.get('host', {}).get('sex', ''),
         'reads_sampled': res.get('reads_sampled', ''),
         'status': res.get('status', ''), 'checked': res.get('checked', ''), 'version': res.get('version', '')}
 
@@ -1402,10 +1501,10 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = p.add_subparsers(dest='cmd', required=True)
     f = sub.add_parser('fetch')
-    f.add_argument('--kind', nargs='*', choices=['toxo', 'pf', 'species', 'mycoplasma', 'virus'])
+    f.add_argument('--kind', nargs='*', choices=['toxo', 'pf', 'species', 'mycoplasma', 'virus', 'host'])
     b = sub.add_parser('build')
-    b.add_argument('--panel', nargs='*', default=['mycoplasma', 'viruses', 'species', 'toxo', 'pf'],
-                   choices=['mycoplasma', 'viruses', 'species', 'toxo', 'pf'])
+    b.add_argument('--panel', nargs='*', default=['mycoplasma', 'viruses', 'species', 'toxo', 'pf', 'host', 'host_sex'],
+                   choices=['mycoplasma', 'viruses', 'species', 'toxo', 'pf', 'host', 'host_sex'])
     r = sub.add_parser('reads')
     r.add_argument('fastq', nargs='+')
     r.add_argument('--organism', default='toxoplasma')
