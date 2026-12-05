@@ -1100,7 +1100,15 @@ def summary(res: dict) -> dict:
 def _ena_fastq(run: str) -> list:
     url = (f'https://www.ebi.ac.uk/ena/portal/api/filereport?accession={run}&result=read_run'
            f'&fields=run_accession,fastq_ftp,sample_title,library_layout,library_strategy,library_selection')
-    rows = list(csv.DictReader(io.StringIO(_get(url).decode()), delimiter='\t'))
+    for attempt in range(6):                          # the ENA portal answers 500 when busy
+        try:
+            text = _get(url).decode()
+            break
+        except Exception:
+            if attempt == 5:
+                raise
+            time.sleep(30 * (attempt + 1))
+    rows = list(csv.DictReader(io.StringIO(text), delimiter='\t'))
     if not rows or not rows[0].get('fastq_ftp'):
         return [], {}
     r = rows[0]
@@ -1127,7 +1135,16 @@ def validate(set_path: Path, out_dir: Path, max_reads: int = MAX_READS) -> dict:
                     continue
                 row = {'run_accession': e['run'], 'study': e.get('study'), 'sample_title': e.get('label', ''),
                        **{k: meta.get(k) for k in ('library_layout', 'library_strategy', 'library_selection')}}
-                res = check_reads(urls, e.get('organism', 'toxoplasma'), row=row, out=str(dest), max_reads=max_reads)
+                for attempt in range(4):              # ENA refuses some streams when busy: retry, never cache
+                    res = check_reads(urls, e.get('organism', 'toxoplasma'), row=row, out=str(dest),
+                                      max_reads=max_reads)
+                    if res.get('reads_sampled', 0) >= 1000:
+                        break
+                    dest.unlink(missing_ok=True)
+                    log(f'{e["run"]}: {res.get("reads_sampled")} reads streamed; retry in 2 min')
+                    time.sleep(120)
+                else:
+                    continue
             except Exception as ex:
                 log(f'{e["run"]}: FAILED {ex}')
                 continue
