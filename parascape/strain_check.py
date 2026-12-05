@@ -971,6 +971,24 @@ def host_step(panels: dict, scan: dict, row: dict) -> dict:
     return out
 
 
+def myco_placement(pnl: Panel, read: np.ndarray, row: np.ndarray) -> dict:
+    """Per species: reads, distinct 1-kb genome bins hit and reads outside rRNA (needs an annotated panel)."""
+    if 'bin' not in pnl.data or not len(read):
+        return {}
+    g, b, f = pnl.data['group'][row], pnl.data['bin'][row], pnl.data['feature'][row]
+    out = {}
+    for gi, sp in enumerate(pnl.meta['groups']):
+        m = g == gi
+        if not m.any():
+            continue
+        r = read[m]
+        nonr = np.unique(r[f[m] != 1])
+        out[sp] = {'bins': int(len(np.unique(b[m][b[m] >= 0]))), 'reads_with_kmers': int(len(np.unique(r))),
+                   'non_rrna_reads': int(len(nonr)),
+                   'rrna_share': round(1 - len(nonr) / max(1, len(np.unique(r))), 3)}
+    return out
+
+
 VIRUS_MIN_COVERAGE = 0.05
 
 
@@ -1118,10 +1136,20 @@ def species_status(sp: dict, organism: str) -> tuple[str, str, str | None]:
     return ('match' if top == want else 'mismatch'), f'{top} ({share:.0%} of {tot} species-specific reads)', top
 
 
+#: A species counts only with reads spread over its genome: >= 20 distinct 1-kb bins, or >= 20 reads outside rRNA.
+#: (Measured 2026-12-05: real infections cover 300-570 of ~800 kb bins; a second species seen only through its rRNA
+#: -- e.g. M. fermentans beside a heavy M. orale infection -- hits 3 bins, 98 % rRNA.)
+MYCO_MIN_BINS = 20
+
+
 def myco_status(m: dict, reads: int) -> tuple[str, float, str | None]:
-    n = sum(m.get('reads', {}).values())
+    sp = m.get('species_placement') or {}
+    real = {k: v for k, v in m.get('reads', {}).items()
+            if not sp or sp.get(k, {}).get('bins', 0) >= MYCO_MIN_BINS or sp.get(k, {}).get('non_rrna_reads', 0) >= 20}
+    m['species_supported'] = list(real)
+    n = sum(real.values())
     rpm = 1e6 * n / reads if reads else 0.0
-    top = next(iter(m.get('reads', {})), None)
+    top = next(iter(real), None)
     if reads < MYCO_MIN_READS:
         return 'undetermined', round(rpm, 2), top
     return ('contaminated' if rpm >= MYCO_CONTAMINATED else 'trace' if rpm >= MYCO_TRACE else 'clean'), round(rpm, 2), top
@@ -1175,7 +1203,7 @@ def check_reads(fastq_paths, organism: str = 'toxoplasma', run_dir=None, row: di
 def _check_reads(fastq_paths, organism, run_dir, row, out, max_reads) -> dict:
     t0 = time.time()
     organism = (organism or 'toxoplasma').lower()
-    names = ['species', 'mycoplasma', 'viruses', 'host', 'host_sex'] + (['toxo_strains'] if organism == 'toxoplasma' else
+    names = ['species', 'mycoplasma', 'viruses', 'host', 'host_sex'] + [_panel_name(x) for x in MYCO_STRAIN_SPECIES] + (['toxo_strains'] if organism == 'toxoplasma' else
                                          ['pf_lines'] if organism == 'pf' else [])
     panels = {n: panel(n) for n in names}
     panels = {n: p for n, p in panels.items() if p is not None}
@@ -1199,7 +1227,12 @@ def _check_reads(fastq_paths, organism, run_dir, row, out, max_reads) -> dict:
         res['species'] = {'status': 'not checked', 'evidence': 'species panel not built'}
     if 'mycoplasma' in panels:
         my = call_containment(panels['mycoplasma'], *scan['hits']['mycoplasma'], scan['fragments'])
+        my['species_placement'] = myco_placement(panels['mycoplasma'], *scan['hits']['mycoplasma'])
         st, rpm, top = myco_status(my, scan['fragments'])
+        if top and _panel_name(top) in panels:          # which strain of the contaminating species
+            c = call_snp(panels[_panel_name(top)], *scan['hits'][_panel_name(top)])
+            my['strain'] = {k: c.get(k) for k in ('call', 'closest', 'closest_differs', 'within', 'informative_sites',
+                                                   'two_allele_fraction', 'runner_up_differs', 'reason')}
         res['mycoplasma'] = {**my, 'status': st, 'reads_per_million': rpm, 'top_species': top,
                              'thresholds': {'contaminated_rpm': MYCO_CONTAMINATED, 'trace_rpm': MYCO_TRACE,
                                             'min_reads': MYCO_MIN_READS},
@@ -1350,9 +1383,19 @@ def add_confidence(res: dict) -> dict:
             thr = (MYCO_CONTAMINATED if my['status'] == 'contaminated' else MYCO_TRACE) * frag / 1e6
             ev = _phi((n - thr) / max(1.0, math.sqrt(thr)))
             spread = (my.get('placement') or {}).get('genome_share_hit')
+            if spread is None and my.get('species_placement') and my.get('top_species'):
+                kb = {'Mesomycoplasma hyorhinis': 839, 'Metamycoplasma orale': 806}.get(my['top_species'], 800)
+                spread = my['species_placement'].get(my['top_species'], {}).get('bins', 0) / kb
             if spread is not None:                         # reads over the genome, not a few loci
                 ev *= min(1.0, spread / 0.05)
         my['confidence'], my['confidence_basis'] = _cap(ev, 'mycoplasma', cal)
+    ms = my.get('strain') or {}
+    if ms.get('call') == 'strain':
+        n, d1 = ms.get('informative_sites') or 0, max(float(ms.get('closest_differs') or 0), 0.001)
+        d2 = float(ms.get('runner_up_differs') or 0.5)
+        llr = d1 * n * math.log(d1 / d2) + (n - d1 * n) * math.log((1 - d1) / (1 - d2)) if d2 > d1 else 0.0
+        ms['confidence'] = round(1 / (1 + math.exp(-min(llr, 50))), 3)
+        ms['confidence_basis'] = 'evidence only (no labelled mycoplasma strains): likelihood ratio closest vs runner-up'
     vi = res.get('viruses') or {}
     if vi.get('status') in ('detected', 'trace'):
         seen = vi.get('genome_kmers_seen') or {}
@@ -1382,12 +1425,61 @@ def _gff_features(species: str) -> list:
     return out
 
 
+def annotate_myco_panel() -> dict:
+    """Add to every mycoplasma panel k-mer its 1-kb bin in its species reference and whether it lies in an rRNA or
+    tRNA gene (RefSeq GFF), so every check can tell reads spread over a genome from an rRNA-only cross-hit."""
+    pnl = Panel(PANEL_DIR / 'mycoplasma.npz')
+    d = dict(pnl.data)
+    groups = pnl.meta['groups']
+    bin_ = np.full(len(pnl.kmer), -1, np.int32)
+    feat = np.zeros(len(pnl.kmer), np.uint8)              # 0 CDS/other, 1 rRNA, 2 tRNA
+    summary_ = {}
+    for gi, sp in enumerate(groups):
+        ref = _source_file(f'mycoplasma:{sp}')
+        names, cl, pl, bl = [], [], [], []
+        offset = 0
+        for ci, (name, seq) in enumerate(fasta_records(ref)):
+            canon, valid, _f, _c = kmers(encode(seq))
+            idx = np.nonzero(valid)[0]
+            cl.append(canon[idx]); pl.append(idx); bl.append((offset + idx) // 1000)
+            names.append((name.split()[0], offset))
+            offset += len(seq)
+        codes, pos, bins = np.concatenate(cl), np.concatenate(pl), np.concatenate(bl)
+        o = np.argsort(codes)
+        codes, pos, bins = codes[o], pos[o], bins[o]
+        sel = np.nonzero(d['group'] == gi)[0]
+        ok = in_sorted(pnl.kmer[sel], codes)
+        j = np.searchsorted(codes, pnl.kmer[sel][ok])
+        bin_[sel[ok]] = bins[j]
+        # feature flags from the GFF, on genome offsets
+        offs = dict(names)
+        gl = np.concatenate([pl[k] + names[k][1] for k in range(len(pl))])[o][j]
+        for c, a, b, kind, _p in _gff_features(sp):
+            if kind == 'CDS' or c not in offs:
+                continue
+            inside = (gl >= offs[c] + a - 1) & (gl <= offs[c] + b)
+            feat[sel[ok][inside]] = 1 if kind == 'rRNA' else 2
+        summary_[sp] = {'kmers': int(len(sel)), 'placed': int(ok.sum()), 'rRNA': int((feat[sel] == 1).sum()),
+                        'genome_kb': round(offset / 1000, 1)}
+        log(f'{sp}: {summary_[sp]}')
+    meta = {**pnl.meta, 'annotated': summary_, 'annotation': 'bin = 1-kb bin of the k-mer in its species reference; '
+            'feature 1 = rRNA, 2 = tRNA (RefSeq GFF)'}
+    d.update(bin=bin_, feature=feat, meta=json.dumps(meta))
+    tmp = PANEL_DIR / 'mycoplasma.tmp.npz'
+    np.savez_compressed(tmp, **d)
+    tmp.replace(PANEL_DIR / 'mycoplasma.npz')
+    _save_json(PANEL_DIR / 'mycoplasma.json', meta)
+    return summary_
+
+
 def myco_detail(fastq_paths, max_reads: int = MAX_READS) -> dict:
     """Where the mycoplasma reads of a run fall: per species the reads, the 1-kb genome bins hit, the share in
     rRNA / tRNA / CDS and the CDS hit, so a real infection (reads over the whole genome, many genes) can be told from
     an artefact (a few loci, e.g. one conserved rRNA k-mer or a contaminating plasmid)."""
     pnl = panel('mycoplasma')
-    scan = scan_reads([str(p) for p in fastq_paths], {'m': pnl}, max_reads)
+    strain_panels = {sp: panel(_panel_name(sp)) for sp in MYCO_STRAIN_SPECIES}
+    strain_panels = {sp: p for sp, p in strain_panels.items() if p is not None}
+    scan = scan_reads([str(p) for p in fastq_paths], {'m': pnl, **strain_panels}, max_reads)
     read, row = scan['hits']['m']
     res = call_containment(pnl, read, row, scan['fragments'])
     out = {'reads_sampled': scan['fragments'], 'reads': res['reads'],
@@ -1448,6 +1540,12 @@ def myco_detail(fastq_paths, max_reads: int = MAX_READS) -> dict:
             'feature_share': {k: round(v / max(1, n_reads), 3) for k, v in kinds.items()},
             'cds_genes_hit': len(prods), 'top_cds': sorted(prods.items(), key=lambda x: -x[1])[:8],
             'kmers_in_reference': int(ok.sum()), 'kmers_not_in_reference': int((~ok).sum())}
+        if sp in strain_panels:
+            c = call_snp(strain_panels[sp], *scan['hits'][sp])
+            out['species'][sp]['strain'] = {k: c.get(k) for k in (
+                'call', 'closest', 'closest_differs', 'within', 'informative_sites', 'two_allele_fraction',
+                'runner_up', 'runner_up_differs', 'best_pair', 'best_pair_explains', 'reason')}
+            out['species'][sp]['strain']['distance_top5'] = dict(list(c.get('distance', {}).items())[:5])
     return out
 
 
@@ -1469,6 +1567,9 @@ def summary(res: dict) -> dict:
         'species_status': sp.get('status', ''),
         'mycoplasma_rpm': my.get('reads_per_million', ''), 'mycoplasma_top': my.get('top_species') or '',
         'mycoplasma_status': my.get('status', ''),
+        'mycoplasma_strain': ((my.get('strain') or {}).get('closest') or '') if (my.get('strain') or {}).get('call') == 'strain'
+        else (my.get('strain') or {}).get('call', ''),
+        'mycoplasma_strain_confidence': (my.get('strain') or {}).get('confidence', ''),
         'viruses_detected': ','.join(res.get('viruses', {}).get('detected') or []),
         'virus_rpm': ';'.join(f'{k}={v}' for k, v in (res.get('viruses', {}).get('reads_per_million') or {}).items()),
         'host_species': res.get('host', {}).get('species', ''), 'host_status': res.get('host', {}).get('status', ''),
@@ -1758,6 +1859,21 @@ def table() -> list:
                     res = json.loads(f.read_text())
                 except Exception:
                     continue
+                det = PANEL_DIR / 'mycoplasma_detail' / f'{f.parent.name}.json'
+                if det.exists() and res.get('mycoplasma', {}).get('reads') is not None:
+                    dd = json.loads(det.read_text())        # placement measured on re-streamed reads
+                    res['mycoplasma']['species_placement'] = {
+                        k: {'bins': v['kb_bins_hit'], 'reads_with_kmers': v['reads_placed'],
+                            'non_rrna_reads': int(round(v['reads_placed'] * (1 - v['feature_share']['rRNA']))),
+                            'rrna_share': v['feature_share']['rRNA'], 'cds_genes_hit': v['cds_genes_hit'],
+                            'genome_share_hit': v['genome_share_hit']} for k, v in dd['species'].items()}
+                    top = next(iter(dd['species'].values()), None)
+                    res['mycoplasma']['placement'] = {'genome_share_hit': top['genome_share_hit']} if top else \
+                        {'genome_share_hit': 0.0}
+                    st_, rpm_, top_ = myco_status(res['mycoplasma'], res['mycoplasma'].get('fragments') or 1)
+                    res['mycoplasma'].update(status=st_, reads_per_million=rpm_, top_species=top_)
+                    if top_ and (dd['species'].get(top_) or {}).get('strain'):
+                        res['mycoplasma']['strain'] = dd['species'][top_]['strain']
                 if res.get('status') != 'error':
                     add_confidence(res)                     # current calibration, also for older checks
                 r = summary(res)
@@ -1822,6 +1938,7 @@ def main(argv=None) -> int:
     md.add_argument('--out', default=str(PANEL_DIR / 'mycoplasma_detail'))
     md.add_argument('--max-reads', type=int, default=MAX_READS)
     sub.add_parser('build-myco-strains')
+    sub.add_parser('annotate-myco-panel')
     sub.add_parser('table')
     sub.add_parser('progress')
     a = p.parse_args(argv)
@@ -1829,6 +1946,8 @@ def main(argv=None) -> int:
         fetch(a.kind)
     elif a.cmd == 'fetch-myco-strains':
         fetch_myco_strains()
+    elif a.cmd == 'annotate-myco-panel':
+        annotate_myco_panel()
     elif a.cmd == 'build-myco-strains':
         build_myco_strains()
     elif a.cmd == 'myco-detail':
@@ -1846,7 +1965,9 @@ def main(argv=None) -> int:
             _save_json(dest, {'run': run, **d})
             log(f"{run}: {d['reads_per_million']} " + '; '.join(
                 f"{k}: {v['kb_bins_hit']}/{v['genome_kb']} kb, rRNA {v['feature_share']['rRNA']}, "
-                f"{v['cds_genes_hit']} CDS" for k, v in d['species'].items()))
+                f"{v['cds_genes_hit']} CDS, strain {(v.get('strain') or {}).get('call')} "
+                f"{(v.get('strain') or {}).get('closest')} {(v.get('strain') or {}).get('closest_differs')} "
+                f"({(v.get('strain') or {}).get('informative_sites')} sites)" for k, v in d['species'].items()))
     elif a.cmd == 'build':
         build(a.panel)
     elif a.cmd == 'reads':
