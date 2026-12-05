@@ -37,7 +37,9 @@ def main():
     while True:
         projects = json.loads(SELECTION.read_text())['keep']
         handled = lambda q: (OUT / q['project'] / 'done.json').exists() or (OUT / q['project'] / 'unsupported.json').exists()
-        pending = [p for p in projects if not handled(p)]
+        # Einar 2026-12-05 "small projects first": the rescan appended new projects after the size-sorted list,
+        # so small ones waited behind 100-200 GB projects; sort every pass by size.
+        pending = sorted((p for p in projects if not handled(p)), key=lambda q: q.get('raw_bytes', 0))
         held_now = json.loads((STATE / 'held.json').read_text()) if (STATE / 'held.json').exists() else {}
         if pending and all(p['project'] in held_now for p in pending):
             status(phase='complete_except_held', held=sorted(held_now), projects=len(projects)); return
