@@ -7,4 +7,4 @@ UPDATE 2026-12-04 (ledger audit): also DONE today — drag-resizable gene card; 
 
 Einar 2026-12-05: "on the toxo network page the right gene card panel is not modifiable in width anymore i can click and drag. please fix" -- OPEN (regression).
 
-Einar 2026-12-05: "the help section is not collapsing properly nothing happens when clicked only the arrow changes direction" -- OPEN (bug).
+Einar 2026-12-05: "the help section is not collapsing properly nothing happens when clicked only the arrow changes direction" -- FIXED: .nv-help display:flex overrode [hidden]; [hidden] now wins on the network page (site-src CSS).
