@@ -64,3 +64,32 @@ def test_registry_columns_are_the_shipped_ones():
     got = set(reg["chromatin_atac_promoter"].columns) | set(reg["chromatin_histone_promoter"].columns)
     assert got == set(C.columns())
     assert {"chromatin_atac_promoter", "chromatin_histone_promoter"} <= set(datasets.JOINED_AT_NEXT_RELEASE)
+
+
+# ---------------------------------------------------------------- item 125: every column and sample kept
+def test_full_table_keeps_failed_columns_and_default_labels_are_unchanged():
+    import os
+    full = os.path.join(C.HERE, C.TABLE_ALL)
+    if not os.path.exists(full):
+        import pytest
+        pytest.skip("no full chromatin table shipped")
+    ctl = C.control_table()
+    A = pd.read_parquet(full)
+    assert set(ctl["column"]) <= set(A.columns)                       # fail columns kept too
+    quiet = dict(log=lambda *a: None)
+    d = C.labels(**quiet)
+    assert set(d.columns) == set(C.columns())                          # default = statuses KEPT
+    x = C.labels(statuses=tuple(C.KEPT) + ("not a status",), **quiet)   # same choice through the full table
+    pd.testing.assert_frame_equal(d, x[d.columns], check_dtype=False)
+    every = C.labels(statuses=("pass", "weak", "unsigned", "fail"), **quiet)
+    assert set(every.columns) == set(ctl["column"])
+
+
+def test_every_non_input_sample_keeps_its_values():
+    s = C.sample_table()
+    P = C.sample_values()
+    if s.empty or P.empty:
+        import pytest
+        pytest.skip("no sample tables shipped")
+    want = {f"{r.study}|{r.sample}" for r in s[s["role"] != "control"].itertuples()}
+    assert want == set(P.columns)                                      # perturbed, factor, variants included

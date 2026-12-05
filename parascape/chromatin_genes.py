@@ -22,8 +22,16 @@ the same width (computed by the pipeline). `status`:
 
 - `pass`: expected sign and |rho| >= `MIN_ABS_RHO`;
 - `weak`: expected sign but |rho| < `MIN_ABS_RHO` (kept, flagged);
-- `fail`: the opposite sign (dropped from the node table, kept in the control table);
+- `fail`: the opposite sign (left out of the default node table, kept in the control table and, item 125,
+  in the full table `TABLE_ALL`);
 - `unsigned`: no a priori sign exists for the mark (kept, flagged).
+
+## Retain everything, filter on use (item 125)
+
+The build keeps every value: `TABLE_ALL` has every built column whatever its status, and `SAMPLE_TABLE` has the
+promoter signal of EVERY non-input sample (perturbed arms, factor ChIP, histone variants, samples without a
+description included), one column per sample, with the reason it is not a default column in `SAMPLES_TSV`.
+`labels(statuses=...)` chooses the columns at use; the default (`KEPT`) is the shipped node table `TABLE`.
 
 Everything the app, the registry and the development figure need comes from here: `labels` (node columns),
 `columns` (names for the registry), `control_table` (the controls) and `column_control` (the one function that
@@ -38,7 +46,9 @@ import numpy as np
 import pandas as pd
 
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "chromatin_genes")
-TABLE = "chromatin_promoter.parquet"
+TABLE = "chromatin_promoter.parquet"              # the default columns (status in KEPT)
+TABLE_ALL = "chromatin_promoter_all.parquet"      # every built column, whatever its control status (item 125)
+SAMPLE_TABLE = "chromatin_sample_promoter.parquet"  # every non-input sample, one column each (item 125)
 COLUMNS_TSV = "chromatin_columns.tsv"
 SAMPLES_TSV = "chromatin_samples.tsv"
 OMICS_CHROMATIN = "/nas_mnt/carruthers/Einar/parascape_omics/chromatin"
@@ -162,19 +172,36 @@ def control_table(root: str = HERE) -> pd.DataFrame:
     return pd.read_csv(path, sep="\t") if os.path.exists(path) else pd.DataFrame()
 
 
+def sample_values(root: str = HERE) -> pd.DataFrame:
+    """Promoter signal of every non-input sample (genes x `<study>|<sample>`), including the ones no default
+    column uses (perturbed arms, factor ChIP, variants); `sample_table` says what each is. Item 125."""
+    path = os.path.join(root, SAMPLE_TABLE)
+    return pd.read_parquet(path).set_index("gene_id") if os.path.exists(path) else pd.DataFrame()
+
+
 def sample_table(root: str = HERE) -> pd.DataFrame:
     """Every sample of every finished study and why it was used or left out."""
     path = os.path.join(root, SAMPLES_TSV)
     return pd.read_csv(path, sep="\t") if os.path.exists(path) else pd.DataFrame()
 
 
-def labels(base: str = "", log=print, resolve=None, root: str = HERE) -> pd.DataFrame:
-    """Per-gene node columns (the columns that passed their control), indexed by gene id."""
-    path = os.path.join(root, TABLE)
+def labels(base: str = "", log=print, resolve=None, root: str = HERE, statuses=KEPT,
+           no_input: bool = True) -> pd.DataFrame:
+    """Per-gene node columns, indexed by gene id: the columns whose control status is in `statuses` (default
+    `KEPT`: pass, weak, unsigned = the shipped table) and, with `no_input=False`, only histone columns that had
+    an input to divide by. The choice is made here, at use (item 125), from the full table."""
+    default = tuple(statuses) == tuple(KEPT) and no_input
+    path = os.path.join(root, TABLE if default else TABLE_ALL)
     if not os.path.exists(path):
-        log(f"chromatin columns: no table at {root}; columns left out")
+        log(f"chromatin columns: no table at {path}; columns left out")
         return pd.DataFrame()
     t = pd.read_parquet(path).set_index("gene_id")
+    if not default:
+        ctl = control_table(root)
+        keep = ctl["status"].isin(tuple(statuses))
+        if not no_input:
+            keep &= ~ctl["no_input"].astype(bool)
+        t = t[[c for c in ctl.loc[keep, "column"] if c in t.columns]]
     if resolve is not None:
         t.index = pd.Index([resolve(g) or g for g in t.index], name="gene_id")
         t = t[~t.index.duplicated()]
@@ -192,17 +219,21 @@ def figure_data(root: str = HERE) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------- the build
-def build(omics: str = OMICS_CHROMATIN, nodes_path: str | None = None, out: str = HERE, log=print) -> pd.DataFrame:
-    """Build every column from the finished studies under `omics` and write the shipped tables to `out`."""
+def build(omics: str = OMICS_CHROMATIN, nodes_path: str | None = None, out: str = HERE, log=print,
+          studies=None) -> pd.DataFrame:
+    """Build every column from the finished studies under `omics` (only `studies` when given) and write the
+    shipped tables to `out`: the default table, the full table and every sample's values (item 125)."""
     import glob
     if nodes_path is None:
         from . import paths
         nodes_path = os.path.join(paths.data_dir(), "nodes.parquet")
     expr = pd.read_parquet(nodes_path, columns=["gene_id", "expr_tachy"]).set_index("gene_id")["expr_tachy"].dropna()
-    cols, ctl, samples = {}, [], []
+    cols, ctl, samples, per_sample = {}, [], [], {}
     for done in sorted(glob.glob(os.path.join(omics, "PRJ*", "done.json"))):
         sd = os.path.dirname(done)
         study = os.path.basename(sd)
+        if studies is not None and study not in studies:
+            continue
         runs = pd.read_csv(os.path.join(sd, "runs.tsv"), sep="\t")
         design = classify(runs)
         design.insert(0, "study", study)
@@ -214,6 +245,11 @@ def build(omics: str = OMICS_CHROMATIN, nodes_path: str | None = None, out: str 
         stats_path = os.path.join(sd, "run_stats.tsv")
         rs = pd.read_csv(stats_path, sep="\t") if os.path.exists(stats_path) else None
         design["column"] = ""
+        for r in design[design["role"] != "control"].itertuples():
+            n = f"{r.sample}_{r.label}"
+            src = ipc if ipc is not None and n in ipc.columns else sig
+            if n in src.columns:
+                per_sample[f"{study}|{r.sample}"] = src[n]
         use = design[design["include"]]
         for (mark, group), g in use.groupby(["mark", "group"], sort=True):
             n_groups = use[use["mark"] == mark]["group"].nunique() if mark == "atac" else 1
@@ -243,5 +279,11 @@ def build(omics: str = OMICS_CHROMATIN, nodes_path: str | None = None, out: str 
     T = pd.DataFrame({c: cols[c] for c in kept}).astype("float32")
     T.index.name = "gene_id"
     T.reset_index().to_parquet(os.path.join(out, TABLE), index=False)
+    A = pd.DataFrame({c: cols[c] for c in ctl["column"]}).astype("float32")
+    A.index.name = "gene_id"
+    A.reset_index().to_parquet(os.path.join(out, TABLE_ALL), index=False)
+    P = pd.DataFrame(per_sample).astype("float32")
+    P.index.name = "gene_id"
+    P.reset_index().to_parquet(os.path.join(out, SAMPLE_TABLE), index=False)
     log(f"{len(ctl)} columns built, {len(kept)} kept ({ctl['status'].value_counts().to_dict()})")
     return ctl
