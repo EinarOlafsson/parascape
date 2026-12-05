@@ -67,6 +67,7 @@ VIEW_NAMES = {
     "phenotype": "phenotypes", "esm": "protein language model", "secondary_structure": "secondary structure",
     "3di": "fold alphabet (3Di)", "rna_samples": "RNA-seq runs", "rna_conditions": "RNA-seq conditions",
     "rna_centred": "RNA-seq, centred within each study", "rna_contrasts": "RNA-seq, against controls",
+    "rna_presence": "RNA-seq, switched on or off", "ms_presence": "protein detected or not",
 }
 
 #: E15 chosen strategy (infer_bench/e15_2026_11_28/real/final.json, the finalist with the best F1 x stability).
@@ -108,6 +109,24 @@ MIN_GENES = 50
 #: Share of genes a column must measure to be used (E15 and figure 6 used 0.2). Set by the selection on
 #: development genes (scripts/infer_bench/cluster_all_select.py).
 MIN_COVER = 0.2
+#: Item 122 (on/off genes, Einar 2026-12-05). Presence / absence views: per study and condition, detected or
+#: not, centred within the study (`expression_views.presence`, `ms_genes.presence_view`). They add
+#: information about genes already placed and never decide which genes are placed: a gene covered by them
+#: alone is not clustered, so turning them on does not change the gene universe.
+ADDON_VIEWS = ("rna_presence", "ms_presence")
+#: Presence / absence views by default (decided by scripts/infer_bench/on_off_genes.py).
+DEFAULT_PRESENCE = False
+#: Weight of each presence view when used (chosen on development genes by on_off_genes.py).
+PRESENCE_WEIGHT = 0.5
+#: How a view fills its missing values: {view: "median" | "censored"}; a view not named takes "median"
+#: (E15). "censored" applies only to the columns starting with CENSORED_PREFIXES (the uniform MS re-search,
+#: where missing means not detected): a missing value is drawn below the detected values of that column
+#: (Perseus-style down-shifted normal, CENSOR_SHIFT SD below the mean, CENSOR_WIDTH SD wide, seeded, never
+#: above the lowest detected value), and such a column counts as measured for every gene.
+DEFAULT_MISSING: dict = {}
+CENSORED_PREFIXES = ("msu_",)
+CENSOR_SHIFT = 1.8
+CENSOR_WIDTH = 0.3
 STRUCTURE_DIR = os.environ.get("PARASCAPE_STRUCTURE_SEQS", "/media/carruthers/mnt2/parascape/structure_seqs")
 
 
@@ -140,19 +159,24 @@ def _view_of(column: str):
     return next((v for v in VIEW_ORDER if v in own), None)
 
 
-def feature_views(nodes: pd.DataFrame, exclude=(), min_genes: int = MIN_GENES, min_cover: float | None = None) -> dict:
+def feature_views(nodes: pd.DataFrame, exclude=(), min_genes: int = MIN_GENES, min_cover: float | None = None,
+                  censored=()) -> dict:
     """{view: [columns]} over every usable numeric column: measured for >= `min_genes` genes and at least
     `min_cover` of all genes (None: MIN_COVER), not constant, not excluded (`excluded_columns`, plus
-    `exclude`)."""
+    `exclude`). Columns starting with a prefix in `censored` (missing = not detected, filled below the
+    detected values) need only `min_genes`: every gene counts as measured in them."""
     min_cover = MIN_COVER if min_cover is None else min_cover
+    floor = min_genes
     min_genes = max(min_genes, int(np.ceil(min_cover * len(nodes))))
+    censored = tuple(censored)
     banned = set(excluded_columns(nodes)) | set(exclude)
     views: dict = {}
     for c in nodes.columns:
         if c in banned or pd.api.types.is_bool_dtype(nodes[c]) or not pd.api.types.is_numeric_dtype(nodes[c]):
             continue
         x = nodes[c]
-        if x.notna().sum() < min_genes or x.nunique(dropna=True) < 2:
+        need = floor if censored and str(c).startswith(censored) else min_genes
+        if x.notna().sum() < need or x.nunique(dropna=True) < 2:
             continue
         v = _view_of(c)
         if v is not None:
@@ -221,13 +245,35 @@ def default_weights(views) -> dict:
 
 
 # ------------------------------------------------------------------------------------------- blocks
-def block(X: np.ndarray, extra: bool = False, scale=None) -> np.ndarray:
+def censored_fill(X: np.ndarray, columns, seed: int = 0) -> np.ndarray:
+    """X with the missing values of `columns` (boolean mask) drawn below the detected values of each column.
+
+    Left-censored (missing = not detected): Perseus-style normal CENSOR_SHIFT SD below the column mean and
+    CENSOR_WIDTH SD wide, capped at the lowest detected value, one seeded generator per column."""
+    X = np.array(X, float, copy=True)
+    for j in np.flatnonzero(np.asarray(columns, bool)):
+        x = X[:, j]
+        seen = x[np.isfinite(x)]
+        holes = ~np.isfinite(x)
+        if not holes.any() or len(seen) < 2:
+            continue
+        mu, sd = float(seen.mean()), float(seen.std())
+        draw = np.random.default_rng(seed * 1009 + j).normal(mu - CENSOR_SHIFT * sd, CENSOR_WIDTH * sd, holes.sum())
+        x[holes] = np.minimum(draw, seen.min())
+    return X
+
+
+def block(X: np.ndarray, extra: bool = False, scale=None, censored=None, seed: int = 0) -> np.ndarray:
     """One view prepared as E15 prepares it: rows outside its coverage NaN, median fill, z-score.
 
     Coverage: a table view covers a gene with at least half its columns measured; an extra view a
     gene with every feature present. `scale` multiplies the z-scored columns (per-column weights, e.g.
-    1/sqrt(columns of a study) so that every study counts the same inside one view)."""
+    1/sqrt(columns of a study) so that every study counts the same inside one view). `censored`: a
+    boolean mask of left-censored columns (`censored_fill`), filled before coverage and z-scoring, so
+    they count as measured for every gene."""
     X = np.asarray(X, float)
+    if censored is not None and np.any(censored):
+        X = censored_fill(X, censored, seed)
     cover = ~np.isnan(X).any(axis=1) if extra else (~np.isnan(X)).mean(axis=1) >= 0.5
     Xc = X[cover].copy()
     if not extra:
@@ -268,34 +314,75 @@ def _covered(X) -> int:
     return int(ok.sum())
 
 
-def view_blocks(nodes: pd.DataFrame, views: dict, extras: dict) -> dict:
-    """{view: prepared block} for the table views then the extra views."""
-    out = {v: block(nodes[cols].to_numpy(float)) for v, cols in views.items()}
+def view_blocks(nodes: pd.DataFrame, views: dict, extras: dict, missing: dict | None = None, seed: int = 0) -> dict:
+    """{view: prepared block} for the table views then the extra views. `missing`: {view: "censored"} for the
+    views whose CENSORED_PREFIXES columns are left-censored (None: DEFAULT_MISSING)."""
+    missing = DEFAULT_MISSING if missing is None else missing
+    out = {}
+    for v, cols in views.items():
+        cens = (np.array([str(c).startswith(CENSORED_PREFIXES) for c in cols])
+                if missing.get(v, "median") == "censored" else None)
+        out[v] = block(nodes[cols].to_numpy(float), censored=cens, seed=seed)
     for v, X in extras.items():
         A, scale, fill = _unpack(X)
         out[v] = block(A, extra=not fill, scale=scale)
     return out
 
 
-def embed(blocks: dict, weights: dict):
-    """The weighted blocks side by side, whitened. Returns (embedding, rows it covers)."""
-    from sklearn.decomposition import PCA
-    parts = [b * weights.get(v, 0.0) / np.sqrt(max(b.shape[1], 1))
-             for v, b in blocks.items() if weights.get(v, 0.0) > 0 and b.shape[1]]
-    if not parts:
+def weighted(blocks: dict, weights: dict, universe=None) -> tuple:
+    """The weighted blocks side by side (NaN kept) and the genes they place: those with at least half the
+    weighted columns of the non-add-on views measured (ADDON_VIEWS never decide it), or, when `universe`
+    (a boolean mask over genes) is given, exactly those genes."""
+    use = [(v, b) for v, b in blocks.items() if weights.get(v, 0.0) > 0 and b.shape[1]]
+    if not use:
         raise ValueError("no information left to cluster: every chosen view has weight 0")
-    E = np.hstack(parts)
-    rows = np.flatnonzero((~np.isnan(E)).mean(axis=1) >= 0.5)
+    parts = [b * weights[v] / np.sqrt(max(b.shape[1], 1)) for v, b in use]
+    X = np.hstack(parts)
+    if universe is not None:
+        return X, np.flatnonzero(np.asarray(universe, bool))
+    core = [p for (v, _b), p in zip(use, parts) if v not in ADDON_VIEWS] or parts
+    rows = np.flatnonzero((~np.isnan(np.hstack(core))).mean(axis=1) >= 0.5)
+    return X, rows
+
+
+def embed(blocks: dict, weights: dict, universe=None):
+    """The weighted blocks side by side, whitened. Returns (embedding, rows it covers); `universe` as in
+    `weighted`."""
+    from sklearn.decomposition import PCA
+    E, rows = weighted(blocks, weights, universe)
     E = np.nan_to_num(E[rows]).astype(np.float64)
     if E.shape[1] > 2:
         E = PCA(n_components=0.99, whiten=True, random_state=0).fit_transform(E)
     return E, rows
 
 
-def _prepare(nodes, views, weights, extras, exclude, expression, min_cover, log):
+def presence_views(gene_ids, log=None) -> dict:
+    """{view: ExtraView} of the presence / absence views (RNA-seq runs, MS re-search), where they load."""
+    log = log or (lambda *_a: None)
+    out = {}
+    try:
+        from . import expression_views as EV
+        out.update(EV.build(gene_ids, which=("p",), log=log))
+    except Exception as error:                          # the runs are an optional part of the data
+        log(f"RNA-seq presence not used ({error})")
+    try:
+        from . import ms_genes as MG
+        v = MG.presence_view(gene_ids)
+        if v is not None:
+            out["ms_presence"] = v
+    except Exception as error:
+        log(f"MS presence not used ({error})")
+    return out
+
+
+def _prepare(nodes, views, weights, extras, exclude, expression, min_cover, log, missing=None, presence=None,
+             universe=None, seed=0):
     """The chosen views prepared and weighted, and the integrated embedding (shared by clustering and
     label transfer, so both read the same information)."""
-    table_views = feature_views(nodes, exclude, min_cover=min_cover)
+    missing = DEFAULT_MISSING if missing is None else dict(missing)
+    presence = DEFAULT_PRESENCE if presence is None else presence
+    censored = CENSORED_PREFIXES if "censored" in missing.values() else ()
+    table_views = feature_views(nodes, exclude, min_cover=min_cover, censored=censored)
     if extras is None:
         log("Reading the sequence and structure views")
         extras = extra_views(nodes["gene_id"] if "gene_id" in nodes else nodes.index)
@@ -313,6 +400,11 @@ def _prepare(nodes, views, weights, extras, exclude, expression, min_cover, log)
             weights = {**given, "transcript": 0.0, **{v: w_rna for v in more}}
         except Exception as error:                      # the runs are an optional part of the data
             log(f"RNA-seq runs not used ({error}); the published expression columns stand in")
+    if presence:
+        log("Reading which genes are switched on or off between conditions")
+        more = presence_views(nodes["gene_id"].astype(str) if "gene_id" in nodes else nodes.index, log)
+        extras = {**extras, **more}
+        weights = {**{v: PRESENCE_WEIGHT for v in more}, **dict(weights or {})}
     extras = {v: X for v, X in extras.items() if _covered(X) >= MIN_GENES}
     chosen = choose_views(list(table_views) + list(extras), views)
     w = default_weights(chosen)
@@ -323,8 +415,8 @@ def _prepare(nodes, views, weights, extras, exclude, expression, min_cover, log)
     used_extra = {v: extras[v] for v in chosen if v in extras}
     log(f"Preparing {len(used) + len(used_extra)} kinds of information "
         f"({sum(len(c) for c in used.values())} columns)")
-    blocks = view_blocks(nodes, used, used_extra)
-    E, rows = embed(blocks, w)
+    blocks = view_blocks(nodes, used, used_extra, missing, seed)
+    E, rows = embed(blocks, w, universe)
     return used, used_extra, w, blocks, E, rows
 
 
@@ -634,6 +726,8 @@ def choose_views(available, choice="all") -> list:
     if choice in (None, "all"):
         return available
     def kind(v):                                        # the RNA-seq run views are RNA levels
+        if v == "ms_presence":
+            return "protein_abundance"
         return "transcript" if str(v).startswith("rna_") else v
     if choice == "relevant":
         return [v for v in available if kind(v) in RELEVANT]
@@ -651,7 +745,8 @@ def choose_views(available, choice="all") -> list:
 def cluster_all(nodes: pd.DataFrame, views="all", weights: dict | None = None, extras: dict | None = None,
                 exclude=(), labels: dict | None = None, seed: int = 0, knn: int | None = None,
                 resolution: float | None = None, consensus: int = E15_CONSENSUS, shuffles: int = 20,
-                expression=None, min_cover: float | None = None, log=None, method: str | None = None) -> Result:
+                expression=None, min_cover: float | None = None, log=None, method: str | None = None,
+                missing: dict | None = None, presence: bool | None = None, universe=None) -> Result:
     """Cluster the genes of `nodes` on all information, or the chosen views.
 
     :param views: "all", "relevant", a label name (the views useful for it), or a list of views.
@@ -665,10 +760,15 @@ def cluster_all(nodes: pd.DataFrame, views="all", weights: dict | None = None, e
         the published expression columns of the table. None takes DEFAULT_EXPRESSION; () uses the table.
     :param method: community detection, "leiden_cpm", "leiden" or "louvain" (None: DEFAULT_METHOD);
         `resolution` None takes that method's chosen resolution (RESOLUTION), `knn` None its graph size (KNN).
+    :param missing: {view: "median" | "censored"} (None: DEFAULT_MISSING); "censored" fills the not-detected
+        MS re-search columns of the view below their detected values instead of with the median.
+    :param presence: add the presence / absence views (None: DEFAULT_PRESENCE); they never change which
+        genes are clustered.
+    :param universe: a boolean mask over genes: cluster exactly these (None: the genes the views cover).
     """
     log = log or (lambda *_a: None)
     used, used_extra, w, blocks, E, rows = _prepare(nodes, views, weights, extras, exclude, expression,
-                                                     min_cover, log)
+                                                     min_cover, log, missing, presence, universe, seed)
     log(f"Clustering {len(rows):,} genes ({E.shape[1]} whitened components)")
     method = method or DEFAULT_METHOD
     resolution = RESOLUTION[method] if resolution is None else resolution
@@ -754,7 +854,7 @@ def summarise(partition, cohesion, enr, drv, inputs=()) -> pd.DataFrame:
 
 def predict_labels(nodes: pd.DataFrame, labels: dict, families, views="all", weights: dict | None = None,
                    extras: dict | None = None, exclude=(), expression=None, min_cover: float | None = None,
-                   log=None) -> pd.DataFrame:
+                   log=None, missing: dict | None = None, presence: bool | None = None) -> pd.DataFrame:
     """Label every gene by supervised label transfer on the same information the clustering uses.
 
     Infer benchmark E18 (2026-12-01): per label, `methods.label_transfer` (per-view kNN, boosting, kNN and
@@ -769,7 +869,8 @@ def predict_labels(nodes: pd.DataFrame, labels: dict, families, views="all", wei
     """
     from . import methods as M
     log = log or (lambda *_a: None)
-    _u, _x, _w, blocks, E, rows = _prepare(nodes, views, weights, extras, exclude, expression, min_cover, log)
+    _u, _x, _w, blocks, E, rows = _prepare(nodes, views, weights, extras, exclude, expression, min_cover, log,
+                                           missing, presence)
     blocks = {v: b for v, b in blocks.items() if _w.get(v, 0) > 0}
     genes = nodes["gene_id"].astype(str).to_numpy() if "gene_id" in nodes else nodes.index.astype(str).to_numpy()
     out = []

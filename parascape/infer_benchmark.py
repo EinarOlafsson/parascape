@@ -431,11 +431,28 @@ def recovery_f1(c_full, y, kind, train, val) -> tuple:
 
     Binary labels score the minority class only; a class with no validation gene is left out, a class no
     cluster calls scores 0. Returns (macro F1, {class: F1})."""
+    r = recovery_prf(c_full, y, kind, train, val)
+    return r["f1"], r["per_class"]
+
+
+def score_prf(full, labels: dict, train, val) -> dict:
+    """Mean over labels of recovery F1, precision and recall (`recovery_prf`), per label, and the largest cluster
+    share. Precision beside F1: recall alone rewards a few giant clusters."""
+    per = {n: recovery_prf(full, y, kind, train, val) for n, (y, kind) in labels.items()}
+    on = full[full >= 0]
+    out = {k: float(np.nanmean([p[k] for p in per.values()])) for k in ("f1", "precision", "recall")}
+    out["per_label"] = {n: p["f1"] for n, p in per.items()}
+    out["largest"] = float(np.bincount(on).max() / len(on)) if len(on) else 1.0
+    return out
+
+
+def recovery_prf(c_full, y, kind, train, val) -> dict:
+    """`recovery_f1` with its macro precision and recall: {"f1", "precision", "recall", "per_class" (F1)}."""
     from scipy.stats import hypergeom
     tr = train & pd.notna(y) & (c_full >= 0)
     counts = pd.Series(y[tr]).value_counts()
     if len(counts) < 2:
-        return np.nan, {}
+        return {"f1": np.nan, "per_class": {}, "precision": np.nan, "recall": np.nan}
     classes = [counts.index[-1]] if kind == "binary" else list(counts.index)
     N = int(tr.sum())
     keys, ps = [], []
@@ -453,7 +470,7 @@ def recovery_f1(c_full, y, kind, train, val) -> tuple:
         if qq < 0.05:
             enr.setdefault(cls, set()).add(k)
     va = val & pd.notna(y)
-    per = {}
+    per, prec, rec = {}, {}, {}
     for cls in classes:
         truth = va & (y == cls)
         pred = va & np.isin(c_full, list(enr.get(cls, set())))
@@ -461,8 +478,12 @@ def recovery_f1(c_full, y, kind, train, val) -> tuple:
         p = tp / pred.sum() if pred.sum() else 0.0
         r = tp / truth.sum() if truth.sum() else np.nan
         per[cls] = 2 * p * r / (p + r) if (p + r) and np.isfinite(r) else 0.0
+        if np.isfinite(r):
+            prec[cls], rec[cls] = p, r
     vals = [v for v in per.values() if np.isfinite(v)]
-    return (float(np.mean(vals)) if vals else np.nan), per
+    return {"f1": (float(np.mean(vals)) if vals else np.nan), "per_class": per,
+            "precision": float(np.mean(list(prec.values()))) if prec else np.nan,
+            "recall": float(np.mean(list(rec.values()))) if rec else np.nan}
 
 
 def score_partition(full, labels: dict, train, val) -> tuple:

@@ -108,3 +108,37 @@ def labels(base: str = "", log=print, resolve=None, root: str | None = None) -> 
         t = t[~t.index.duplicated()]
     log(f"uniform MS re-search: {t.shape[1]} projects, {int(t.notna().any(axis=1).sum()):,} genes quantified")
     return t
+
+
+CONDITION_TABLE = "ms_condition_abundance.parquet"
+
+
+def presence_table(cond: pd.DataFrame) -> tuple:
+    """(genes x conditions detected 1 / 0, study of each column) from the per-condition table (gene_id, project,
+    condition, mean_log2): a gene is detected in a condition when it was quantified there, not detected (0) in
+    the other conditions of a project that quantified anything."""
+    t = cond[np.isfinite(pd.to_numeric(cond["mean_log2"], errors="coerce"))]
+    col = t["project"].astype(str) + "|" + t["condition"].astype(str)
+    D = pd.crosstab(t["gene_id"].astype(str), col).clip(upper=1).astype(float)
+    study = pd.Series([c.split("|", 1)[0] for c in D.columns], index=D.columns)
+    return D, study
+
+
+def presence_view(gene_ids, root: str | None = None):
+    """The MS presence / absence view (item 122) over `gene_ids` (ExtraView), or None without the table.
+
+    Detected yes / no per project condition, centred within the project (`expression_views.switch_view`):
+    only projects with several conditions and genes seen in some of them carry anything. A gene the
+    re-search never quantified is 0 (not detected) everywhere, so it carries nothing either."""
+    import os
+    from .expression_views import as_view, switch_view
+    root = root or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", TABLE_DIR)
+    path = os.path.join(root, CONDITION_TABLE)
+    if not os.path.exists(path):
+        return None
+    D, study = presence_table(pd.read_parquet(path))
+    D = D.reindex(pd.Index(pd.Series(gene_ids).astype(str))).fillna(0.0)
+    P, scale = switch_view(D, study)
+    if P.shape[1] == 0:
+        return None
+    return as_view(P, scale, gene_ids)

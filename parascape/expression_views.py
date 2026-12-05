@@ -18,7 +18,17 @@ QC, every threshold shown by a panel of the normalisation figure:
     condition (Spearman over expressed genes) >= MIN_REPLICATE_R where the condition has replicates;
   * study: >= MIN_STUDY_RUNS passing runs (and >= 2 conditions for centring or contrasts);
   * gene: expressed (TPM >= 1) in >= MIN_GENE_STUDIES studies, measured in most columns, and not
-    flat (standard deviation across columns above the 5th percentile of genes).
+    flat (standard deviation across columns above the 5th percentile of genes). Optionally (item 122,
+    `specific_tau`) a gene either rule drops is kept when it is expressed somewhere and strongly
+    condition-specific (tau specificity index over the condition means >= the threshold). With 133 studies
+    the study rule drops almost nothing; the flatness rule is what drops a gene switched on in a handful
+    of the ~750 conditions (its spread over all conditions is small).
+
+On / off (item 122): `presence` turns the condition means into a presence / absence view: detected
+(condition mean TPM >= 1) yes / no, centred within each study, so a gene on in every condition of a study
+(or off in all) carries nothing there and a gene switched on in some conditions only stands out. Every gene
+of the runs, not only the filtered ones; the view never decides which genes are clustered
+(`cluster_all.ADDON_VIEWS`).
 
 Equal study weight: within one view, the columns of a study are scaled by 1/sqrt(columns of the study)
 after z-scoring, so a study of 40 conditions counts as much as one of 2.
@@ -34,6 +44,10 @@ MIN_PARASITE_READS = 1_000_000
 MIN_REPLICATE_R = 0.8
 MIN_STUDY_RUNS = 3
 MIN_GENE_STUDIES = 3
+#: Item 122: keep a gene the study or flatness rule drops when it is expressed in at least one study and its
+#: tau over the condition means is at least this (None: off, the filter as before; chosen on development genes by
+#: scripts/infer_bench/on_off_genes.py).
+SPECIFIC_TAU = None
 EXPRESSED_TPM = 1.0
 FLAT_QUANTILE = 0.05
 QUANTIFIER, REFERENCE = "salmon", "ME49_host"
@@ -136,14 +150,66 @@ def condition_means(M: pd.DataFrame, R: pd.DataFrame) -> tuple:
     return pd.concat(cols, axis=1), pd.DataFrame(rows).set_index("column")
 
 
-def gene_filter(C: pd.DataFrame, cond: pd.DataFrame) -> pd.DataFrame:
-    """Per gene: studies expressed in, share measured, spread, and whether it is kept."""
+def tau(C: pd.DataFrame) -> pd.Series:
+    """Tau specificity index per gene over the columns of C (log2 TPM + 1 condition means; Yanai et al. 2005):
+    sum(1 - x / max) / (columns - 1), 0 = the same everywhere, 1 = in one condition only. NaN columns are
+    left out; a gene never expressed (max 0) gets 0."""
+    X = C.to_numpy(float)
+    n = np.isfinite(X).sum(axis=1)
+    mx = np.nanmax(np.where(np.isfinite(X), X, -np.inf), axis=1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        t = np.nansum(1.0 - X / mx[:, None], axis=1) / (n - 1)
+    t = np.where((mx > 0) & (n > 1), t, 0.0)
+    return pd.Series(np.clip(t, 0.0, 1.0), index=C.index)
+
+
+def gene_filter(C: pd.DataFrame, cond: pd.DataFrame, specific_tau: float | None = "default") -> pd.DataFrame:
+    """Per gene: studies expressed in, share measured, spread, tau, and whether it is kept.
+
+    `specific_tau` (default SPECIFIC_TAU; None off): also keep a gene that the study rule (fewer than
+    MIN_GENE_STUDIES studies) or the flatness rule drops, when it is expressed in at least one study and its
+    tau is at least this ("specific" says which genes it added)."""
+    specific_tau = SPECIFIC_TAU if specific_tau == "default" else specific_tau
     expressed = (C >= np.log2(EXPRESSED_TPM + 1)).T.groupby(cond["study"]).any().sum(axis=0)
     measured = C.notna().mean(axis=1)
     sd = C.std(axis=1)
     flat = sd.quantile(FLAT_QUANTILE)
-    keep = (expressed >= MIN_GENE_STUDIES) & (measured >= 0.5) & (sd > flat)
-    return pd.DataFrame({"studies_expressed": expressed, "measured_share": measured, "sd": sd, "keep": keep})
+    t = tau(C)
+    usual = (expressed >= MIN_GENE_STUDIES) & (measured >= 0.5) & (sd > flat)
+    specific = (~usual & (measured >= 0.5) & (expressed >= 1) & (t >= specific_tau)) if specific_tau is not None \
+        else pd.Series(False, index=C.index)
+    keep = usual | specific
+    return pd.DataFrame({"studies_expressed": expressed, "measured_share": measured, "sd": sd, "tau": t,
+                         "specific": specific, "keep": keep})
+
+
+def switch_view(D: pd.DataFrame, study: pd.Series) -> tuple:
+    """(genes x columns, per-column scale) of a detected yes / no table centred within each study.
+
+    `D`: genes x conditions, 1 detected, 0 not, NaN not measured; `study`: the study of each column. A study
+    with one condition, and a column where no gene switches, carry nothing and are left out. Scale
+    1/sqrt(columns of the study), as the other expression views, so every study counts the same."""
+    D = D.astype(float)
+    parts = []
+    for s, cols in study.reindex(D.columns).groupby(study.reindex(D.columns)).groups.items():
+        cols = list(cols)
+        if len(cols) < 2:
+            continue
+        X = D[cols]
+        parts.append(X.sub(X.mean(axis=1), axis=0))
+    if not parts:
+        return pd.DataFrame(index=D.index), np.zeros(0)
+    P = pd.concat(parts, axis=1)
+    P = P.loc[:, (P.abs() > 0).any(axis=0)]
+    st = study.reindex(P.columns)
+    return P, (1.0 / np.sqrt(st.map(st.value_counts()))).to_numpy(float)
+
+
+def presence(C: pd.DataFrame, cond: pd.DataFrame) -> tuple:
+    """(genes x conditions, scale): RNA-seq presence / absence, detected = condition mean TPM >= EXPRESSED_TPM,
+    centred within each study (`switch_view`). Every gene of C (the filter is not applied)."""
+    D = (C >= np.log2(EXPRESSED_TPM + 1)).astype(float).where(C.notna())
+    return switch_view(D, cond["study"])
 
 
 # ------------------------------------------------------------------------------------------- controls
@@ -306,20 +372,27 @@ def as_view(frame: pd.DataFrame, scale, gene_ids):
     return ExtraView(X, scale=None if scale is None else np.asarray(scale, float), fill=True)
 
 
-def build(gene_ids, root: str | None = None, which=("b", "c"), log=None) -> dict:
-    """The expression views for the app: {view name: ExtraView} for the chosen representations."""
+def build(gene_ids, root: str | None = None, which=("b", "c"), log=None, specific_tau="default") -> dict:
+    """The expression views for the app: {view name: ExtraView} for the chosen representations ("p": the
+    presence / absence view, `presence`). `specific_tau`: `gene_filter`."""
     log = log or (lambda *_a: None)
     root = root or default_root()
     M, R = load_runs(root, genes=None, log=log)
     R = qc(M, R)
     C, cond = condition_means(M, R)
-    gf = gene_filter(C, cond)
+    out = {}
+    if "p" in which:
+        out["rna_presence"] = as_view(*presence(C, cond), gene_ids)
+    which = [k for k in which if k != "p"]
+    if not which:
+        return out
+    gf = gene_filter(C, cond, specific_tau)
     dec = _read(os.path.join(os.path.dirname(root), "contrast_reference_decisions.tsv"))
     des = _read(os.path.join(root, "sample_design.tsv"))
     reps = representations(M, R, C, cond, gf.index[gf["keep"]], control_columns(cond, dec, des))
     names = {"a": "rna_samples", "a2": "rna_conditions", "b": "rna_centred", "c": "rna_contrasts",
              "m": "rna_median_mad"}
-    return {names[k]: as_view(reps[k][0], reps[k][1], gene_ids) for k in which}
+    return {**{names[k]: as_view(reps[k][0], reps[k][1], gene_ids) for k in which}, **out}
 
 
 def _read(path):

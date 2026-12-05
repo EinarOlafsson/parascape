@@ -118,10 +118,7 @@ def weighted_blocks(blocks: dict, weights: dict) -> tuple:
     """The blocks weighted and side by side exactly as `cluster_all.embed` takes them, before its PCA.
 
     Returns (X of the covered genes, NaN filled, float64; rows)."""
-    parts = [b * weights.get(v, 0.0) / np.sqrt(max(b.shape[1], 1))
-             for v, b in blocks.items() if weights.get(v, 0.0) > 0 and b.shape[1]]
-    X = np.hstack(parts)
-    rows = np.flatnonzero((~np.isnan(X)).mean(axis=1) >= 0.5)
+    X, rows = CA.weighted(blocks, weights)              # one implementation of the weighting and coverage
     return np.nan_to_num(X[rows]).astype(np.float64), rows
 
 
