@@ -69,3 +69,5 @@ daemon-reload; restart parascape-resource-guard (Toxo processes pick up 0-7,16-2
 them). watchdog backups: check.sh.bak-before-pf-20261204, autoheal.sh.bak-before-pf-20261204. When Toxoplasma
 finishes: give Plasmodium the whole allowance by raising the slice (AllowedCPUs=0-7,16-23, MemoryMax=62G) and
 PARASCAPE_THREADS in parascape-pf-quant.
+
+STATE 2026-12-04 19:01: first P. falciparum 3D7 network page LIVE at https://einarolafsson.github.io/projects/parascape-network-pf/ (site-src 316f04b; builder scripts/plasmodium/build_pf_site_data.py, 0f46e026); Plasmodium tab live. Einar told.
