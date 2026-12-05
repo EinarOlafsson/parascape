@@ -295,6 +295,11 @@ def literature_layer(nodes: pd.DataFrame):
     # The auditable intermediate: every downstream literature figure can be recomputed from this file
     # without re-scanning 40,000 documents.
     mentions.to_parquet(os.path.join(OUT, "mentions.parquet"), index=False)
+    # Item 125 (retain everything, filter on use): every unit's genes and every pair with its count, so the
+    # pair minimum (`comention_edges(min_count=)`) and the list cap (`literature.from_units`) change without
+    # a re-scan of the corpus.
+    meta["units"].to_parquet(os.path.join(OUT, "comention_units.parquet"), index=False)
+    literature.pair_table(co).to_parquet(os.path.join(OUT, "comention_pairs.parquet"), index=False)
     log("coverage by source and confidence tier:\n" +
         literature.coverage(mentions).to_string(index=False))
 

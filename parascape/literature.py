@@ -50,22 +50,24 @@ def scan(docs, index, max_genes_per_unit: int = MAX_GENES_PER_UNIT, log=print):
     n_docs = Counter()
     n_units = Counter()
     n_units_skipped = Counter()
+    units = []                                   # item 125: every unit's genes, so caps re-apply without a rescan
 
     for doc in docs:
         n_docs[doc.source] += 1
         # An abstract record is one unit; a full text is one unit per section, so co-mention keeps its
         # meaning as the corpus gets deeper.
         if doc.source == "abstract":
-            units = [doc.sections]
+            doc_units = [doc.sections]
         else:
-            units = [(s,) for s in doc.sections]
+            doc_units = [(s,) for s in doc.sections]
 
-        for unit in units:
+        for k, unit in enumerate(doc_units):
             in_unit = set()
             for sec in unit:
                 for gene, kind in index.find(sec.text):
                     rows[(gene, doc.doc_id, doc.pmid or "", doc.source, kind, sec.kind)] += 1
                     in_unit.add(gene)
+            units.append((doc.source, doc.doc_id, k, ";".join(sorted(in_unit))))
             if len(in_unit) > max_genes_per_unit:
                 n_units_skipped[doc.source] += 1
                 continue
@@ -97,8 +99,36 @@ def scan(docs, index, max_genes_per_unit: int = MAX_GENES_PER_UNIT, log=print):
             f"{len(co[src]):,} co-mention pairs ({n_units_skipped[src]:,} units skipped as lists)")
     meta = {"n_docs": dict(n_docs), "n_units": dict(n_units),
             "n_units_skipped": dict(n_units_skipped),
-            "unit_hits": {k: dict(v) for k, v in unit_hits.items()}}
+            "unit_hits": {k: dict(v) for k, v in unit_hits.items()},
+            "units": pd.DataFrame(units, columns=["source", "doc_id", "unit", "genes"])}
     return m, co, meta
+
+
+def pair_table(co: dict) -> pd.DataFrame:
+    """Every co-mention pair with its unit count, singletons included (item 125: the `min_count` of
+    `comention_edges` is applied at use, on this table)."""
+    rows = [(src, g1, g2, n) for src, c in co.items() for (g1, g2), n in c.items()]
+    return pd.DataFrame(rows, columns=["source", "gene_a", "gene_b", "n_units"])
+
+
+def from_units(units: pd.DataFrame, max_genes_per_unit: int = MAX_GENES_PER_UNIT) -> tuple:
+    """(co, meta) as `scan` gives them, recomputed from the saved unit table (`meta["units"]`) under another
+    list cap: no re-scan of the corpus (item 125). meta holds n_units, n_units_skipped and unit_hits."""
+    co, unit_hits = defaultdict(Counter), defaultdict(Counter)
+    n_units, skipped = Counter(), Counter()
+    for src, genes in zip(units["source"], units["genes"].fillna("")):
+        g = [x for x in str(genes).split(";") if x]
+        if len(g) > max_genes_per_unit:
+            skipped[src] += 1
+            continue
+        n_units[src] += 1
+        for gene in g:
+            unit_hits[src][gene] += 1
+        for i in range(len(g)):
+            for j in range(i + 1, len(g)):
+                co[src][(g[i], g[j])] += 1
+    return co, {"n_units": dict(n_units), "n_units_skipped": dict(skipped),
+                "unit_hits": {k: dict(v) for k, v in unit_hits.items()}}
 
 
 def comention_edges(co: Counter, meta: dict, source: str, min_count: int = 2):

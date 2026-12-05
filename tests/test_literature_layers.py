@@ -373,3 +373,19 @@ def test_attention_correction_rewards_unexpected_pairs(ix):
     _, co, meta = literature.scan(docs, ix, log=lambda *a: None)
     edges = literature.comention_edges(co["abstract"], meta, "abstract", min_count=2)
     assert edges and edges[0][3] > 0
+
+
+def test_the_unit_table_recomputes_co_mention_under_another_cap_without_a_rescan(ix):
+    """Item 125: every unit's genes are kept, so the list cap and the pair minimum are choices of use."""
+    many = " ".join(f"TGME49_{i}" for i in [208830, 205250, 214320, 259720, 321440])
+    docs = [_doc("pmid:1", "abstract", [many]), _doc("pmid:2", "abstract", ["GRA16 and ROP18"]),
+            _doc("pmid:3", "abstract", ["GRA16 alone"])]
+    _, co, meta = literature.scan(docs, ix, max_genes_per_unit=3, log=lambda *a: None)
+    again, m2 = literature.from_units(meta["units"], max_genes_per_unit=3)
+    assert dict(again["abstract"]) == dict(co["abstract"])
+    assert m2["n_units"] == meta["n_units"] and m2["unit_hits"] == meta["unit_hits"]
+    wider, _ = literature.from_units(meta["units"], max_genes_per_unit=10)
+    assert set(co["abstract"]) <= set(wider["abstract"])                 # the list unit's 10 pairs come back
+    assert sum(wider["abstract"].values()) == sum(co["abstract"].values()) + 10
+    pairs = literature.pair_table(co)
+    assert set(pairs.columns) == {"source", "gene_a", "gene_b", "n_units"} and (pairs.n_units >= 1).all()
