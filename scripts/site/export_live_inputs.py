@@ -119,6 +119,9 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", default=DEFAULT_OUT)
     ap.add_argument("--paper-result", default=PAPER_RESULT)
+    # Einar 2026-12-05 "Export current data": the app computes on today's data; the paper result stays frozen
+    # and the manifest records where the export differs from it. --require-paper restores the strict check.
+    ap.add_argument("--require-paper", action="store_true")
     args = ap.parse_args(argv)
     os.makedirs(args.out, exist_ok=True)
     log = lambda m: print(m, flush=True)  # noqa: E731
@@ -178,8 +181,11 @@ def main(argv=None) -> int:
                                np.allclose(np.abs(E), np.abs(res.embedding), atol=1e-3))
     checks["rows"] = bool(np.array_equal(rows, res.rows))
     log(f"checks: {checks}")
-    if not all(checks.values()):
+    drift = sorted(k for k, ok in checks.items() if not ok)
+    if drift and args.require_paper:
         raise SystemExit("export does not reproduce the paper profile")
+    if drift:
+        log(f"exporting current data; differs from the frozen paper result in: {drift}")
     # item 124: the n of every gene and the RNA-seq views for every gene (the thresholds a user sets)
     # (optional: a failure here never stops the export the Space needs)
     extra_checks: dict = {}
@@ -215,7 +221,7 @@ def main(argv=None) -> int:
                 "source_commit": commit, "strategy": ctx.cfg, "min_genes": CA.MIN_GENES,
                 "genes": int(len(ids)), "views": views, "studies": int(cols["study"].nunique()),
                 "paper_spec": PAPER_SPEC, "paper_result": args.paper_result,
-                "paper_settings": {k: v for k, v in res.settings.items() if k != "source"}, "checks": checks,
+                "paper_settings": {k: v for k, v in res.settings.items() if k != "source"}, "checks": checks, "matches_paper": not drift, "differs_from_paper": drift,
                 "gene_filter": gene_filter.get("report") if rna_all else None, "gene_filter_checks": extra_checks}
     json.dump(manifest, open(os.path.join(args.out, "manifest.json"), "w"), indent=1, default=str)
     size = sum(os.path.getsize(os.path.join(args.out, f)) for f in ("blocks.npz", "genes.parquet", "columns.parquet",
