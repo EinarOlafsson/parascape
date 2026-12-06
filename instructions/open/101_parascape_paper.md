@@ -292,3 +292,5 @@ STATE 2026-12-05 17:00 (redraw on current data; workdir mnt2/parascape/redraw_20
 - TRAP: v14_compute run with package defaults (no PARASCAPE_SELECT/DECISIONS) gives 8,064 genes / 214 components / ARI 0.41 on the paper's own release -- always source env_paper.sh.
 
 2026-12-05 17:10 (defaulted to the recommended option): Figs 1-4, 6 + supps re-run on the snapshot taken when the Toxo RNA queue finishes, frozen as the paper data; the GT1/VEG own-strain switch goes to the next ParaScape release + website, not this paper version. Trigger: watchdog/chains/paper_rerun_waiter.sh -> paper_rerun_ready.DONE. Figs 5, 7 + stage/strain/organism supps already redrawn today (parascape-paper 966cbde, 1891e66).
+
+2026-12-06 07:25 (defaulted to the recommended option): re-run the chain behind Figs 1-4, 6 + supps NOW on today's snapshot, freeze it as the paper data; when the Toxo RNA queue finishes (paper_rerun_ready.DONE) re-cluster and compare: redo the figures only if ARI vs the frozen clustering < 0.95.
