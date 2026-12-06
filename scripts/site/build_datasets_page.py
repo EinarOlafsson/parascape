@@ -238,11 +238,13 @@ def apply_resolved(data, res=None):
                 continue
             keys = [r.get("accession") or "", r.get("bioproject") or ""]
             keys += re.findall(r"(?:PXD|MSV|JPST|GSE|PRJ[A-Z]{1,2}|ERP|SRP)\d+", " ".join(keys))
-            hit = next((res[k] for k in keys if k in res), None)
-            if not hit:
+            hits = [res[k] for k in dict.fromkeys(keys) if k in res]
+            if not hits:
                 continue
-            if hit.get("pmid"):
-                r["pmids"] = [hit["pmid"]]
+            pm = [h["pmid"] for h in hits if h.get("pmid")]
+            if pm:
+                r["pmids"] = list(dict.fromkeys(pm))
+            hit = hits[0]
             r["publication"] = {k: hit.get(k, "") for k in ("pmid", "doi", "title", "year", "source")}
             n += 1
     return n
@@ -262,6 +264,7 @@ def main(argv=None) -> int:
         for sec in ("rna", "chromatin", "proteomics"):
             for r in data[sec]:
                 r["data_url"] = links(r.get("accession"))
+        apply_resolved(data)
         secs = [data[k] for k in ("curated", "rna", "chromatin", "proteomics")]
         data["meta"].update(datasets=sum(map(len, secs)), with_pmid=sum(1 for sec in secs for r in sec if r.get("pmids")),
                             relinked=time.strftime("%Y-%m-%d"))
