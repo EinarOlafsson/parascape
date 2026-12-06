@@ -302,3 +302,5 @@ STATE 2026-12-06 13:40 (coordinator default 07:25: re-run the chain on today's s
 - Recheck: watchdog/chains/paper_recheck.sh (running, detached) re-clusters on the final snapshot when paper_rerun_ready.DONE appears and writes ARI to paper_recheck.DONE; redo the figures only if ARI < 0.95.
 
 2026-12-06 14:00: re-run DONE on frozen data p1206 (release 0.0.15.0 + RNA 20261206T070641Z-2721). Paper clustering ARI 0.638 vs old (7,921 genes / 51 clusters vs 7,687 / 48). Claims weakened: Fig 6 GRA45 clients kept 718 -> 0; Fig 4 ETC placement accuracy 81 -> 66 %, atovaquone/bradyzoite support gone; Fig 3 held-out FDR 5.4 -> 8.5 %. Question to Einar (default 14:30): attribute each change to a data change before rewriting text.
+
+2026-12-06 14:40 (defaulted to the recommended option): attribute each shift (GRA45 718->0, ETC 81->66 %, FDR 5.4->8.5 %) to a single data change (one-factor-at-a-time, seed variation) before any text change; agent dispatched; no figure text/titles/manuscript wording changed meanwhile.
