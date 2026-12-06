@@ -1,3 +1,5 @@
 # 119 Dataset tally: a button right of the search field, and the modality table
 Einar 2026-12-04: "to the right of the search field should be a button the user can press to see the tally of studies included in the current dataset. Divide into categories by modality: RNAseq, MS, IP-MS, XL-MS, CRISPR-Screen, Microarray, etc."; "make a little table of all the datasets in parascape by modality, so 2 columns Modality e.g. RNA seq, Samples, Studies"; "these numbers are including controls right, just give me the full table with samples and studies as only numbers". Agreed table total: All 6,347 samples / 455 studies (IP-MS projects are a subset of Proteomics (MS)).
 STATE: table given in chat 2026-12-04 (DONE). OPEN: the button + table on the network page (T. gondii and, once live, Plasmodium), numbers computed by a script from the release (studies, samples incl. controls, per modality, with total), rebuilt per release (114).
+
+Einar 2026-12-06 (again): "a little button (a dot) to the right of the search field ... see all the dataset counts by modality" -- building now, on both network pages.

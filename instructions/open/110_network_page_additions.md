@@ -8,3 +8,5 @@ UPDATE 2026-12-04 (ledger audit): also DONE today — drag-resizable gene card; 
 Einar 2026-12-05: "on the toxo network page the right gene card panel is not modifiable in width anymore i can click and drag. please fix" -- OPEN (regression).
 
 Einar 2026-12-05: "the help section is not collapsing properly nothing happens when clicked only the arrow changes direction" -- FIXED: .nv-help display:flex overrode [hidden]; [hidden] now wins on the network page (site-src CSS).
+
+Einar 2026-12-06: "The methods and the home page are up to date and functional right for both toxo and Plasmodium? The cluster page api goes to 404. Also I wanted you to place a little button (a dot) to the right of the search field where the user can press to see all the dataset counts by modality." -- OPEN: audit Methods + home/ParaScape pages for both organisms; fix the Clusters-mode API link (404); build the 119 dot button (T. gondii and Plasmodium pages).

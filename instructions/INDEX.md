@@ -120,6 +120,7 @@ whenever an action is completed, replacing its percentage with a green tick.
 
 | # | Task |
 |---|---|
+| 127 | [Every dataset linked to its publication](open/127_dataset_publications.md) — **Einar 2026-12-06** · resolving |
 | 126 | [Verify sample labels (strain, species) from the data](open/126_verify_sample_labels.md) — **Einar 2026-12-05** · building |
 | 125 | [Retain everything; filter on use (all data types)](open/125_retain_everything_filter_on_use.md) — **Einar 2026-12-05** · standing principle; audit running |
 | 124 | [Keep every gene; record n; user-set threshold](open/124_keep_all_genes_user_threshold.md) — **Einar 2026-12-05** · building |
