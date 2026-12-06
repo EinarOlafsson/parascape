@@ -300,3 +300,5 @@ STATE 2026-12-06 13:40 (coordinator default 07:25: re-run the chain on today's s
 - Redrawn + committed: figs 1-7 and supps 2-6 (paper b56dbd3), drawer fixes nightly 7439da0a. Fig 8 unchanged (input untouched).
 - Weakened/reversed on the new data: fig 4 ETC placement (81 -> 66 % at margin 0.05), ATQ/brady responses, conflicts no longer declined; fig 6 GRA45 clients 718 -> 0 kept. Fig 4 legend still uses v1 panel lettering (pre-existing). Novelty audit (24/25, 2,974/3,485) not re-run: [check] in manuscript.
 - Recheck: watchdog/chains/paper_recheck.sh (running, detached) re-clusters on the final snapshot when paper_rerun_ready.DONE appears and writes ARI to paper_recheck.DONE; redo the figures only if ARI < 0.95.
+
+2026-12-06 14:00: re-run DONE on frozen data p1206 (release 0.0.15.0 + RNA 20261206T070641Z-2721). Paper clustering ARI 0.638 vs old (7,921 genes / 51 clusters vs 7,687 / 48). Claims weakened: Fig 6 GRA45 clients kept 718 -> 0; Fig 4 ETC placement accuracy 81 -> 66 %, atovaquone/bradyzoite support gone; Fig 3 held-out FDR 5.4 -> 8.5 %. Question to Einar (default 14:30): attribute each change to a data change before rewriting text.
