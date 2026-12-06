@@ -261,7 +261,10 @@ def draw_stage(data, out):
          for nm, g in zip(["all genes"] + list(keep), groupsC)])
 
     # ---- D: which known labels are enriched on each side
-    axD, Ed = circle_panel(fig, 5.15, 1.05, E, ["tachyzoite", "bradyzoite"])
+    # the top edge is fixed (where five rows put it) and extra rows grow downwards: grown upwards, a sixth
+    # row put the panel letter into panel A's gene labels
+    nD = len(dict.fromkeys(short(c, 12) for c in E["class"]))
+    axD, Ed = circle_panel(fig, 5.15, 1.05 + 0.26 * (5 - nD), E, ["tachyzoite", "bradyzoite"])
     axes.append((axD, "D"))
     tables["panelD_enrichment"] = Ed
 

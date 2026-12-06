@@ -681,8 +681,8 @@ def p_secretory_auc(fig, x, y, h, D):
     ax.plot([0, 0], [float(all_row["auc_lo"]), float(all_row["auc_hi"])], color="black",
             lw=sfs.LINE_PT, solid_capstyle="butt", zorder=5)
     ax.axhline(0.5, color=GREY, lw=1.0, ls=(0, (2, 1.5)), zorder=3)
-    ax.text(len(names) - 0.42, 0.515, "chance", ha="right", va="bottom", fontsize=sfs.FONT_PT,
-            color="black")
+    ax.text(1.01, 0.5, "chance", ha="left", va="center", fontsize=sfs.FONT_PT,   # at the line end, off the bars
+            color="black", transform=ax.get_yaxis_transform())
     tilt(ax, names)
     ax.tick_params(axis="x", pad=4.0)
     ax.set_ylim(0, 0.9)

@@ -353,7 +353,12 @@ def draw(data, fig6, out, tag="v2", swap=False):
     rng = np.random.default_rng(0)
     numbers = {}
     W = 8.27
-    H = 9.55 if not swap else 7.05
+    # panel F: one square column per placed added ETC gene. When they no longer fit beside a colour bar at the
+    # 0.155 in cell (36 columns did; 46 do not), the colour bar goes below the matrix and the page grows.
+    _P = D["place"]
+    n_cols = int(((_P["pathway"] == "ETC / OXPHOS") & _P["part"].notna()).sum())
+    f_below = (not swap) and n_cols * 0.155 > W - 1.10 - 1.15
+    H = (9.55 + (0.60 if f_below else 0.0)) if not swap else 7.05
     fig = sfs.figure(W, H)
     M = D["members"]
     known = M[M["status"] == "known"].groupby("pathway").size()
@@ -420,9 +425,14 @@ def draw(data, fig6, out, tag="v2", swap=False):
     etc = PF.loc["ETC / OXPHOS"]
     axC.text(0.98, 0.95, fdr_token(etc), ha="right", va="top", fontsize=sfs.FONT_PT,
              color=sfs.BLUE, transform=axC.transAxes)
-    axC.text(0.02, 0.45, "glycolysis: 8 calls,\nFDR not estimable", ha="left", va="top",
-             fontsize=sfs.FONT_PT, color=sfs.TEAL, transform=axC.transAxes)
-    axC.text(0.30, 0.10, "random genes", ha="left", va="bottom", fontsize=sfs.FONT_PT, color=GREY,
+    gly = PF.loc["glycolysis"]                      # was the literal "8 calls", stale once the data moved
+    # one line in the free band between the two curves; the audit status (estimated or not) is in the legend,
+    # and a token is added only when there IS an estimate
+    gl = "glycolysis"                               # its call count is in the legend (no room on the curve)
+    if str(gly["status"]) == "estimated":
+        gl += "\n" + fdr_token(gly)
+    axC.text(0.20, 0.70, gl, ha="left", va="top", fontsize=sfs.FONT_PT, color=sfs.TEAL, transform=axC.transAxes)
+    axC.text(0.10, 0.06, "random genes", ha="left", va="bottom", fontsize=sfs.FONT_PT, color=GREY,
              transform=axC.transAxes)
     HS.letter(fig, xC - 0.56, top1 + 0.20, "C")
     numbers["pathway_fdr"] = D["pathway_fdr"].to_dict("records")
@@ -452,15 +462,26 @@ def draw(data, fig6, out, tag="v2", swap=False):
     numbers["networks"] = {"ETC / OXPHOS": int(len(nD)), "glycolysis": int(len(nE))}
 
     # ------------------------------------------------------------------ F ETC placement matrix
-    cell = 0.155
-    top3 = top2 - hD - 0.62
     xF = 1.10
+    cell = min(0.155, (W - xF - 0.30) / max(n_cols, 1)) if f_below else 0.155
+    top3 = top2 - hD - 0.62
     axF, cbF, PFm, offF = placement_matrix(fig, D, "ETC / OXPHOS", xF, top3 - 6 * cell, cell,
-                                           cbar="right", cbar_gap=0.16)
+                                           cbar=None if f_below else "right", cbar_gap=0.16)
+    if f_below:                                     # horizontal key under the tilted gene names, left-aligned
+        import matplotlib.cm as _cm
+        _cax = fig.add_axes(sfs._rect(fig, xF, top3 - 6 * cell - 0.80, 2.0, 0.08))
+        cbF = fig.colorbar(_cm.ScalarMappable(norm=Normalize(0, 0.55), cmap=L.blues(0.02, 0.95)), cax=_cax,
+                           orientation="horizontal")
+        cbF.set_ticks([0, 0.2, 0.4, 0.55])
+        cbF.set_ticklabels(["0", "0.2", "0.4", "0.55"])
+        cbF.outline.set_linewidth(sfs.LINE_PT)
+        cbF.ax.tick_params(length=2, width=sfs.LINE_PT)
+        cbF.ax.text(1.04, 0.5, "Similarity to the closest known member (cosine)", transform=cbF.ax.transAxes,
+                    ha="left", va="center", fontsize=sfs.FONT_PT)
     HS.letter(fig, 0.22, top3 + 0.18, "F")
 
     # ------------------------------------------------------------------ G glycolysis placement
-    top4 = top3 - 6 * cell - 0.85
+    top4 = top3 - 6 * cell - 0.85 - (0.60 if f_below else 0.0)
     axG, cbG, PGm, offG = placement_matrix(fig, D, "glycolysis", xF, top4 - 4 * cell, cell,
                                           colour_row=gly_shown)
     HS.letter(fig, 0.22, top4 + 0.18, "G")
@@ -560,7 +581,7 @@ def draw_alternative(fig, D, out, tag, numbers):
     best = P[(P["pathway"] == "ETC / OXPHOS") & P["part"].notna()].nlargest(9, "margin")
     shown = {g: NODE_COLS[i % len(NODE_COLS)] for i, g in enumerate(best["gene_id"])}
     nA = colour_network(axA, D, "ETC / OXPHOS", shown, seed=1, title="ETC")
-    HS.text_legend(axA, [("known", KNOWN), ("added", ADDED)], loc="lower left")
+    HS.text_legend(axA, [("known", KNOWN), ("added", ADDED)], loc="upper right")   # lower left sat on nodes once the network grew
     HS.letter(fig, 0.06, top + 0.20, "A")
     cell = 0.165
     axH, cb, PA, offA = placement_matrix(fig, D, "ETC / OXPHOS", 4.25, top - 6 * cell, cell,

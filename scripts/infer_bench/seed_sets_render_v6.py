@@ -523,7 +523,7 @@ def label_short(label, value):
     if prefix and v.lower().startswith(prefix.strip().lower()):
         prefix = ""
     v = (prefix + v).replace("_", " ")
-    return v if len(v) <= 24 else v[:22] + "\u2026"
+    return v if len(v) <= 17 else v[:15] + "\u2026"   # 24 ran into the panel to its left; full names in the panel table
 
 
 def extra_legend_md(D, nums, version, results):

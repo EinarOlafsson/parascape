@@ -66,7 +66,7 @@ def d(key):
         v = pd.read_csv(os.path.join(V16, "cluster_enrichment.csv"))
     elif key == "pair":
         v = (pd.read_csv(os.path.join(V14, "pair_enrichment.csv")).set_index("cluster"),
-             pd.read_csv(os.path.join(V14, "names.csv")).set_index("cluster")["name"].to_dict())
+             pd.read_csv(os.path.join(V14, "names.csv")).set_index("cluster")["unique_name"].to_dict())   # unique: two clusters can share a best label
     elif key == "recall":
         v = pd.read_csv(os.path.join(V14, "heldout_partner_recall.csv"))
     elif key == "curves":
@@ -168,7 +168,7 @@ def p_recovery(fig, nums, left, top, height=1.35):
     HS.ticks(ax, 0, 1.0, 5, axis="y", fmt="%.2g")
     ax.set_ylim(0, 1.0)
     ax.set_ylabel("Held-out known genes\npredicted right (fraction)")
-    HS.text_legend(ax, [("chance", GREY), ("ParaScape", PARA)], loc="upper right", labelspacing=0.1)
+    HS.text_legend(ax, [("chance", GREY), ("ParaScape", PARA)], loc="upper center", labelspacing=0.1)   # upper right sat on the host-facing bar
     nums["recovery"] = [{"label": r["label"], "right": round(float(r["held_out_right"]), 3),
                          "chance": round(float(r["negative_chance_rate"]), 3)} for _i, r in C.iterrows()]
     return list(C["label"])
@@ -183,11 +183,12 @@ def p_precision(fig, nums, order, left, top, cell=0.17):
         index=bands, columns=order).fillna(0)
     und = [(i, j) for i in range(len(bands)) for j in range(len(order))
            if not np.isfinite(V.to_numpy(float)[i, j])]
-    ax, _ = LO.heatmap(fig, left, top - cell * len(bands), V.to_numpy(float),
+    ax, cb = LO.heatmap(fig, left, top - cell * len(bands), V.to_numpy(float),
                        [b.replace("-", "–") for b in bands], [LABEL_SHORT[o] for o in order],
                        cell=cell, cmap=BLUE, norm=Normalize(0, 1), cbar="right",
                        cbar_title="Precision", ticks=[0, 0.25, 0.5, 0.75, 1], ylabel="Confidence",
                        rotate_x=90, undefined=und)
+    cb.ax.yaxis.set_label_position("right")          # on the left it sat on the last heatmap column
     nums["precision"] = {"not_tested": [[order[j], bands[i]] for i, j in und],
                          "genes_total": int(N.to_numpy().sum())}
     return cell * len(bands)
@@ -196,13 +197,14 @@ def p_precision(fig, nums, order, left, top, cell=0.17):
 def p_cat_heatmap(fig, nums, left, top, cell=0.155, brackets=True, per_type=3, max_rows=18):
     """The catalogue as a seriated square heatmap, with his LEFT-HAND GROUP BRACKETS."""
     M, N, rows, cl, ncl, ncat = catalogue(per_type, max_rows, seriate_rows=not brackets)
-    ax, _ = LO.heatmap(fig, left, top - cell * len(rows), M,
+    ax, cb = LO.heatmap(fig, left, top - cell * len(rows), M,
                        [short_label(k[1]) for k in rows], [str(c) for c in cl], cell=cell,
                        cmap=BLUE, norm=Normalize(1, np.nanmax(M)), cbar="right",
                        cbar_title="Fold over shuffled",
                        ticks=list(np.linspace(1, np.nanmax(M), 4)),
                        ticklabels=["%.1f" % v for v in np.linspace(1, np.nanmax(M), 4)],
                        xlabel="Cluster", rotate_x=90)
+    cb.ax.yaxis.set_label_position("right")          # on the left it sat on the last heatmap column
     if brackets:
         wide = max(len(short_label(k[1])) for k in rows) * 0.064 + 0.12
         LO.group_brackets(ax, type_groups(rows), x=-wide / (cell * M.shape[1]))

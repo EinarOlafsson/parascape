@@ -292,7 +292,8 @@ def p_auprc_class(fig, nums, left, top, height=1.15, key="above"):
     AP = d("ap")
     classes = V5.CLASSES5
     methods = [m for m, _c in V7.CURVES]
-    ax = sfs.cond_axes(fig, left, top - height, len(classes) * len(methods), height)
+    # 30 slots at the default 0.22 in ran past the 7.5 in canvas (cut the last bar): crowded panel, narrower slot
+    ax = sfs.cond_axes(fig, left, top - height, len(classes) * len(methods), height, slot=0.20)
     ax.set_ylim(0, 1.0)
     for k, cl in enumerate(classes):
         base = k * len(methods)

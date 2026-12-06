@@ -291,9 +291,9 @@ def c_bars(fig, x, y, h, D, labs, short):
                      "independent": str(r["annotation_independent"])})
     ax.axhline(100 * FDR_HEADLINE[0], color="black", lw=1.0, zorder=4)
     ax.axhline(FDR_HELDOUT * 100, color=GREY, lw=sfs.LINE_PT, ls=(0, (2, 1.5)), zorder=3)
-    ax.text(len(labs) - 0.42, 100 * FDR_HEADLINE[0] + 0.5, "13.5 %", ha="right", va="bottom",
+    ax.text(len(labs) - 0.42, 100 * FDR_HEADLINE[0] + 0.5, "%.1f %%" % (100 * FDR_HEADLINE[0]), ha="right", va="bottom",
             fontsize=sfs.FONT_PT, color="black")
-    ax.text(len(labs) - 0.42, FDR_HELDOUT * 100 + 0.5, "5.4 %", ha="right", va="bottom",
+    ax.text(len(labs) - 0.42, FDR_HELDOUT * 100 + 0.5, "%.1f %%" % (100 * FDR_HELDOUT), ha="right", va="bottom",
             fontsize=sfs.FONT_PT, color="black")
     tilt(ax, [short[l] for l in labs])
     ax.tick_params(axis="x", pad=4.0)
@@ -452,7 +452,7 @@ def figure3(D, c_kind="bars"):
     letter(fig, 0.02, H - 0.02, "A")
     bx = 0.66 + len(labs) * sfs.SLOT_IN + 0.70
     axb, _ = p_classes(fig, bx, t - hb, hb, D, labs, short)
-    key_in_axes(axb, [(c, NOV_COL[c]) for c in NOV_ORDER[::-1]], "upper left")
+    key_in_axes(axb, [(c, NOV_COL[c]) for c in NOV_ORDER[::-1]], "upper right")   # upper left sat on the LOPIT bar once it passed 1,000 calls
     letter(fig, bx - 0.56, H - 0.02, "B")
     cx = bx + len(labs) * sfs.SLOT_IN + 0.72
     name, fn = C_CANDIDATES[c_kind]
@@ -515,8 +515,10 @@ def figure_s_host(D):
     # --- C what the candidates share, on the same row as the cluster
     cxp = 0.30 + net + 0.46 + len(genes) * cell + 1.06
     axc, rows = p_sptexel(fig, cxp, t - 1.15, 1.15, D)
-    key_in_axes(axc, [("random (ref.)", GREY), ("known", KNOWN_DARK), ("new", PROPOSED_LIGHT)],
-                "upper right")
+    for k_, (t_, c_) in enumerate((("random (ref.)", GREY), ("known", KNOWN_DARK), ("new", PROPOSED_LIGHT))):
+        # outside the frame: inside it, "random (ref.)" ran over the SP bars
+        axc.text(1.04, 0.95 - 0.14 * k_, t_, color=c_, fontsize=sfs.FONT_PT, ha="left", va="top",
+                 transform=axc.transAxes)
     letter(fig, cxp - 0.60, t + 0.22, "C")
     # --- D-F the second row: what separates exported from secretory, and what it costs
     t2 = t - max(net + 0.30, 8 * cell + cell + 0.92) - 0.30
@@ -555,8 +557,8 @@ def p_prespecified(fig, x, y, h, D):
         ax.plot([i, i], [float(r["auc_lo"]), float(r["auc_hi"])], color="black", lw=sfs.LINE_PT,
                 solid_capstyle="butt", zorder=5)
     ax.axhline(0.5, color=GREY, lw=1.0, ls=(0, (2, 1.5)), zorder=3)
-    ax.text(len(P) - 0.42, 0.508, "chance", ha="right", va="bottom", fontsize=sfs.FONT_PT,
-            color="black")
+    ax.text(1.01, 0.5, "chance", ha="left", va="center", fontsize=sfs.FONT_PT,   # at the line end, off the bars
+            color="black", transform=ax.get_yaxis_transform())
     tilt(ax, [PRESPEC_SHORT.get(f, str(f)[:6]) for f in P["feature"]])
     ax.tick_params(axis="x", pad=4.0)
     ax.set_ylim(0.36, 0.80)
@@ -584,7 +586,7 @@ def p_arm_fdr(fig, x, y, h, D):
         rows.append({"arm": short, "fdr": float(r["fdr"]), "lo": float(r["fdr_lo"]),
                      "hi": float(r["fdr_hi"]), "calls": int(r["cases"])})
     ax.axhline(34.7, color=GREY, lw=1.0, ls=(0, (2, 1.5)), zorder=3)
-    ax.text(len(want) - 0.42, 35.6, "no knowledge", ha="right", va="bottom", fontsize=sfs.FONT_PT,
+    ax.text(-0.4, 38.5, "no knowledge", ha="left", va="bottom", fontsize=sfs.FONT_PT,   # above the left error bars
             color="black")
     tilt(ax, [s_ for _k, s_ in want])
     ax.tick_params(axis="x", pad=4.0)
