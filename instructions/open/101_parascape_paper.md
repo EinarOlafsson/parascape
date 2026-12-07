@@ -308,3 +308,5 @@ STATE 2026-12-06 19:40 attribution of the moved paper numbers DONE (paper 1ea84f
 
 2026-12-06 20:10 (defaulted): 10,000 null draws for the three floor-limited seed-set questions (~3 h), then revise text: Fig 4 ETC placement as 23/35 with CI, softer title, drop atovaquone/bradyzoite support; Fig 3 new FDRs with seed range; Fig 6 GRA45 from the 10k result.
 STATE 2026-12-06 22:10 revision after attribution DONE (paper 94d09ce). Seed sets at 10,000 draws (mnt2/parascape/seed10k_2026_12_06): GRA45 kept 685 (q 0.014; seeds 659/708), cyst wall 743, rhoptry kept 1053. Fig 4: 23/35 (66 %, 49-79 %), no 'clearly', panel J withdrawn, legend re-lettered A-I. Fig 3: held-out 8.5 % (seeds 6.8-11.0), annotation 16.6 % (15.8-16.6) in numbers.json + Results. Fig 6 legend updated. Open: fig 4 bottom row ends early (J gone); novelty audit still [check].
+
+2026-12-06 22:25 (defaulted): 10,000 null draws become the default for every seed-set / permutation question (500 left GRA45 on a P-floor knife edge); re-check every question that used 500 on p1206.
