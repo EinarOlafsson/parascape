@@ -120,6 +120,7 @@ whenever an action is completed, replacing its percentage with a green tick.
 
 | # | Task |
 |---|---|
+| 128 | [AF3 structures missing from the site: recover + refold](open/128_af3_missing_structures.md) — **2026-12-07** · 139 recovered; 223 to refold |
 | 127 | [Every dataset linked to its publication](open/127_dataset_publications.md) — **Einar 2026-12-06** · resolving |
 | 126 | [Verify sample labels (strain, species) from the data](open/126_verify_sample_labels.md) — **Einar 2026-12-05** · building |
 | 125 | [Retain everything; filter on use (all data types)](open/125_retain_everything_filter_on_use.md) — **Einar 2026-12-05** · standing principle; audit running |

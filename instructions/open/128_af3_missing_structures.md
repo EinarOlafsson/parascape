@@ -1,0 +1,4 @@
+# 128 AF3 structures missing from the site: recover from Home, refold the rest
+2026-12-07: Home ("spacr master") searched its disks for the 362 missing AF3 models (lists A 296, B 66).
+DONE: 139 IDs (list A) had complete fragment sets in the Home archive; uploaded (Einar chose private HF, models only) to einarolafsson/parascape-staging af3_recovered_1205/; downloaded and sha256-verified (996 files, 332 fragment folders) at /media/carruthers/mnt2/parascape/structure_seqs/af3_recovered_1205/.
+OPEN: (1) refold 223 IDs (refold_A.txt 157, refold_B.txt 66) on the WS AF3 queue (mnt2/af3_queue/inbox), sequences from UniProt, fragment rule af3_<ID>_f<N>of<M>_<start>-<end>, window 2560, step 2304 (256 overlap), last fragment = final 2560 residues; (2) add the recovered + refolded fragments to the site structures (gene card viewer) and the 3Di/pLDDT features, fragments shown as such.
