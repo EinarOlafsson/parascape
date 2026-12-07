@@ -99,21 +99,56 @@ def fastest_transport(url: str) -> str:
     return TRANSPORT['choice']
 
 
+#: Overall deadline of ONE transfer attempt: a floor of 30 min plus the time the file would take at 0.2 MB/s.
+#: A transfer that stalls on an open socket (no I/O, no child output) is killed at this deadline and retried
+#: over the other transport; it never waits forever (instruction 104, 2026-12-07).
+DOWNLOAD_FLOOR_S = 1800
+DOWNLOAD_FLOOR_SPEED = 0.2e6
+#: Attempts that may time out before the file is given up and recorded as failed.
+MAX_DOWNLOAD_TIMEOUTS = 3
+
+
+class DownloadTimeout(Exception):
+    """A file stayed unfinished past its deadline on every allowed attempt."""
+
+
+def download_deadline(size: int) -> float:
+    """Seconds one transfer attempt may take for a file of `size` bytes (unknown size counts as 0)."""
+    return DOWNLOAD_FLOOR_S + max(int(size or 0), 0) / DOWNLOAD_FLOOR_SPEED
+
+
+def _copy_with_deadline(response, out, deadline_at: float) -> None:
+    """Chunked copy that checks the clock between reads (each read is bounded by the socket timeout)."""
+    while True:
+        if time.time() > deadline_at:
+            raise subprocess.TimeoutExpired('urllib', 0)
+        chunk = response.read(1 << 20)
+        if not chunk:
+            return
+        out.write(chunk)
+
+
 def fetch(url: str, dest: Path, size: int) -> None:
     part = dest.with_suffix(dest.suffix + '.part')
     ftp = ftp_form(url) if TRANSPORT['choice'] == 'ftp' else url
+    deadline = download_deadline(size)
+    timeouts = 0
+    flip = False                      # after a timeout, the next attempt uses the other transport
     for attempt in range(len(RETRY_WAITS) + 1):
         try:
             # FTP first: faster and far more reliable here. HTTPS stays as the fallback, and the last
             # attempts use a single plain connection, which is what the server is most willing to serve.
             source = ftp if attempt < 4 and ftp != url else url
+            if flip and ftp != url:
+                source = url if source == ftp else ftp
+            started_at = time.time()
             if source.startswith('ftp://massive-ftp.ucsd.edu/'):
                 # MassIVE serves FTP only over TLS ("421 TLS is required") and aria2c has no FTPS. curl does, but
                 # MassIVE's certificate chain does not verify here, so -k (Einar 2026-11-29: allow unverified TLS
                 # for massive-ftp only); the declared size below still guards the bytes. -C - resumes.
                 subprocess.run(['curl', '-sS', '--ssl-reqd', '-k', '-C', '-', '--speed-limit', '30720',
                                 '--speed-time', '120', '--connect-timeout', '60', '-o', str(part), source],
-                               check=True)
+                               check=True, timeout=deadline)
             elif (BIN / 'aria2c').exists() and attempt < 3:
                 # One PRIDE connection gives ~1 MB/s; a few ranged connections give several times that. More
                 # than about a dozen at once, counting every file in flight, earns a refusal.
@@ -123,14 +158,24 @@ def fetch(url: str, dest: Path, size: int) -> None:
                 subprocess.run([str(BIN / 'aria2c'), '-q', '-x6', '-s6', '-k8M', '--file-allocation=none',
                                 '--continue=true', '--auto-file-renaming=false', '--connect-timeout=60',
                                 '--timeout=60', f'--lowest-speed-limit={STALL_SPEED}',
-                                '--max-tries=1', '-d', str(part.parent), '-o', part.name, source], check=True)
+                                '--max-tries=1', '-d', str(part.parent), '-o', part.name, source], check=True,
+                               timeout=deadline)
             else:
-                with urllib.request.urlopen(source, timeout=600) as response, part.open('wb') as out:
-                    shutil.copyfileobj(response, out, 1 << 22)
+                with urllib.request.urlopen(source, timeout=120) as response, part.open('wb') as out:
+                    _copy_with_deadline(response, out, started_at + deadline)
             if size and part.stat().st_size != size:
                 raise IOError(f'{dest.name}: {part.stat().st_size} bytes, declared {size}')
             part.replace(dest)
             return
+        except subprocess.TimeoutExpired:
+            # Stalled past the deadline (the child was killed by subprocess.run): keep the partial file, retry
+            # over the other transport, give up after MAX_DOWNLOAD_TIMEOUTS.
+            timeouts += 1
+            flip = not flip
+            print(f'download timeout {timeouts}/{MAX_DOWNLOAD_TIMEOUTS}: {dest.name} after {int(deadline)} s', flush=True)
+            if timeouts >= MAX_DOWNLOAD_TIMEOUTS or attempt == len(RETRY_WAITS):
+                raise DownloadTimeout(f'download timed out {timeouts} times (deadline {int(deadline)} s each)')
+            time.sleep(RETRY_WAITS[attempt])
         except subprocess.CalledProcessError:
             # A transport failure: keep the partial file so the next attempt resumes instead of restarting.
             if attempt == len(RETRY_WAITS):
@@ -321,9 +366,18 @@ def main():
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=FILES_AT_ONCE) as pool:
         # .result() re-raises the first failure, exactly as the one-at-a-time loop did.
-        for job in [pool.submit(fetch, f['url'], scratch / f['filename'], int(f.get('declared_bytes') or 0))
-                    for f in usable]:
-            job.result()
+        jobs = [(f, pool.submit(fetch, f['url'], scratch / f['filename'], int(f.get('declared_bytes') or 0)))
+                for f in usable]
+        failed = []
+        for f, job in jobs:
+            try:
+                job.result()
+            except DownloadTimeout as error:        # one stalled file must not sink the project
+                unsupported.append(dict(file=f['filename'], bytes=int(f.get('declared_bytes') or 0),
+                                        reason=f'download failed: {error}'))
+                (scratch / (f['filename'] + '.part')).unlink(missing_ok=True)
+                failed.append(f)
+    usable = [f for f in usable if f not in failed]
     for f in usable:
         source = scratch / f['filename']
         base = dict(source=f['filename'], url=f['url'], source_bytes=source.stat().st_size, source_sha256=sha256(source))

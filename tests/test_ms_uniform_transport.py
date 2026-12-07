@@ -23,3 +23,25 @@ def test_when_both_probes_fail_ftp_is_kept(monkeypatch):
 
 def test_parallel_files_stay_within_what_pride_tolerates():
     assert ms.FILES_AT_ONCE * 6 <= 12
+
+
+def test_download_deadline_scales_with_size():
+    assert ms.download_deadline(0) == 1800
+    assert ms.download_deadline(2_000_000_000) == 1800 + 10000
+
+
+def test_a_transfer_that_never_returns_times_out_and_is_given_up(monkeypatch, tmp_path):
+    import subprocess
+    calls = []
+
+    def hang(cmd, **kw):
+        calls.append(kw.get("timeout"))
+        raise subprocess.TimeoutExpired(cmd, kw["timeout"])
+
+    monkeypatch.setattr(ms.subprocess, "run", hang)
+    monkeypatch.setattr(ms.time, "sleep", lambda s: None)
+    monkeypatch.setattr(ms, "BIN", tmp_path)
+    (tmp_path / "aria2c").write_text("")
+    with pytest.raises(ms.DownloadTimeout):
+        ms.fetch("https://ftp.pride.ebi.ac.uk/x.raw", tmp_path / "x.raw", 1000)
+    assert len(calls) == ms.MAX_DOWNLOAD_TIMEOUTS and all(c == ms.download_deadline(1000) for c in calls)
