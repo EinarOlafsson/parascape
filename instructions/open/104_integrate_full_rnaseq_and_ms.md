@@ -212,3 +212,5 @@ Asked: show the stacked label-transfer predictions, with calibrated confidence, 
       fig2, the hyperparameter supplement and the confounder supplement.
 
 2026-12-04: three MS searches hung (PXD043539, PXD008574, PXD024491: no I/O or CPU for hours, threads in futex wait). All held in held.json for a later retry. autoheal.sh (mnt2/parascape/watchdog, every 15 min) now holds and kills a search automatically when status.json is >90 min old and the search shows no I/O or CPU over 30 s. TO DO: find the root cause (urllib fallback read or a thread-pool deadlock in ms_uniform_search.py) and retry the held projects.
+
+2026-12-07: MS downloads that stall on an open socket (no I/O, futex wait, no child) recur: PXD050478, JPST003754, JPST001600 held + killed by the watchdog. TO DO: an overall per-file download deadline (like the conversion timeout) in ms_uniform_search.py so a stalled transfer fails and retries by itself; then retry the held projects.
