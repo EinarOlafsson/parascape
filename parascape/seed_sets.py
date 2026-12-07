@@ -63,9 +63,12 @@ import pandas as pd
 #: the evidence channels, in reading order, and the weight each carries in the combined score
 CHANNELS = ("behaviour", "host_edges", "motifs", "location")
 WEIGHTS = {"behaviour": 1.0, "host_edges": 1.0, "motifs": 0.5, "location": 0.5}
-#: draws of matched seed sets for the null, and for the shuffled-seed control
-NULL_DRAWS = 500
-CONTROL_DRAWS = 100
+#: draws of matched seed sets for the null, and for the shuffled-seed control. The P floor 1/(draws + 1) must sit
+#: below the smallest threshold a call can need (tests/test_null_resolution.py): at 500 draws every gene a question
+#: kept sat at the floor and the paper-wide call flipped with the random seed (item 101, 2026-12-06). The control
+#: (one full leave-one-out per draw, ~1.2 s each) is set to the smallest count that passes, not 10,000.
+NULL_DRAWS = 10_000
+CONTROL_DRAWS = 1_000
 #: quantile bins per matching covariate, and the smallest cell a match will accept
 MATCH_BINS = 5
 MATCH_MIN = 10

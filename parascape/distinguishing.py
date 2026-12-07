@@ -37,7 +37,8 @@ Q = 0.05
 MIN_LFC = 1.0
 MIN_PAIRED = 3
 MIN_STUDIES = 3
-PERMUTATIONS = 1000
+#: per-gene permutations; the P floor 1/(n + 1) must sit below the threshold of a call (test_null_resolution)
+PERMUTATIONS = 10_000
 #: requested bradyzoite markers first (BAG1, LDH2, ENO1, SRS44 = CST1, MAG1), then further literature markers
 BRADYZOITE_CONTROLS = {
     "TGME49_259020": "BAG1", "TGME49_291040": "LDH2", "TGME49_268860": "ENO1", "TGME49_264660": "SRS44",

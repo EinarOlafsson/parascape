@@ -45,8 +45,8 @@ E22 = "/media/carruthers/mnt2/parascape/infer_bench/E22_2026_12_01/run/inputs.pk
 RUNS_ANNOTATED = "/media/carruthers/mnt2/parascape/confounders_fig_prov/data/runs_annotated.csv"
 DATA = os.path.join(ROOT, "parascape", "data")
 K_FOLDS = 5
-NULL_DRAWS = 1000
-LSO_NULL_DRAWS = 500
+NULL_DRAWS = 10_000                     # P floor below the threshold of a call (tests/test_null_resolution.py)
+LSO_NULL_DRAWS = 10_000
 #: studies holding the expected perturbations (dealt to different folds)
 TEST_STUDIES = ("PRJEB95133", "PRJNA1111515", "GSE280122", "GSE158231", "GSE132248", "GSE223819", "GSE200962",
                 "GSE245775", "GSE243207")

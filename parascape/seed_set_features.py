@@ -64,8 +64,8 @@ LOW_COMPLEXITY_WINDOW, LOW_COMPLEXITY_ENTROPY = 20, 2.2
 #: de-novo motif scan: word lengths, and the smallest share of members a word must appear in
 MOTIF_WIDTHS = (3, 4, 5)
 MOTIF_MIN_MEMBERS = 0.5
-#: background sets drawn for every level
-BACKGROUND_DRAWS = 200
+#: background sets drawn for every level (P floor below the smallest threshold a call can need: test_null_resolution)
+BACKGROUND_DRAWS = 10_000
 #: Foldseek keeps pairs at or above this TM-score (`scripts/datasets/foldseek_struct.py`)
 TM_FLOOR = 0.7
 #: a 3-mer overlap below this is "the sequences are not obviously related"
