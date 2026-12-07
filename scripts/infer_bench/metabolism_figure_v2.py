@@ -82,6 +82,8 @@ NODE_COLS = F34.NODE_COLS
 OPERATING_MARGIN = 0.05
 AUDIT = os.environ.get("PARASCAPE_FDR_AUDIT", "/media/carruthers/mnt2/parascape/fdr_audit_2026_12_03")
 MAP = "/media/carruthers/mnt2/parascape/cluster_fig_v14/data/map.csv"
+#: panel J (atovaquone / bradyzoite responses of known and added members); off since 2026-12-06
+SHOW_RESPONSES = False
 
 
 def style():
@@ -334,8 +336,10 @@ def fdr_panel(ax, D):
                        linewidths=sfs.LINE_PT)
     chance = 100 * float(F[F["pathway"] == "pooled"]["fdr_chance"].iloc[0])
     ax.axhline(chance, color=GREY, lw=sfs.LINE_PT, ls=(0, (1.5, 1.5)), zorder=1)
-    ax.text(0.205, chance + 1.5, "guessing", ha="right", va="bottom", fontsize=sfs.FONT_PT,
-            color=GREY)
+    # one key line above the frame (inside it, "guessing" sat on the last point and the line names on the error
+    # bars and the operating-margin line once the data moved)
+    for x_, t_, c_ in ((0.0, "ETC", sfs.BLUE), (0.2, "glycolysis", sfs.TEAL)):   # dotted grey = guessing, in the legend
+        ax.text(x_, 1.03, t_, ha="left", va="bottom", fontsize=sfs.FONT_PT, color=c_, transform=ax.transAxes)
     ax.axvline(OPERATING_MARGIN, color="black", lw=sfs.LINE_PT, ls=(0, (2, 2)), zorder=1)
     ax.set_xlim(-0.012, 0.212)
     ax.set_ylim(0, 100)
@@ -502,7 +506,7 @@ def draw(data, fig6, out, tag="v2", swap=False):
     top5 = top4
     axH = sfs.square_axes(fig, xH, top5 - sH, sH)
     fdr_panel(axH, D)
-    HS.text_legend(axH, [("ETC", sfs.BLUE), ("glycolysis", sfs.TEAL)], loc="lower left")
+    pass                                            # the ETC / glycolysis key is drawn above the frame
     HS.letter(fig, xH - 0.68, top5 + 0.20, "H")
     numbers["placement_fdr"] = D["placement_fdr"].to_dict("records")
 
@@ -536,10 +540,14 @@ def draw(data, fig6, out, tag="v2", swap=False):
     numbers["direction"] = counts
 
     # ------------------------------------------------------------------ J what the additions do
+    # Not drawn since 2026-12-06 (Einar, item 101): on the frozen data the known ETC members do not move apart
+    # from all other genes under atovaquone, and the bradyzoite median of the added glycolytic members rests on
+    # 3-7 genes and changes sign between seeds (analysis/attribution_2026_12_06). The medians stay in
+    # numbers.json as "responses (not shown)".
     G = D["genes"]
     xJ = xI + len(groups) * sfs.SLOT_IN + 0.50
     wJ = 3 * sfs.SLOT_IN
-    for i, (lab, panel, pathway, short) in enumerate(RESPONSES):
+    for i, (lab, panel, pathway, short) in enumerate(RESPONSES if SHOW_RESPONSES else ()):
         sub = G[(G["panel"] == panel) & (G["contrast_label"] == lab)]
         ax = sfs.cond_axes(fig, xJ + i * (wJ + 0.45), top5 - sH, 3, sH)
         v_all = sub["log2_fold_change"].to_numpy(float)
@@ -560,7 +568,7 @@ def draw(data, fig6, out, tag="v2", swap=False):
         V4.group_line(ax, 0, 2, short, 0.44, rotation=0)
         if i == 0:
             HS.letter(fig, xJ - 0.62, top5 + 0.20, "J")
-    numbers["responses"] = {lab: {cls: {"n": int((g["set"] == cls).sum()),
+    numbers["responses (not shown)" if not SHOW_RESPONSES else "responses"] = {lab: {cls: {"n": int((g["set"] == cls).sum()),
                                         "median": float(g.loc[g["set"] == cls, "log2_fold_change"].median())}
                                   for cls, _c, _n in CLASSES}
                             for lab, g in G[G["contrast_label"].isin([r[0] for r in RESPONSES])
