@@ -314,3 +314,5 @@ STATE 2026-12-06 23:30 null defaults raised (nightly 81e7eead; tests/test_null_r
 STATE 2026-12-07 06:45 null-defaults re-run DONE (paper 11b631e). Changed: seed-set genes kept chaperone 0->455, PLVAC 0->130, GRA45 685->749, cyst 743->760, rhoptry kept 1053->1095; 6 feature families newly selected; questions unchanged; fig 5 type I 121->122, every stratum 359->353. Fig 4 and fig 3 unchanged. Pipeline lesson: seed_sets_run --only rewrites all_questions.csv; rebuild it with combined() from *_index.json before the audit.
 
 2026-12-08 13:30: paper_recheck: final snapshot (2,778 runs) vs frozen p1206 ARI 0.593 -> script verdict 'redo'. BUT same-data seed ARI is 0.66-0.72 (new vs seed1 0.703, seed2 0.656, seed1 vs seed2 0.715; old vs new 0.638): the paper clustering (5-seed consensus) is itself only moderately stable, so the 0.95 rule cannot be met. Question to Einar (default 14:10): measure stability vs consensus size first.
+
+2026-12-08 14:10 (defaulted): measure paper-clustering stability vs consensus size (5/20/50 seeds) on frozen p1206; stability panel; no figure changes yet; if ARI >= ~0.9 at some size, propose rebuilding the paper on that consensus once.
