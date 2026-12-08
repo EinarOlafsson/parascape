@@ -286,6 +286,9 @@ def step_publish(study, sd):
         run_stats.append(st)
         for lf in ['bowtie2.log', 'markdup.txt', 'final.flagstat', 'final.idxstats', 'fastp.json']:
             put(rd / 'logs' / lf, pathlib.Path('runs') / r['run_accession'] / lf)
+        # instruction 126: the read check and the kept read subsample travel with the run
+        for extra in sorted(rd.glob('strain_check.json')) + sorted(rd.glob('reads_subsample_2M*')):
+            put(extra, pathlib.Path('runs') / r['run_accession'] / extra.name)
     sample_stats = []
     for k, s in ss.items():
         sdir = sd / 'samples' / k

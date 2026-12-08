@@ -1178,13 +1178,78 @@ def mapping_rates(run_dir) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------ the hook
+#: Instruction 126 (Einar 2026-12-08): keep the read subsample of every run so later read checks need no
+#: re-download. Not saved when the store has less than this free.
+SUBSAMPLE_MIN_FREE_TB = 1.0
+SUBSAMPLE_NAME = 'reads_subsample_2M'
+
+
+def save_subsample(fastq_paths, dest_dir, max_reads: int = MAX_READS, row: dict | None = None) -> dict:
+    """Write the reads the check reads -- the first max_reads / n_files records of each FASTQ (mates stay paired
+    because both files are cut at the same record count) -- as <dest>/reads_subsample_2M[_1|_2].fastq.gz plus
+    reads_subsample_2M.json. Returns the json record; 'saved': False with the reason when not written."""
+    import shutil
+    dest_dir = Path(dest_dir)
+    paths = [str(p) for p in fastq_paths if p]
+    rec = {'method': 'first N records of each FASTQ the worker hands to the check (RNA: after its fastp trimming; '
+                     'chromatin: as downloaded); mates cut at '
+                     'the same record count so pairs stay in step', 'sampling_seed': None,
+           'records_per_file': max(1, max_reads // max(1, len(paths))), 'source_files': [Path(p).name for p in paths],
+           'run_read_count': (row or {}).get('read_count'), 'written': time.strftime('%Y-%m-%dT%H:%M:%S'),
+           'version': VERSION}
+    free_tb = shutil.disk_usage(dest_dir).free / 1e12
+    rec['store_free_tb'] = round(free_tb, 2)
+    if free_tb < SUBSAMPLE_MIN_FREE_TB:
+        rec.update(saved=False, reason=f'store free {free_tb:.2f} TB < {SUBSAMPLE_MIN_FREE_TB} TB')
+        log(f'strain_check: NOT saving the read subsample in {dest_dir}: {rec["reason"]}')
+        _save_json(dest_dir / f'{SUBSAMPLE_NAME}.json', rec)
+        return rec
+    suffixes = [''] if len(paths) == 1 else [f'_{i + 1}' for i in range(len(paths))]
+    out_files, counts = [], []
+    for path, suf in zip(paths, suffixes):
+        dest = dest_dir / f'{SUBSAMPLE_NAME}{suf}.fastq.gz'
+        part = dest.with_name(dest.name + '.part')
+        n = 0
+        with _open_reads(path) as lines, gzip.open(part, 'wb', compresslevel=4) as out:
+            for i, line in enumerate(lines):
+                out.write(line)
+                if i % 4 == 3:
+                    n += 1
+                    if n >= rec['records_per_file']:
+                        break
+        part.replace(dest)
+        out_files.append(dest.name)
+        counts.append(n)
+    rec.update(saved=True, files=out_files, reads_per_file=counts, total_reads=sum(counts),
+               sha256={f: _sha256(dest_dir / f) for f in out_files})
+    _save_json(dest_dir / f'{SUBSAMPLE_NAME}.json', rec)
+    return rec
+
+
 def check_reads(fastq_paths, organism: str = 'toxoplasma', run_dir=None, row: dict | None = None,
                 out: str | None = None, max_reads: int = MAX_READS) -> dict:
     """Every read check on a run's FASTQ while it exists; writes <run_dir>/strain_check.json (or `out`).
     Called by the quant/chromatin workers after quantification and before the reads are deleted. Never raises:
     an error is written into strain_check.json (status 'error') so the worker continues and deletes the reads."""
     try:
-        return _check_reads(fastq_paths, organism, run_dir, row, out, max_reads)
+        dest = Path(run_dir) if run_dir else (Path(out).parent if out and Path(out).name == 'strain_check.json'
+                                              else None)
+        sub = None
+        if dest is not None and os.environ.get('PARASCAPE_KEEP_SUBSAMPLE', '1') != '0':
+            try:
+                sub = save_subsample(fastq_paths, dest, max_reads, row)
+                if sub.get('saved'):
+                    fastq_paths = [dest / f for f in sub['files']]     # the check reads exactly what is kept
+            except Exception as e:                                      # never blocks the check or the run
+                sub = {'saved': False, 'reason': repr(e)[:300]}
+                log(f'strain_check: read subsample not saved ({e})')
+        res = _check_reads(fastq_paths, organism, run_dir, row, out, max_reads)
+        if sub is not None:
+            res['read_subsample'] = {k: sub.get(k) for k in ('saved', 'reason', 'files', 'total_reads',
+                                                              'store_free_tb')}
+            d2 = Path(out) if out else Path(run_dir) / 'strain_check.json'
+            _save_json(d2, res)
+        return res
     except Exception as e:                                  # recorded, never fails the run
         import traceback
         res = {'run': (row or {}).get('run_accession') or (Path(run_dir).name if run_dir else None),

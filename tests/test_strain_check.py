@@ -189,3 +189,27 @@ def test_a_failing_check_is_recorded_not_raised(tmp_path):
                          row={'run_accession': 'SRR2'})
     assert res['status'] == 'error'
     assert json.loads((run / 'strain_check.json').read_text())['status'] == 'error'
+
+
+def test_the_read_subsample_is_kept_paired_and_checked(tmp_path, monkeypatch):
+    monkeypatch.setattr(sc, 'SUBSAMPLE_MIN_FREE_TB', 0.0)
+    monkeypatch.setattr(sc, 'PANEL_DIR', tmp_path / 'none')
+    monkeypatch.setattr(sc, '_PANELS', {})
+    g = _seq(5000)
+    r1 = _fastq(tmp_path / 'a_1.fq.gz', _reads(g, 300))
+    r2 = _fastq(tmp_path / 'a_2.fq.gz', _reads(g, 300))
+    run = tmp_path / 'SRR3'
+    run.mkdir()
+    res = sc.check_reads([str(r1), str(r2)], 'toxoplasma', run_dir=str(run), row={'run_accession': 'SRR3'},
+                         max_reads=200)
+    meta = json.loads((run / 'reads_subsample_2M.json').read_text())
+    assert meta['saved'] and meta['reads_per_file'] == [100, 100]
+    assert (run / 'reads_subsample_2M_1.fastq.gz').exists() and (run / 'reads_subsample_2M_2.fastq.gz').exists()
+    assert res['read_subsample']['saved'] and res['reads_sampled'] == 200
+
+
+def test_no_subsample_when_the_store_is_full(tmp_path, monkeypatch):
+    monkeypatch.setattr(sc, 'SUBSAMPLE_MIN_FREE_TB', 1e9)
+    fq = _fastq(tmp_path / 'r.fq.gz', _reads(_seq(5000), 50))
+    rec = sc.save_subsample([str(fq)], tmp_path)
+    assert rec['saved'] is False and 'free' in rec['reason']
