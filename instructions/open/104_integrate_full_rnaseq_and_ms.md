@@ -215,3 +215,5 @@ Asked: show the stacked label-transfer predictions, with calibrated confidence, 
 
 2026-12-07: MS downloads that stall on an open socket (no I/O, futex wait, no child) recur: PXD050478, JPST003754, JPST001600 held + killed by the watchdog. TO DO: an overall per-file download deadline (like the conversion timeout) in ms_uniform_search.py so a stalled transfer fails and retries by itself; then retry the held projects.
 STATE 2026-12-07: ms_uniform_search.py per-file download deadline (30 min + size/0.2 MB/s, kill, retry other transport, 3 timeouts then file recorded in unsupported and project carries on); deployed for next project; held projects (PXD050478, JPST003754, JPST001600, PXD052656) can be retried.
+
+2026-12-08: the 71dc9a1e download deadline did NOT catch MSV000100157 (python download thread blocked: no child, no I/O, 2.2 h). TO DO: enforce the deadline from outside the blocking read (run the urllib copy in a subprocess or use socket-level timeout + watchdog thread that closes the socket), and verify with a server that accepts and never sends.
