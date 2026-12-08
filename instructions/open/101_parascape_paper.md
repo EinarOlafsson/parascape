@@ -317,3 +317,5 @@ STATE 2026-12-07 06:45 null-defaults re-run DONE (paper 11b631e). Changed: seed-
 
 2026-12-08 14:10 (defaulted): measure paper-clustering stability vs consensus size (5/20/50 seeds) on frozen p1206; stability panel; no figure changes yet; if ARI >= ~0.9 at some size, propose rebuilding the paper on that consensus once.
 STATE 2026-12-08 15:20 clustering stability vs consensus size DONE (paper analysis/stability_2026_12_08; module parascape/cluster_stability.py). ARI mean 5:0.74, 20:0.79, 50:0.81, 100:0.87, 200:0.89, 500:0.92 (min 0.90); stable partners 40->86 %; reproducible clusters 17->41 of ~52; 8 s -> 7.8 min each. Only 500 seeds reach ARI>=0.9. No figure changed; decision on the paper's consensus size open.
+
+2026-12-08 15:55 (defaulted): build a full CANDIDATE figure set on the 500-seed consensus (ARI 0.92 between runs vs 0.74 at 5 seeds) on the final RNA snapshot, beside the current figures; changes table; Einar picks which set the paper uses.
