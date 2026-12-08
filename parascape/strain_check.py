@@ -1268,8 +1268,8 @@ def check_reads(fastq_paths, organism: str = 'toxoplasma', run_dir=None, row: di
 def _check_reads(fastq_paths, organism, run_dir, row, out, max_reads) -> dict:
     t0 = time.time()
     organism = (organism or 'toxoplasma').lower()
-    names = ['species', 'mycoplasma', 'viruses', 'host', 'host_sex'] + [_panel_name(x) for x in MYCO_STRAIN_SPECIES] + (
-        ['pf_drug'] if organism == 'pf' else []) + (['toxo_strains'] if organism == 'toxoplasma' else
+    names = ['species', 'mycoplasma', 'viruses', 'host', 'host_sex', 'constructs'] + [
+        _panel_name(x) for x in MYCO_STRAIN_SPECIES] + (['pf_drug'] if organism == 'pf' else []) + (['toxo_strains'] if organism == 'toxoplasma' else
                                          ['pf_lines'] if organism == 'pf' else [])
     panels = {n: panel(n) for n in names}
     panels = {n: p for n, p in panels.items() if p is not None}
@@ -1282,6 +1282,8 @@ def _check_reads(fastq_paths, organism, run_dir, row, out, max_reads) -> dict:
            'read_length_median': scan['read_length'],
            'library': {k: row.get(k) for k in ('library_strategy', 'library_selection', 'library_source',
                                                'library_layout') if row.get(k)},
+           'label_row': {k: row.get(k) for k in ('library_strategy', 'library_selection', 'library_source',
+                                                 'library_layout', 'instrument_model', 'read_count') if row.get(k)},
            'panels': {n: {'file': str(p.path), 'built': p.meta.get('built')} for n, p in panels.items()}}
     label = label_of(row, organism)
     res['label'] = label
@@ -1326,6 +1328,11 @@ def _check_reads(fastq_paths, organism, run_dir, row, out, max_reads) -> dict:
         res['strain'] = {**c, 'status': st, 'evidence': why}
     else:
         res['strain'] = {'status': 'not applicable', 'evidence': f'no strain panel for {organism}'}
+    if 'constructs' in panels:
+        cs = call_containment(panels['constructs'], *scan['hits']['constructs'], scan['fragments'])
+        res['constructs'] = construct_status(cs, scan['fragments'])
+    else:
+        res['constructs'] = {'status': 'not checked', 'evidence': 'construct panel not built'}
     if 'pf_drug' in panels:
         dv = call_variants(panels['pf_drug'], *scan['hits']['pf_drug'])
         res['drug_alleles'] = {'calls': dv, 'mutant': [k for k, v in dv.items() if v['call'] == 'mutant'],
@@ -1336,6 +1343,7 @@ def _check_reads(fastq_paths, organism, run_dir, row, out, max_reads) -> dict:
         res['drug_alleles'] = {'status': 'not checked', 'evidence': 'pf_drug panel not built'}
     else:
         res['drug_alleles'] = {'status': 'not applicable'}
+    res['library_facts'] = library_facts(run_dir, row, scan)
     res['mapping'] = mapping_rates(run_dir)
     sts = [res['species'].get('status'), res['strain'].get('status')]
     res['status'] = 'mismatch' if 'mismatch' in sts else 'match' if 'match' in sts else 'undetermined'
@@ -1345,6 +1353,120 @@ def _check_reads(fastq_paths, organism, run_dir, row, out, max_reads) -> dict:
     if dest:
         _save_json(dest, res)
     return res
+
+
+#: Transgenes, selectable markers and tags of apicomplexan lines (instruction 126 step 2). Each is a GenBank
+#: nucleotide query; up to CONSTRUCT_PER_GROUP sequences are kept per construct, because laboratories use
+#: different codon-optimised variants and a 31-mer only matches the variant it came from -- the panel records
+#: every accession it holds, and a construct present as another variant simply is not detected (reported as such).
+CONSTRUCTS = [
+    ('GFP', '"green fluorescent protein" AND synthetic construct[ORGN] AND 600:1000[SLEN]'),
+    ('mCherry', 'mCherry AND 600:900[SLEN]'),
+    ('mNeonGreen', 'mNeonGreen AND 600:800[SLEN]'),
+    ('tdTomato', 'tdTomato AND 1300:1500[SLEN]'),
+    ('NanoLuc', 'NanoLuc luciferase AND 400:700[SLEN]'),
+    ('firefly luciferase', 'luciferase AND Photinus pyralis AND 1500:1800[SLEN]'),
+    ('Cas9', 'Cas9 Streptococcus pyogenes AND 4000:4500[SLEN]'),
+    ('TIR1', 'TIR1 Oryza sativa OR TIR1 Arabidopsis thaliana AND 1500:2000[SLEN]'),
+    ('AID (IAA17)', 'IAA17 Arabidopsis thaliana AND 500:900[SLEN]'),
+    ('FKBP (DD)', 'FKBP1A AND synthetic construct[ORGN] AND 300:600[SLEN]'),
+    ('CAT (chloramphenicol)', 'chloramphenicol acetyltransferase Tn9 AND 600:800[SLEN]'),
+    ('BSD (blasticidin)', 'blasticidin-S deaminase AND 300:500[SLEN]'),
+    ('DHFR-TS (pyrimethamine)', 'dihydrofolate reductase-thymidylate synthase Toxoplasma gondii'),
+    ('HXGPRT', 'hypoxanthine-xanthine-guanine phosphoribosyltransferase Toxoplasma gondii'),
+    ('hDHFR', 'dihydrofolate reductase AND synthetic construct[ORGN] AND 500:700[SLEN]'),
+]
+CONSTRUCT_PER_GROUP = 8
+#: A construct is a small sequence; a GenBank hit longer than this is a whole-genome contig that happens to carry
+#: the gene (a Streptococcus contig for Cas9, a Toxoplasma assembly contig for DHFR-TS) and is left out: its
+#: chromosomal k-mers are not evidence of a transgene, and they made the build run out of memory.
+CONSTRUCT_MAX_LENGTH = 20_000
+CONSTRUCT_MIN_READS = 5
+
+
+def fetch_constructs() -> dict:
+    """GenBank sequences for every construct query (nucleotide search, up to CONSTRUCT_PER_GROUP each)."""
+    sources = _load_sources()
+    for name, query in CONSTRUCTS:
+        key = f'construct:{name}'
+        if key in sources and sources[key].get('sha256'):
+            continue
+        try:
+            time.sleep(4)                                  # NCBI E-utilities: at most a few requests a second
+            ids = re.findall(r'<Id>(\d+)</Id>', _get(
+                'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=nuccore&retmax='
+                f'{CONSTRUCT_PER_GROUP}&term=' + urllib.parse.quote(query)).decode())
+            if not ids:
+                sources[key] = {'query': query, 'error': 'no GenBank hit'}
+                log(f'{key}: no GenBank hit')
+                continue
+            time.sleep(4)
+            fa = _get('https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore&rettype=fasta'
+                      '&retmode=text&id=' + ','.join(ids)).decode()
+            dest = GENOMES / 'construct' / f'{re.sub(r"[^A-Za-z0-9._-]", "_", name)}.fa'
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(fa)
+            accs = re.findall(r'^>(\S+)', fa, re.M)
+            sources[key] = {'query': query, 'file': str(dest), 'sha256': _sha256(dest), 'accessions': accs,
+                            'bytes': dest.stat().st_size}
+            log(f'{key}: {len(accs)} sequences ({", ".join(accs[:4])}...)')
+        except Exception as e:
+            sources[key] = {'query': query, 'error': str(e)[:200]}
+            log(f'{key}: NOT OBTAINED ({e})')
+            time.sleep(20)
+        _save_json(PANEL_DIR / 'sources.json', sources)
+    return sources
+
+
+def build_constructs() -> dict:
+    """Construct-specific k-mers: of each construct's GenBank sequences, the k-mers absent from every other
+    construct, from human/mouse transcripts and from the T. gondii and P. falciparum genomes (so the native copy
+    of a marker gene -- HXGPRT, DHFR-TS -- never counts, only sequence the construct brings in)."""
+    src = _load_sources()
+    groups, kept_acc, skipped = [], {}, {}
+    for n, _q in CONSTRUCTS:
+        f = src.get(f'construct:{n}', {}).get('file')
+        if not f:
+            continue
+        small = Path(str(f) + '.small.fa')
+        keep, drop = [], []
+        for name, seq in fasta_records(f):
+            (keep if len(seq) <= CONSTRUCT_MAX_LENGTH else drop).append((name, seq))
+        if not keep:
+            skipped[n] = [name.split()[0] for name, _s in drop]
+            log(f'constructs: {n} has no sequence under {CONSTRUCT_MAX_LENGTH} nt; left out')
+            continue
+        small.write_text(''.join(f'>{name}\n{seq.decode()}\n' for name, seq in keep))
+        groups.append((n, [small]))
+        kept_acc[n] = [name.split()[0] for name, _s in keep]
+        if drop:
+            skipped[n] = [name.split()[0] for name, _s in drop]
+    log(f'constructs: {len(groups)} groups; long records left out: '
+        + ', '.join(f'{k} {len(v)}' for k, v in skipped.items()))
+    exclude = [p for p in HOST_FASTA if p.exists()] + [
+        p for p in (_source_file('toxo:ME49'), _source_file('toxo:GT1'), _source_file('toxo:VEG'),
+                    _source_file('pf:3D7')) if p]
+    return build_containment_panel('constructs', groups, exclude, 0, {
+        'what': 'transgenes, selectable markers and tags; k-mers specific to one construct and absent from host '
+                'transcripts and the T. gondii / P. falciparum genomes',
+        'variant_caveat': 'a 31-mer matches only the codon variant it came from; the panel lists the accessions it '
+                          'holds, and a line carrying another variant of the same construct is not detected',
+        'accessions': kept_acc, 'skipped_long_records': skipped,
+        'max_record_length': CONSTRUCT_MAX_LENGTH,
+        'not_obtained': [n for n, _q in CONSTRUCTS if n not in kept_acc],
+        'sources': {n: src.get(f'construct:{n}') for n, _q in CONSTRUCTS}})
+
+
+def construct_status(c: dict, fragments: int) -> dict:
+    """Which constructs the reads carry: >= CONSTRUCT_MIN_READS reads of a construct's own k-mers."""
+    reads = c.get('reads', {})
+    found = {k: v for k, v in reads.items() if v >= CONSTRUCT_MIN_READS}
+    c['detected'] = list(found)
+    c['reads_per_million'] = {k: round(1e6 * v / max(1, fragments), 1) for k, v in reads.items()}
+    c['status'] = 'detected' if found else 'none detected'
+    c['rule'] = (f'detected: >= {CONSTRUCT_MIN_READS} reads carrying >= 2 construct-specific k-mers; absence is '
+                 'weak evidence (another codon variant, or a construct not expressed in this condition)')
+    return c
 
 
 # ------------------------------------------------------------------------------------------------ variant probes
@@ -1446,6 +1568,81 @@ def call_variants(pnl: Panel, read: np.ndarray, row: np.ndarray) -> dict:
         aa = var['wild_type'] if call == 'wild type' else var['mutant'] if call == 'mutant' else ''
         out[var['label']] = {'wild_type_reads': ref, 'mutant_reads': alt, 'call': call,
                              'amino_acid': aa if call != 'mixed' else f'{var["wild_type"]}/{var["mutant"]}'}
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ library facts
+#: salmon's library-type codes: I/O/M = inward / outward / matching mates, S/U = stranded / unstranded, F/R = the
+#: first read comes from the forward / reverse strand.
+LIB_MIN_FRAGMENTS = 1000
+
+
+def library_facts(run_dir, row: dict | None = None, scan: dict | None = None) -> dict:
+    """What the data say about the library, against what the metadata say: layout (paired/single), strandedness
+    (salmon's inferred library type and the strand bias behind it), read length, duplication and adapter content
+    (fastp), and the parasite/host read share. Mismatch when the data contradict the submitted field."""
+    row = row or {}
+    out = {'metadata': {k: row.get(k) for k in ('library_layout', 'library_strategy', 'library_selection',
+                                                'library_source') if row.get(k)}}
+    flags = []
+    if scan:
+        out['read_length_median'] = scan.get('read_length')
+        out['reads_sampled'] = scan.get('reads')
+        out['fragments_sampled'] = scan.get('fragments')
+        paired = scan.get('reads', 0) > scan.get('fragments', 0)
+        out['layout_from_data'] = 'PAIRED' if paired else 'SINGLE'
+        want = (row.get('library_layout') or '').upper()
+        if want and want != out['layout_from_data']:
+            flags.append(f'submitted as {want}, but the archive served {"one file" if not paired else "two files"} '
+                         f'and the run was quantified {out["layout_from_data"].lower()}-end')
+    d = Path(run_dir) if run_dir else None
+    if d:
+        for sub in sorted(list(d.glob('salmon_*')) + list((d / 'own_strain').glob('salmon_*'))):
+            lf = sub / 'lib_format_counts.json'
+            if not lf.exists():
+                continue
+            j = json.loads(lf.read_text())
+            n = j.get('num_assigned_fragments') or 0
+            if n < LIB_MIN_FRAGMENTS:
+                continue
+            counts = {k: v for k, v in j.items() if re.fullmatch(r'[IOM]?[SU][FR]|[IOM]U|U', k) and isinstance(v, int)}
+            stranded = sum(v for k, v in counts.items() if 'S' in k)
+            out['strandedness'] = {'salmon_expected_format': j.get('expected_format'),
+                                   'strand_mapping_bias': round(j.get('strand_mapping_bias', 0), 4),
+                                   'stranded_fragment_share': round(stranded / max(1, sum(counts.values())), 4),
+                                   'compatible_fragment_ratio': j.get('compatible_fragment_ratio'),
+                                   'reference': sub.name[len('salmon_'):], 'assigned_fragments': n}
+            fmt = j.get('expected_format') or ''
+            out['strandedness']['call'] = ('unstranded' if fmt.endswith('U') else
+                                           'stranded (forward)' if fmt.endswith('SF') else
+                                           'stranded (reverse)' if fmt.endswith('SR') else 'undetermined')
+            break
+        fp = d / 'fastp.json'
+        if not fp.exists():
+            fp = next(iter(sorted(d.glob('**/fastp.json'))), None)
+        if fp and fp.exists():
+            try:
+                j = json.loads(fp.read_text())
+                b, a = j['summary']['before_filtering'], j['summary']['after_filtering']
+                out['trimming'] = {'reads_before': b['total_reads'], 'reads_after': a['total_reads'],
+                                   'q30_rate_before': round(b.get('q30_rate', 0), 4),
+                                   'read_length_before': b.get('read1_mean_length'),
+                                   'duplication': (j.get('duplication') or {}).get('rate'),
+                                   'adapter_trimmed_reads': (j.get('adapter_cutting') or {}).get('adapter_trimmed_reads')}
+                if out['trimming']['duplication'] is not None and out['trimming']['duplication'] > 0.7:
+                    flags.append(f"duplication {out['trimming']['duplication']:.0%} of reads")
+            except Exception:
+                pass
+    strat = (row.get('library_strategy') or '').upper()
+    if strat == 'RNA-SEQ' and out.get('strandedness', {}).get('call', '').startswith('stranded') is False and \
+            out.get('strandedness'):
+        out.setdefault('notes', []).append('unstranded RNA-seq library')
+    out['flags'] = flags
+    out['status'] = 'mismatch' if flags else ('match' if out.get('layout_from_data') or out.get('strandedness')
+                                              else 'undetermined')
+    out['evidence'] = '; '.join(flags) if flags else (
+        f"layout {out.get('layout_from_data', '?')}, {out.get('strandedness', {}).get('call', 'strandedness unknown')}"
+        f", median read {out.get('read_length_median')} nt")
     return out
 
 
@@ -1767,6 +1964,11 @@ def summary(res: dict) -> dict:
         'mycoplasma_rpm': my.get('reads_per_million', ''), 'mycoplasma_top': my.get('top_species') or '',
         'mycoplasma_status': my.get('status', ''),
         'library': '/'.join(str(v) for v in (res.get('library') or {}).values()),
+        'library_layout_from_data': (res.get('library_facts') or {}).get('layout_from_data', ''),
+        'strandedness': (res.get('library_facts') or {}).get('strandedness', {}).get('call', ''),
+        'library_status': (res.get('library_facts') or {}).get('status', ''),
+        'library_flags': '; '.join((res.get('library_facts') or {}).get('flags') or []),
+        'constructs_detected': ','.join((res.get('constructs') or {}).get('detected') or []),
         'pf_drug_mutant': ','.join((res.get('drug_alleles') or {}).get('mutant') or []),
         'pf_drug_mixed': ','.join((res.get('drug_alleles') or {}).get('mixed') or []),
         'pf_drug_codons_covered': (res.get('drug_alleles') or {}).get('covered', ''),
@@ -2078,6 +2280,12 @@ def table() -> list:
                     res['mycoplasma'].update(status=st_, reads_per_million=rpm_, top_species=top_)
                     if top_ and (dd['species'].get(top_) or {}).get('strain'):
                         res['mycoplasma']['strain'] = dd['species'][top_]['strain']
+                if not res.get('library_facts') and res.get('status') != 'error':
+                    # computed from what is kept (salmon lib_format_counts, fastp), so older checks get it too
+                    res['library_facts'] = library_facts(f.parent, res.get('label_row') or res.get('library') or {},
+                                                         {'reads': res.get('reads_sampled'),
+                                                          'fragments': res.get('fragments_sampled'),
+                                                          'read_length': res.get('read_length_median')})
                 if res.get('status') != 'error':
                     add_confidence(res)                     # current calibration, also for older checks
                 r = summary(res)
@@ -2144,6 +2352,8 @@ def main(argv=None) -> int:
     sub.add_parser('build-myco-strains')
     sub.add_parser('annotate-myco-panel')
     sub.add_parser('build-variants')
+    sub.add_parser('fetch-constructs')
+    sub.add_parser('build-constructs')
     sub.add_parser('table')
     sub.add_parser('progress')
     a = p.parse_args(argv)
@@ -2151,6 +2361,10 @@ def main(argv=None) -> int:
         fetch(a.kind)
     elif a.cmd == 'fetch-myco-strains':
         fetch_myco_strains()
+    elif a.cmd == 'fetch-constructs':
+        fetch_constructs()
+    elif a.cmd == 'build-constructs':
+        build_constructs()
     elif a.cmd == 'build-variants':
         build_variant_panel()
     elif a.cmd == 'annotate-myco-panel':

@@ -242,3 +242,20 @@ def test_drug_allele_probes_read_the_codon_not_the_gene(tmp_path, monkeypatch):
         fq = _fastq(tmp_path / 'r.fq.gz', reads)
         scan = sc.scan_reads([str(fq)], {'v': pnl})
         assert sc.call_variants(pnl, *scan['hits']['v'])['x K1T']['call'] == truth
+
+
+def test_library_facts_catch_a_wrong_layout_and_read_strandedness(tmp_path):
+    run = tmp_path / 'SRR9'
+    (run / 'salmon_ME49' / 'aux_info').mkdir(parents=True)
+    (run / 'salmon_ME49' / 'lib_format_counts.json').write_text(json.dumps({
+        'expected_format': 'ISR', 'compatible_fragment_ratio': 1.0, 'num_assigned_fragments': 500000,
+        'strand_mapping_bias': 0.02, 'ISF': 5000, 'ISR': 495000, 'IU': 0, 'MSF': 0, 'OSR': 0}))
+    (run / 'fastp.json').write_text(json.dumps({
+        'summary': {'before_filtering': {'total_reads': 1000, 'q30_rate': 0.95, 'read1_mean_length': 100},
+                    'after_filtering': {'total_reads': 900}}, 'duplication': {'rate': 0.85}}))
+    facts = sc.library_facts(run, {'library_layout': 'PAIRED', 'library_strategy': 'RNA-Seq'},
+                             {'reads': 100, 'fragments': 100, 'read_length': 100.0})
+    assert facts['layout_from_data'] == 'SINGLE' and facts['status'] == 'mismatch'
+    assert 'metadata says PAIRED' in facts['evidence']
+    assert facts['strandedness']['call'] == 'stranded (reverse)'
+    assert any('duplication' in f for f in facts['flags'])
