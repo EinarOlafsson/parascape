@@ -213,3 +213,32 @@ def test_no_subsample_when_the_store_is_full(tmp_path, monkeypatch):
     fq = _fastq(tmp_path / 'r.fq.gz', _reads(_seq(5000), 50))
     rec = sc.save_subsample([str(fq)], tmp_path)
     assert rec['saved'] is False and 'free' in rec['reason']
+
+
+def test_drug_allele_probes_read_the_codon_not_the_gene(tmp_path, monkeypatch):
+    """A synthetic variant panel: reads carrying the mutant codon are called mutant, a 50/50 mixture mixed."""
+    monkeypatch.setattr(sc, 'PANEL_DIR', tmp_path)
+    gene = _seq(900)
+    c = 450
+    ref = bytearray(gene)
+    ref[c:c + 3] = b'AAA'                                   # wild-type codon (K)
+    alt = bytearray(ref)
+    alt[c:c + 3] = b'ACA'                                   # mutant codon (T)
+    km, var, al = [], [], []
+    for allele, seq in ((0, bytes(ref)), (1, bytes(alt))):
+        canon, valid, _f, _x = sc.kmers(sc.encode(seq[c + 3 - sc.K:c + sc.K]))
+        km.append(canon[valid]); var.append(np.zeros(int(valid.sum()), np.int32))
+        al.append(np.full(int(valid.sum()), allele, np.uint8))
+    km, var, al = np.concatenate(km), np.concatenate(var), np.concatenate(al)
+    u, cnt = np.unique(km, return_counts=True)
+    keep = ~np.isin(km, u[cnt > 1])                         # a k-mer in both alleles says nothing
+    km, var, al = km[keep], var[keep], al[keep]
+    o = np.argsort(km)
+    meta = {'variants': [{'gene': 'x', 'codon': 1, 'wild_type': 'K', 'mutant': 'T', 'ref_3d7': 'K', 'label': 'x K1T'}]}
+    np.savez_compressed(tmp_path / 'v.npz', kmer=km[o], variant=var[o], allele=al[o], meta=json.dumps(meta))
+    pnl = sc.Panel(tmp_path / 'v.npz')
+    for truth, reads in (('mutant', _reads(bytes(alt), 400)), ('wild type', _reads(bytes(ref), 400)),
+                         ('mixed', _reads(bytes(alt), 200) + _reads(bytes(ref), 200))):
+        fq = _fastq(tmp_path / 'r.fq.gz', reads)
+        scan = sc.scan_reads([str(fq)], {'v': pnl})
+        assert sc.call_variants(pnl, *scan['hits']['v'])['x K1T']['call'] == truth

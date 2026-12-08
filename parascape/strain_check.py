@@ -1268,7 +1268,8 @@ def check_reads(fastq_paths, organism: str = 'toxoplasma', run_dir=None, row: di
 def _check_reads(fastq_paths, organism, run_dir, row, out, max_reads) -> dict:
     t0 = time.time()
     organism = (organism or 'toxoplasma').lower()
-    names = ['species', 'mycoplasma', 'viruses', 'host', 'host_sex'] + [_panel_name(x) for x in MYCO_STRAIN_SPECIES] + (['toxo_strains'] if organism == 'toxoplasma' else
+    names = ['species', 'mycoplasma', 'viruses', 'host', 'host_sex'] + [_panel_name(x) for x in MYCO_STRAIN_SPECIES] + (
+        ['pf_drug'] if organism == 'pf' else []) + (['toxo_strains'] if organism == 'toxoplasma' else
                                          ['pf_lines'] if organism == 'pf' else [])
     panels = {n: panel(n) for n in names}
     panels = {n: p for n, p in panels.items() if p is not None}
@@ -1325,6 +1326,16 @@ def _check_reads(fastq_paths, organism, run_dir, row, out, max_reads) -> dict:
         res['strain'] = {**c, 'status': st, 'evidence': why}
     else:
         res['strain'] = {'status': 'not applicable', 'evidence': f'no strain panel for {organism}'}
+    if 'pf_drug' in panels:
+        dv = call_variants(panels['pf_drug'], *scan['hits']['pf_drug'])
+        res['drug_alleles'] = {'calls': dv, 'mutant': [k for k, v in dv.items() if v['call'] == 'mutant'],
+                               'mixed': [k for k, v in dv.items() if v['call'] == 'mixed'],
+                               'covered': sum(v['call'] != 'no coverage' for v in dv.values()),
+                               'rule': 'mutant >= 80 % of >= 3 reads, mixed 20-80 %, wild type < 20 %'}
+    elif organism == 'pf':
+        res['drug_alleles'] = {'status': 'not checked', 'evidence': 'pf_drug panel not built'}
+    else:
+        res['drug_alleles'] = {'status': 'not applicable'}
     res['mapping'] = mapping_rates(run_dir)
     sts = [res['species'].get('status'), res['strain'].get('status')]
     res['status'] = 'mismatch' if 'mismatch' in sts else 'match' if 'match' in sts else 'undetermined'
@@ -1334,6 +1345,108 @@ def _check_reads(fastq_paths, organism, run_dir, row, out, max_reads) -> dict:
     if dest:
         _save_json(dest, res)
     return res
+
+
+# ------------------------------------------------------------------------------------------------ variant probes
+#: P. falciparum drug-resistance codons (WHO / MalariaGEN Pf7 marker set): gene, codon, wild-type aa, mutant aa(s).
+#: kelch13 = artemisinin partial resistance (WHO-validated markers), crt 72-76 = chloroquine, mdr1 = lumefantrine /
+#: amodiaquine modulation, dhfr = pyrimethamine, dhps = sulfadoxine.
+PF_DRUG_MARKERS = [
+    ('kelch13', 'PF3D7_1343700', [(446, 'F', 'I'), (458, 'N', 'Y'), (476, 'M', 'I'), (493, 'Y', 'H'), (539, 'R', 'T'),
+                                  (543, 'I', 'T'), (553, 'P', 'L'), (561, 'R', 'H'), (574, 'P', 'L'), (580, 'C', 'Y'),
+                                  (675, 'A', 'V'), (469, 'C', 'Y'), (441, 'P', 'L'), (622, 'R', 'I')]),
+    ('crt', 'PF3D7_0709000', [(72, 'C', 'S'), (74, 'M', 'I'), (75, 'N', 'E'), (76, 'K', 'T'), (220, 'A', 'S'),
+                              (326, 'N', 'S'), (356, 'I', 'T'), (371, 'R', 'I')]),
+    ('mdr1', 'PF3D7_0523000', [(86, 'N', 'Y'), (184, 'Y', 'F'), (1034, 'S', 'C'), (1042, 'N', 'D'), (1246, 'D', 'Y')]),
+    ('dhfr', 'PF3D7_0417200', [(16, 'A', 'V'), (51, 'N', 'I'), (59, 'C', 'R'), (108, 'S', 'NT'), (164, 'I', 'L')]),
+    ('dhps', 'PF3D7_0810800', [(436, 'S', 'AF'), (437, 'A', 'G'), (540, 'K', 'E'), (581, 'A', 'G'), (613, 'A', 'ST')]),
+]
+_CODON = {}
+for _a, _b in zip([a + b + c for a in 'TCAG' for b in 'TCAG' for c in 'TCAG'],
+                  'FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG'):
+    _CODON[_a] = _b
+
+
+def _translate(seq: str) -> str:
+    return ''.join(_CODON.get(seq[i:i + 3], 'X') for i in range(0, len(seq) - 2, 3))
+
+
+def build_variant_panel() -> dict:
+    """k-mer probes for each drug-resistance codon: every 31-mer of the 3D7 transcript overlapping the codon, with the
+    3D7 codon (ref) and with each codon of the mutant amino acid within two changes of it (alt). The codon frame is
+    found by matching the transcript translation to the 3D7 protein; the 3D7 amino acid is checked against the
+    expected wild type and recorded."""
+    cdna = {g: seq.decode() for g, seq in _longest_cdna(REFS / 'Pf3D7' / 'Plasmodium_falciparum.GCA000002765v3.cdna.all.fa.gz',
+                                                         {g for _n, g, _v in PF_DRUG_MARKERS}).items()}
+    pep = {}
+    for name, seq in fasta_records(REFS / 'Pf3D7' / 'Plasmodium_falciparum.GCA000002765v3.pep.all.fa.gz'):
+        m = re.search(r'gene:(\S+)', name)
+        if m and m.group(1) in cdna and len(seq) > len(pep.get(m.group(1), b'')):
+            pep[m.group(1)] = seq
+    km, var, al, variants = [], [], [], []
+    for gname, gid, codons in PF_DRUG_MARKERS:
+        t, prot = cdna[gid], pep[gid].decode().rstrip('*')
+        tr0 = {f: _translate(t[f:]) for f in range(3)}
+        f = next(f for f in range(3) if prot[:30] in tr0[f])
+        start = f + 3 * tr0[f].index(prot[:30])
+        for pos, wt, muts in codons:
+            c = start + 3 * (pos - 1)
+            ref_codon = t[c:c + 3]
+            ref_aa = _CODON.get(ref_codon, 'X')
+            vi = len(variants)
+            variants.append({'gene': gname, 'id': gid, 'codon': pos, 'wild_type': wt, 'ref_3d7': ref_aa,
+                             'mutant': muts, 'label': f'{gname} {wt}{pos}{muts}', 'ref_codon': ref_codon})
+            near = [a + b + cc for a in 'ACGT' for b in 'ACGT' for cc in 'ACGT'
+                    if sum(x != y for x, y in zip(a + b + cc, ref_codon)) <= 2]
+            # allele 0 = wild-type amino acid, allele 1 = mutant; 3D7 itself carries a mutant at dhps 437 (G)
+            wts = [x for x in near if _CODON[x] == wt]
+            alts = [x for x in near if _CODON[x] in muts]
+            for allele, codon_set in ((0, wts), (1, alts)):
+                for cod in codon_set:
+                    seq = t[:c] + cod + t[c + 3:]
+                    lo, hi = max(0, c + 3 - K), min(len(seq) - K, c)
+                    win = encode(seq[lo:hi + K].encode())
+                    canon, valid, _f, _c = kmers(win)
+                    km.append(canon[valid]); var.append(np.full(int(valid.sum()), vi, np.int32))
+                    al.append(np.full(int(valid.sum()), allele, np.uint8))
+    km, var, al = np.concatenate(km), np.concatenate(var), np.concatenate(al)
+    # a k-mer in both alleles of a variant, or in two variants, says nothing: drop it
+    key = np.unique(np.c_[km.view(np.int64), var, al], axis=0)
+    u, inv, cnt = np.unique(key[:, 0], return_inverse=True, return_counts=True)
+    keep = cnt[inv] == 1
+    km, var, al = key[keep, 0].view(np.uint64), key[keep, 1].astype(np.int32), key[keep, 2].astype(np.uint8)
+    o = np.argsort(km)
+    meta = {'kind': 'variants', 'k': K, 'variants': variants, 'n_kmers': int(len(km)),
+            'source': 'P. falciparum 3D7 cDNA + protein, Ensembl Genomes 63', 'built': time.strftime('%F %T'),
+            'version': VERSION}
+    np.savez_compressed(PANEL_DIR / 'pf_drug.npz', kmer=km[o], variant=var[o], allele=al[o], meta=json.dumps(meta))
+    _save_json(PANEL_DIR / 'pf_drug.json', meta)
+    bad = [v['label'] for v in variants if v['ref_3d7'] != v['wild_type']]
+    log(f'pf_drug: {len(variants)} codons, {len(km):,} k-mers; 3D7 differs from the listed wild type at: {bad}')
+    return meta
+
+
+def call_variants(pnl: Panel, read: np.ndarray, row: np.ndarray) -> dict:
+    """Reads carrying the reference or the mutant codon at each variant; call wild-type / mutant / mixed."""
+    variants = pnl.meta['variants']
+    v, a = pnl.data['variant'][row], pnl.data['allele'][row]
+    out = {}
+    if len(read):
+        key = np.unique(np.c_[read.astype(np.int64), v, a], axis=0)
+        v, a = key[:, 1], key[:, 2]
+    for i, var in enumerate(variants):
+        ref = int(((v == i) & (a == 0)).sum()) if len(read) else 0
+        alt = int(((v == i) & (a == 1)).sum()) if len(read) else 0
+        n = ref + alt
+        if n < 3:
+            call = 'no coverage'
+        else:
+            fr = alt / n
+            call = 'mutant' if fr >= 0.8 else 'mixed' if fr >= 0.2 else 'wild type'
+        aa = var['wild_type'] if call == 'wild type' else var['mutant'] if call == 'mutant' else ''
+        out[var['label']] = {'wild_type_reads': ref, 'mutant_reads': alt, 'call': call,
+                             'amino_acid': aa if call != 'mixed' else f'{var["wild_type"]}/{var["mutant"]}'}
+    return out
 
 
 # ------------------------------------------------------------------------------------------------ confidence
@@ -1359,7 +1472,17 @@ def calibrate() -> dict:
         v = [r[col] for r in rows if r.get(col) in good + bad]
         k = sum(x in good for x in v)
         return {'correct': k, 'calls': len(v), 'ceiling': round((k + 1) / (len(v) + 2), 4) if v else None}
-    cal = {'strain_type': tally('type_verdict', ['correct'], ['wrong']),
+    drug = {'correct': None, 'calls': 0, 'ceiling': None}
+    dv = PANEL_DIR / 'pf_drug_validation.tsv'
+    if dv.exists():
+        rows_d = [l.split('\t') for l in dv.read_text().splitlines()[1:] if not l.startswith('#')]
+        scored = [r for r in rows_d if len(r) >= 4 and r[3] != 'no coverage']
+        k = sum(r[2] == r[3] for r in scored)
+        drug = {'correct': k, 'calls': len(scored),
+                'ceiling': round((k + 1) / (len(scored) + 2), 4) if scored else None,
+                'source': 'genotypes of sequenced lab lines read off their assemblies (pf_drug_validation.tsv)'}
+    cal = {'drug_allele': drug,
+           'strain_type': tally('type_verdict', ['correct'], ['wrong']),
            'strain_exact': tally('strain_verdict', ['exact'], ['other']),
            'species': tally('species_verdict', ['correct'], ['wrong']),
            'mycoplasma': tally('mycoplasma_verdict', ['correct'], ['wrong']),
@@ -1461,6 +1584,17 @@ def add_confidence(res: dict) -> dict:
         llr = d1 * n * math.log(d1 / d2) + (n - d1 * n) * math.log((1 - d1) / (1 - d2)) if d2 > d1 else 0.0
         ms['confidence'] = round(1 / (1 + math.exp(-min(llr, 50))), 3)
         ms['confidence_basis'] = 'evidence only (no labelled mycoplasma strains): likelihood ratio closest vs runner-up'
+    da = res.get('drug_alleles') or {}
+    for label, c in (da.get('calls') or {}).items():
+        n = c['wild_type_reads'] + c['mutant_reads']
+        if c['call'] == 'no coverage':
+            continue
+        q = 0.8 if c['call'] == 'mutant' else 0.2
+        k = c['mutant_reads']
+        ev = _share_at_least(k, n, q) if c['call'] == 'mutant' else (
+            1 - _share_at_least(k, n, q) if c['call'] == 'wild type' else
+            _share_at_least(k, n, 0.2) * (1 - _share_at_least(k, n, 0.8)))
+        c['confidence'], c['confidence_basis'] = _cap(ev, 'drug_allele', cal)
     vi = res.get('viruses') or {}
     if vi.get('status') in ('detected', 'trace'):
         seen = vi.get('genome_kmers_seen') or {}
@@ -1633,6 +1767,9 @@ def summary(res: dict) -> dict:
         'mycoplasma_rpm': my.get('reads_per_million', ''), 'mycoplasma_top': my.get('top_species') or '',
         'mycoplasma_status': my.get('status', ''),
         'library': '/'.join(str(v) for v in (res.get('library') or {}).values()),
+        'pf_drug_mutant': ','.join((res.get('drug_alleles') or {}).get('mutant') or []),
+        'pf_drug_mixed': ','.join((res.get('drug_alleles') or {}).get('mixed') or []),
+        'pf_drug_codons_covered': (res.get('drug_alleles') or {}).get('covered', ''),
         'mycoplasma_strain': ((my.get('strain') or {}).get('closest') or '') if (my.get('strain') or {}).get('call') == 'strain'
         else (my.get('strain') or {}).get('call', ''),
         'mycoplasma_strain_confidence': (my.get('strain') or {}).get('confidence', ''),
@@ -2006,6 +2143,7 @@ def main(argv=None) -> int:
     md.add_argument('--max-reads', type=int, default=MAX_READS)
     sub.add_parser('build-myco-strains')
     sub.add_parser('annotate-myco-panel')
+    sub.add_parser('build-variants')
     sub.add_parser('table')
     sub.add_parser('progress')
     a = p.parse_args(argv)
@@ -2013,6 +2151,8 @@ def main(argv=None) -> int:
         fetch(a.kind)
     elif a.cmd == 'fetch-myco-strains':
         fetch_myco_strains()
+    elif a.cmd == 'build-variants':
+        build_variant_panel()
     elif a.cmd == 'annotate-myco-panel':
         annotate_myco_panel()
     elif a.cmd == 'build-myco-strains':
