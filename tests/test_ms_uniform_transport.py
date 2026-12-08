@@ -45,3 +45,39 @@ def test_a_transfer_that_never_returns_times_out_and_is_given_up(monkeypatch, tm
     with pytest.raises(ms.DownloadTimeout):
         ms.fetch("https://ftp.pride.ebi.ac.uk/x.raw", tmp_path / "x.raw", 1000)
     assert len(calls) == ms.MAX_DOWNLOAD_TIMEOUTS and all(c == ms.download_deadline(1000) for c in calls)
+
+
+def _serve(slow):
+    import socket, threading, time
+    srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(5)
+
+    def run():
+        while True:
+            try:
+                c, _ = srv.accept()
+            except OSError:
+                return
+            c.recv(4096)
+            if slow:
+                c.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: 100000\r\n\r\n")
+                for _ in range(100):
+                    time.sleep(1)
+                    try:
+                        c.sendall(b"x")
+                    except OSError:
+                        return
+            else:
+                time.sleep(100)
+    threading.Thread(target=run, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.getsockname()[1]}/x.raw"
+
+
+@pytest.mark.parametrize("slow", [False, True])
+def test_urllib_copy_is_killed_at_the_deadline_even_when_the_server_stalls(tmp_path, slow):
+    import subprocess, time
+    srv, url = _serve(slow)
+    t0 = time.time()
+    with pytest.raises(subprocess.TimeoutExpired):
+        ms._urllib_copy(url, tmp_path / "x.part", 3)
+    assert time.time() - t0 < 10
+    srv.close()

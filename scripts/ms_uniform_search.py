@@ -19,6 +19,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import time
 import urllib.request
 
@@ -117,15 +118,16 @@ def download_deadline(size: int) -> float:
     return DOWNLOAD_FLOOR_S + max(int(size or 0), 0) / DOWNLOAD_FLOOR_SPEED
 
 
-def _copy_with_deadline(response, out, deadline_at: float) -> None:
-    """Chunked copy that checks the clock between reads (each read is bounded by the socket timeout)."""
-    while True:
-        if time.time() > deadline_at:
-            raise subprocess.TimeoutExpired('urllib', 0)
-        chunk = response.read(1 << 20)
-        if not chunk:
-            return
-        out.write(chunk)
+#: The urllib copy runs in a child interpreter so the deadline does not depend on the blocking read: subprocess.run
+#: kills the child at the deadline even when it sits inside a socket read or a TLS/FTP handshake.
+_URLLIB_CHILD = (
+    "import sys, shutil, urllib.request\n"
+    "with urllib.request.urlopen(sys.argv[1], timeout=60) as r, open(sys.argv[2], 'wb') as o:\n"
+    "    shutil.copyfileobj(r, o, 1 << 22)\n")
+
+
+def _urllib_copy(source: str, part: Path, deadline: float) -> None:
+    subprocess.run([sys.executable, '-I', '-c', _URLLIB_CHILD, source, str(part)], check=True, timeout=deadline)
 
 
 def fetch(url: str, dest: Path, size: int) -> None:
@@ -161,8 +163,7 @@ def fetch(url: str, dest: Path, size: int) -> None:
                                 '--max-tries=1', '-d', str(part.parent), '-o', part.name, source], check=True,
                                timeout=deadline)
             else:
-                with urllib.request.urlopen(source, timeout=120) as response, part.open('wb') as out:
-                    _copy_with_deadline(response, out, started_at + deadline)
+                _urllib_copy(source, part, deadline)
             if size and part.stat().st_size != size:
                 raise IOError(f'{dest.name}: {part.stat().st_size} bytes, declared {size}')
             part.replace(dest)
@@ -363,16 +364,17 @@ def main():
     # files were in flight at six connections each, and a single file at six measured as fast anyway.
     if usable:
         fastest_transport(usable[0]['url'])
-    from concurrent.futures import ThreadPoolExecutor
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
     with ThreadPoolExecutor(max_workers=FILES_AT_ONCE) as pool:
         # .result() re-raises the first failure, exactly as the one-at-a-time loop did.
         jobs = [(f, pool.submit(fetch, f['url'], scratch / f['filename'], int(f.get('declared_bytes') or 0)))
                 for f in usable]
         failed = []
+        bound = (len(RETRY_WAITS) + 1) * download_deadline(max(int(f.get('declared_bytes') or 0) for f in usable)) + sum(RETRY_WAITS) + 600
         for f, job in jobs:
             try:
-                job.result()
-            except DownloadTimeout as error:        # one stalled file must not sink the project
+                job.result(timeout=bound)
+            except (DownloadTimeout, FutureTimeout) as error:        # one stalled file must not sink the project
                 unsupported.append(dict(file=f['filename'], bytes=int(f.get('declared_bytes') or 0),
                                         reason=f'download failed: {error}'))
                 (scratch / (f['filename'] + '.part')).unlink(missing_ok=True)
