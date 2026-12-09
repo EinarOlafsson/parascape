@@ -246,7 +246,9 @@ def stage_index(out: str, organism: str, include_none: bool) -> dict:
             continue                              # the page default is this set
         st = json.load(open(sp))
         if c == "":                               # changes nothing the clustering reads: the page default files
-            files = {"clustering": DEFAULT_FILES[0], "map": DEFAULT_FILES[1]}
+            files = ({"clustering": DEFAULT_FILES[0], "map": DEFAULT_FILES[1]} if organism == "tg" else
+                     # the Pf page keeps its default map in nodes.json only: the recomputed '' set is shipped
+                     {"clustering": "qc_sets/none/clustering.json.gz", "map": "qc_sets/none/map.json.gz"})
         else:
             files = {"clustering": f"qc_sets/{Q.slug(c)}/clustering.json.gz", "map": f"qc_sets/{Q.slug(c)}/map.json.gz"}
         gone = Q.excluded(flags, Q.parse_key(k))           # this key's own runs (an alias may exclude more)
@@ -263,7 +265,7 @@ def stage_index(out: str, organism: str, include_none: bool) -> dict:
     idx = {"lowconf_threshold": plan["lowconf_threshold"], "built": datetime.date.today().isoformat(),
            "organism": organism, "names": list(Q.NAMES), "descriptions": Q.DESCRIPTION,
            "rna_runs": plan["runs"], "rna_studies": plan["studies"], "flag_counts": plan["flag_counts"],
-           "recipe": "cluster figure v14 default (Leiden-CPM 0.005, k 15, whitened, consensus 5, seed 0; map UMAP "
+           "recipe": PF_RECIPE if organism == "pf" else "cluster figure v14 default (Leiden-CPM 0.005, k 15, whitened, consensus 5, seed 0; map UMAP "
                      "30 neighbours, min. distance 0.1 on the first 50 PCs), flagged RNA-seq runs left out of the "
                      "RNA views; other data types unchanged",
            "baseline_check": None if base is None else {"ari_vs_default": base["ari_vs_default"]},
@@ -274,22 +276,171 @@ def stage_index(out: str, organism: str, include_none: bool) -> dict:
     return idx
 
 
+# ============================================================================ P. falciparum (2026-12-08 refresh)
+# The Pf page default (scripts/plasmodium/build_pf_site_data.py): cluster_all at resolution 0.005 with a
+# 100-seed consensus on the tier-1 views (build_pf_tier1_views.py), RNA-seq as representation "b" (condition
+# means centred within study) or "c"; main map = 2-D UMAP of the whitened profile (maps_new). Here the runs of
+# views/rna_runs.* carrying an active flag are dropped, the run QC and the RNA views are rebuilt exactly as
+# build_pf_tier1_views._rna_views does (into a private copy of the views folder; the other views are links), and
+# the page recipe is re-run.
+PF_CONSENSUS = 100
+PF_RESOLUTION = 0.005
+PF_RECIPE = ("Pf page default (build_pf_site_data.py: cluster_all Leiden-CPM 0.005, k 15, 100-seed consensus on the "
+             "tier-1 views; map 2-D UMAP of the whitened profile, Procrustes-aligned onto the page map), flagged "
+             "RNA-seq runs left out before the run QC; arrays, tables and the other views unchanged")
+
+
+def _pf_modules():
+    import importlib
+    PV = importlib.import_module("scripts.plasmodium.build_pf_tier1_views")
+    PS = importlib.import_module("scripts.plasmodium.build_pf_site_data")
+    return PV, PS
+
+
+def _pf_runs(views: str) -> tuple:
+    from parascape import expression_views as EV
+    M = pd.read_parquet(os.path.join(views, "rna_runs.parquet"))
+    R = pd.read_csv(os.path.join(views, "rna_runs.tsv"), sep="\t", index_col=0)
+    R = R[["run", "study", "condition", "title", "read_count", "parasite_reads", "parasite_rate", "host_share"]]
+    return M, R, EV
+
+
+def pf_plan(out: str, organism: str) -> dict:
+    _PV, PS = _pf_modules()
+    M, R, EV = _pf_runs(PS.VIEWS)
+    table = Q.read_table(organism="pf")
+    flags = Q.flags_for(R["run"].astype(str), table)
+    memo = {}
+
+    def passing(ex):
+        if ex not in memo:
+            R2 = R[~R["run"].astype(str).isin(ex)]
+            q = EV.qc(M[list(R2.index)], R2)
+            memo[ex] = frozenset(q.index[q["pass"]])
+        return memo[ex]
+    can = Q.canonical(flags, effect=passing)
+    plan = {"organism": organism, "lowconf_threshold": Q.LOWCONF_THRESHOLD, "runs": int(len(R)),
+            "studies": int(R["study"].nunique()), "table_rows": len(table), "views": PS.VIEWS,
+            "flag_counts": {n: sum(1 for f in flags.values() if n in f) for n in Q.NAMES},
+            "alias_rule": "same RNA runs passing QC as a smaller combination (the RNA views read only those)",
+            "canonical": can, "compute": sorted(set(can.values()), key=lambda k: (k.count("+") + bool(k), k)),
+            "flags": {r: sorted(f) for r, f in flags.items() if f},
+            "study_of": dict(zip(R["run"].astype(str), R["study"].astype(str)))}
+    json.dump(plan, open(os.path.join(out, "plan.json"), "w"), indent=0)
+    log(f"{plan['runs']} runs, flags {plan['flag_counts']}; {len(plan['compute'])} of {len(can)} combinations to compute")
+    return plan
+
+
+def _align_to(Y: np.ndarray, R0: np.ndarray) -> tuple:
+    """Orthogonal Procrustes of Y onto R0 over the rows both place (NaN elsewhere). Returns (aligned, disparity)."""
+    from scipy.linalg import orthogonal_procrustes
+    j = np.isfinite(Y).all(axis=1) & np.isfinite(R0).all(axis=1)
+    A, B = Y[j], R0[j]
+    ma, mb = A.mean(0), B.mean(0)
+    na, nb = np.linalg.norm(A - ma), np.linalg.norm(B - mb)
+    Rm, sc = orthogonal_procrustes((A - ma) / na, (B - mb) / nb)
+    disparity = float((((A - ma) / na @ Rm * sc - (B - mb) / nb) ** 2).sum())
+    return (Y - ma) / na @ Rm * sc * nb + mb, round(disparity, 4)
+
+
+def pf_one(out: str, organism: str, k: str) -> dict:
+    import shutil
+    import tempfile
+    from sklearn.metrics import adjusted_rand_score
+    from parascape import cluster_all as CA
+    PV, PS = _pf_modules()
+    plan = json.load(open(os.path.join(out, "plan.json")))
+    active = Q.parse_key(k)
+    flags = {r: set(f) for r, f in plan["flags"].items()}
+    gone = set(Q.excluded(flags, active))
+    log(f"key '{k}': {len(gone)} runs to exclude")
+    t0 = time.time()
+    M, R, EV = _pf_runs(PS.VIEWS)
+    R = R[~R["run"].astype(str).isin(gone)]
+    M = M[list(R.index)]
+    R = EV.qc(M, R)
+    tmp = tempfile.mkdtemp(prefix="qcsets_pf_", dir=out)
+    try:
+        for f in os.listdir(PS.VIEWS):
+            if not f.startswith("rna_"):
+                os.symlink(os.path.join(PS.VIEWS, f), os.path.join(tmp, f))
+        info = PV._rna_views(tmp, M, R)
+        nodes = pd.read_parquet(PS.NODES)
+        g = np.load(PS.GRAPH, allow_pickle=True)
+        genes = np.asarray(g["gene_ids"]).astype(str)
+        _rows, values = PS.labels(nodes)
+        extras, weights, _ncols, _man, _card = PS.tier1_views(genes, tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    r = CA.cluster_all(nodes, extras=extras, weights=weights, expression=(), labels={}, shuffles=0,
+                       exclude=PS.LABEL_SOURCES, method="leiden_cpm", resolution=PF_RESOLUTION,
+                       consensus=PF_CONSENSUS, log=log)
+    cl = np.asarray(r.partition, int).copy()
+    cl[nodes["length"].isna().to_numpy()] = -1
+    log(f"clustered {int((cl >= 0).sum())} genes in {int(cl.max() + 1)} clusters ({time.time() - t0:.0f} s)")
+    emb = np.zeros((len(genes), r.embedding.shape[1]))
+    emb[np.asarray(r.rows)] = r.embedding
+    m1, _m2, _lmeta, rec = PS.maps_new(emb, np.asarray(r.rows), g)
+    site = json.load(gzip.open(PF_SITE_NODES, "rt"))["cols"]
+    R0 = np.array([[np.nan if a is None else a, np.nan if b is None else b] for a, b in zip(site["x"], site["y"])], float)
+    m1, disparity = _align_to(np.asarray(m1, float), R0)
+    placed = np.flatnonzero(np.isfinite(m1).all(axis=1))
+    x, y = map_xy(m1[placed], placed, len(genes))
+    names = PS.cluster_names(cl, values)
+    sl = Q.slug(k)
+    d = os.path.join(out, sl)
+    os.makedirs(d, exist_ok=True)
+    meta = {"id": f"qc-{sl}", "name": "ParaScape clusters" + (f", QC exclusions: {k}" if k else ""),
+            "input": "ParaScape", "algorithm": "ParaScape", "input_name": "ParaScape", "algorithm_name": "ParaScape",
+            "setting": f"ParaScape default: Leiden CPM, 15 neighbours, resolution {PF_RESOLUTION}"
+                       + (", flagged RNA-seq runs excluded" if k else ""),
+            "settings": f"the page default recipe ({PF_CONSENSUS}-seed consensus) with the RNA-seq runs carrying the "
+                        f"active Data quality flags left out ({k or 'none'})", "default": False, "qc_key": k}
+    with gzip.open(os.path.join(d, "clustering.json.gz"), "wt") as fh:
+        json.dump({"meta": meta, "cl": cl.tolist(), "names": names}, fh, separators=(",", ":"))
+    with gzip.open(os.path.join(d, "map.json.gz"), "wt") as fh:
+        json.dump({"meta": {"id": f"qc-{sl}", "input": "ParaScape", "input_name": "whitened cluster_all profile",
+                            "method": "UMAP", "setting": f"neighbours {rec['n_neighbors']}, min. distance {rec['min_dist']}",
+                            "qc_key": k}, "x": x, "y": y}, fh, separators=(",", ":"))
+    base_doc = json.load(gzip.open(PF_DEFAULT_CLUSTERING, "rt"))
+    base = np.asarray(base_doc["cl"], int)
+    both = (base >= 0) & (cl >= 0)
+    study_of = plan["study_of"]
+    sizes = pd.Series(cl[cl >= 0]).value_counts()
+    st = {"key": k, "runs_excluded": len(gone), "studies_touched": len({study_of[q] for q in gone if q in study_of}),
+          "studies_fully_excluded": len({s_ for s_ in set(study_of.values())
+                                         if all(q in gone for q, ss in study_of.items() if ss == s_)}),
+          "rna_studies_passing": info["studies_pass"], "rna_runs_passing": info["runs_pass"],
+          "rna_conditions": info["conditions"], "genes_clustered": int((cl >= 0).sum()),
+          "clusters": int(sizes.size), "largest": round(float(sizes.max() / max(1, (cl >= 0).sum())), 3),
+          "ari_vs_default": round(float(adjusted_rand_score(base[both], cl[both])), 4),
+          "genes_compared": int(both.sum()), "map_procrustes_disparity_vs_default": disparity,
+          "seconds": round(time.time() - t0)}
+    json.dump(st, open(os.path.join(d, "stats.json"), "w"), indent=1)
+    log(json.dumps(st))
+    return st
+
+
+PF_SEALED = "/media/carruthers/mnt3/claude/site-src/protected/parascape-network-pf/assets/sealed"
+PF_SITE_NODES = os.path.join(PF_SEALED, "nodes.json.gz")
+PF_DEFAULT_CLUSTERING = os.path.join(PF_SEALED, "clusterings", "parascape.json.gz")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("stage", choices=("plan", "one", "index"))
-    ap.add_argument("--organism", choices=("tg",), required=True,
-                    help="tg only: the Plasmodium page has no v14-style default clustering recipe yet")
+    ap.add_argument("--organism", choices=("tg", "pf"), required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--key", default=None)
     ap.add_argument("--include-none", action="store_true", help="also list the '' set (the page default)")
     a = ap.parse_args(argv)
     os.makedirs(a.out, exist_ok=True)
     if a.stage == "plan":
-        stage_plan(a.out, a.organism)
+        (stage_plan if a.organism == "tg" else pf_plan)(a.out, a.organism)
     elif a.stage == "one":
         if a.key is None:
             raise SystemExit("one needs --key")
-        stage_one(a.out, a.organism, a.key)
+        (stage_one if a.organism == "tg" else pf_one)(a.out, a.organism, a.key)
     else:
         stage_index(a.out, a.organism, a.include_none)
     return 0
