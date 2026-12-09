@@ -1272,7 +1272,7 @@ def _check_reads(fastq_paths, organism, run_dir, row, out, max_reads) -> dict:
     t0 = time.time()
     organism = (organism or 'toxoplasma').lower()
     names = ['species', 'mycoplasma', 'viruses', 'host', 'host_sex', 'constructs', 'mouse_strains',
-             'mouse_markers'] + [
+             'mouse_markers', 'human_snps'] + [
         _panel_name(x) for x in MYCO_STRAIN_SPECIES] + (['pf_drug'] if organism == 'pf' else []) + (['toxo_strains'] if organism == 'toxoplasma' else
                                          ['pf_lines'] if organism == 'pf' else [])
     panels = {n: panel(n) for n in names}
@@ -1313,17 +1313,40 @@ def _check_reads(fastq_paths, organism, run_dir, row, out, max_reads) -> dict:
     else:
         res['mycoplasma'] = {'status': 'not checked', 'evidence': 'mycoplasma panel not built'}
     res['host'] = host_step(panels, scan, row)
-    if res['host'].get('species') == 'Mus musculus' and 'mouse_strains' in panels:
+    # The mouse and human panels are species-specific by construction, so their own evidence is the gate: a
+    # parasite-enriched library can leave too few host reads for the species step while still carrying enough
+    # reads over these exonic sites. A confident call for another host species is what makes them inapplicable.
+    host_species = res['host'].get('species')
+    other_host = host_species not in (None, '', 'undetermined', 'mixed')
+    if 'mouse_strains' in panels and (host_species == 'Mus musculus' or not other_host):
         mc = call_snp(panels['mouse_strains'], *scan['hits']['mouse_strains'])
         res['host']['strain'] = mouse_strain_call(mc)
         if 'mouse_markers' in panels:
             mk = call_containment(panels['mouse_markers'], *scan['hits']['mouse_markers'], scan['fragments'])
             res['host']['strain']['structural_markers'] = marker_status(mk, scan['fragments'])
-    elif res['host'].get('species') == 'Mus musculus':
+        if res['host']['strain'].get('call') == 'undetermined' and other_host \
+                and host_species != 'Mus musculus':
+            res['host']['strain'] = {'status': 'not applicable', 'evidence': f'host {host_species}; mouse panel only'}
+    elif 'mouse_strains' not in panels:
         res['host']['strain'] = {'status': 'not checked', 'evidence': 'mouse strain panel not built'}
     else:
         res['host']['strain'] = {'status': 'not applicable',
-                                 'evidence': f"host {res['host'].get('species')}; mouse panel only"}
+                                 'evidence': f'host {host_species}; mouse panel only'}
+    if 'human_snps' in panels and (host_species == 'Homo sapiens' or not other_host):
+        gt = genotype_call(panels['human_snps'], *scan['hits']['human_snps'])
+        gt['status'] = 'measured' if gt['sites_genotyped'] >= HUMAN_MIN_SITES else 'undetermined'
+        gt['evidence'] = (f'{gt["sites_genotyped"]} of {gt["sites_in_panel"]} sites genotyped; this fingerprint '
+                          f'tells whether two samples share a line or donor -- naming the line needs reference '
+                          f'genotypes that are not openly available')
+        res['host']['fingerprint'] = gt
+        if gt['status'] == 'undetermined' and other_host and host_species != 'Homo sapiens':
+            res['host']['fingerprint'] = {'status': 'not applicable',
+                                          'evidence': f'host {host_species}; human panel only'}
+    elif 'human_snps' not in panels:
+        res['host']['fingerprint'] = {'status': 'not checked', 'evidence': 'human SNP panel not built'}
+    else:
+        res['host']['fingerprint'] = {'status': 'not applicable',
+                                      'evidence': f'host {host_species}; human panel only'}
     if 'viruses' in panels:
         vi = call_containment(panels['viruses'], *scan['hits']['viruses'], scan['fragments'])
         vi['reads_per_million'] = {v: round(1e6 * n / max(1, scan['fragments']), 2) for v, n in vi['reads'].items()}
@@ -1484,6 +1507,165 @@ def construct_status(c: dict, fragments: int) -> dict:
     c['rule'] = (f'detected: >= {CONSTRUCT_MIN_READS} reads carrying >= 2 construct-specific k-mers; absence is '
                  'weak evidence (another codon variant, or a construct not expressed in this condition)')
     return c
+
+
+#: Human cell-line fingerprint (instruction 126). Common SNPs in well-expressed human genes, taken from the
+#: 1000 Genomes high-coverage phased panel (2504 samples, GRCh38; ftp.1000genomes.ebi.ac.uk, read remotely with
+#: tabix). The panel gives POSITIONS and ALLELES, not line genotypes: with it two samples can be told to be the
+#: same or a different line, and a run can be matched to any other run in the corpus. Naming a line (HeLa, HFF,
+#: HEK293 ...) needs reference genotypes per line, which are not openly available -- CCLE / DepMap require a
+#: login and Cellosaurus publishes STR profiles, not SNPs -- so the check reports identity, not a name.
+HUMAN_VCF = ('https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage/working/'
+             '20220422_3202_phased_SNV_INDEL_SV/1kGP_high_coverage_Illumina.chr{chrom}.filtered.'
+             'SNV_INDEL_SV_phased_panel.vcf.gz')
+HUMAN_GENES = ['ACTB', 'GAPDH', 'B2M', 'RPL13A', 'RPS18', 'PGK1', 'PPIA', 'EEF1A1', 'LDHA', 'VIM', 'TUBB',
+               'HSPA8', 'ENO1', 'CANX', 'CALR', 'HNRNPA1', 'NCL', 'NPM1', 'PABPC1', 'RACK1', 'RAN', 'TPT1',
+               'YWHAZ', 'ANXA2', 'CFL1', 'EZR', 'GNB2', 'SERBP1', 'SSB', 'UBC', 'PSMB2', 'SDHA', 'ATP5F1B',
+               'MYL6', 'SLC25A3', 'COL1A1', 'FN1', 'EPCAM', 'KRT18', 'CD74']
+#: Only SNPs this common are worth genotyping for identity (a rare variant is uninformative between two lines).
+HUMAN_MIN_AF = 0.2
+HUMAN_MIN_SITES = 40
+#: Two samples are the same line when they agree at this share of the sites both cover, and different below it;
+#: in between is undetermined. Thresholds measured on this corpus (2026-12-08, see the ledger of instruction 126).
+SAME_LINE_AGREE = 0.9
+DIFFERENT_LINE_AGREE = 0.7
+
+
+def _human_gene_spans() -> dict:
+    out = {}
+    for name, _seq in fasta_records(REFS / 'ME49_host' / 'Homo_sapiens.GRCh38.cdna.all.fa.gz'):
+        m = re.search(r'gene_symbol:(\S+)', name)
+        c = re.search(r'chromosome:GRCh38:([^:]+):(\d+):(\d+)', name)
+        if not m or not c or m.group(1).upper() not in HUMAN_GENES:
+            continue
+        g, chrom, a, b = m.group(1).upper(), c.group(1), int(c.group(2)), int(c.group(3))
+        a, b = min(a, b), max(a, b)
+        if g in out and out[g][0] == chrom:
+            out[g] = (chrom, min(a, out[g][1]), max(b, out[g][2]))
+        elif g not in out:
+            out[g] = (chrom, a, b)
+    return out
+
+
+def fetch_human_snps() -> dict:
+    """Common SNPs of the panel genes (remote tabix on the 1000 Genomes panel) and each gene span's sequence."""
+    spans = _human_gene_spans()
+    d = GENOMES / 'human'
+    d.mkdir(parents=True, exist_ok=True)
+    rec = {'vcf': HUMAN_VCF, 'release': '1000 Genomes high-coverage phased panel (2504 samples, GRCh38)',
+           'min_allele_frequency': HUMAN_MIN_AF, 'genes': {}}
+    for g, (chrom, a, b) in sorted(spans.items()):
+        vcf, fa = d / f'{g}.vcf', d / f'{g}.fa'
+        if not vcf.exists():
+            url = HUMAN_VCF.format(chrom=chrom)
+            out = subprocess.run([TABIX, '-h', url, f'chr{chrom}:{a}-{b}'], capture_output=True, timeout=1200)
+            if out.returncode or not out.stdout:
+                out = subprocess.run([TABIX, '-h', url, f'{chrom}:{a}-{b}'], capture_output=True, timeout=1200)
+            if out.returncode:
+                log(f'human {g}: tabix failed ({out.stderr.decode()[:120]})')
+                continue
+            vcf.write_bytes(out.stdout)
+        if not fa.exists():
+            seq = _get(f'https://rest.ensembl.org/sequence/region/human/{chrom}:{a}..{b}'
+                       '?content-type=text/plain', timeout=180).decode().strip()
+            fa.write_text(f'>{g} {chrom}:{a}-{b}\n{seq}\n')
+            time.sleep(1)
+        rec['genes'][g] = {'chromosome': chrom, 'start': a, 'end': b, 'vcf': str(vcf), 'fasta': str(fa),
+                           'vcf_lines': sum(1 for ln in open(vcf) if not ln.startswith('#'))}
+        log(f'human {g}: {rec["genes"][g]["vcf_lines"]} variants in {b - a + 1:,} bp')
+    _save_json(PANEL_DIR / 'human_sources.json', rec)
+    return rec
+
+
+def build_human_panel() -> dict:
+    """Reference and alternate k-mers at each common exonic SNP of the panel genes."""
+    rec = json.loads((PANEL_DIR / 'human_sources.json').read_text())
+    cdna = REFS / 'ME49_host' / 'Homo_sapiens.GRCh38.cdna.all.fa.gz'
+    rows = []
+    for g, info in rec['genes'].items():
+        seq = ''.join(l.strip() for l in open(info['fasta']) if not l.startswith('>')).upper()
+        for line in open(info['vcf']):
+            if line.startswith('#'):
+                continue
+            f = line.rstrip('\n').split('\t')
+            ref, alt = f[3], f[4].split(',')[0]
+            if len(ref) != 1 or len(alt) != 1:
+                continue
+            af = re.search(r'(?:^|;)AF=([0-9.eE-]+)', f[7])
+            if not af or not (HUMAN_MIN_AF <= float(af.group(1)) <= 1 - HUMAN_MIN_AF):
+                continue
+            i = int(f[1]) - info['start']
+            if i < K or i + K > len(seq) or seq[i] != ref:
+                continue
+            rows.append({'gene': g, 'chromosome': info['chromosome'], 'pos': int(f[1]), 'ref': ref, 'alt': alt,
+                         'af': float(af.group(1)), 'window': seq[i - K + 1:i + K], 'id': f[2]})
+    log(f'human: {len(rows):,} common biallelic exonic-window SNPs in {len(rec["genes"])} genes')
+    km, site, al = [], [], []
+    for si, r in enumerate(rows):
+        for allele, base in ((0, r['ref']), (1, r['alt'])):
+            w = r['window'][:K - 1] + base + r['window'][K:]
+            canon, valid, _f, cx = kmers(encode(w.encode()), lowcomplex=True)
+            keep = valid & cx
+            km.append(canon[keep]); site.append(np.full(int(keep.sum()), si, np.int32))
+            al.append(np.full(int(keep.sum()), allele, np.uint8))
+    km, site, al = np.concatenate(km), np.concatenate(site), np.concatenate(al)
+    o = np.argsort(km)
+    km, site, al = km[o], site[o], al[o]
+    u, first, cnt = np.unique(km, return_index=True, return_counts=True)
+    keep = np.isin(np.arange(len(km)), first[cnt == 1])
+    km, site, al = km[keep], site[keep], al[keep]
+    good = {int(x) for x in site[(al == 0) & _present_in(km, [cdna])]}      # exonic, single copy in the cDNA
+    sel = np.array([int(x) in good for x in site])
+    km, site, al = km[sel], site[sel], al[sel]
+    used = sorted(good)
+    remap = {s: i for i, s in enumerate(used)}
+    site = np.array([remap[int(x)] for x in site], np.int32)
+    meta = {'kind': 'genotype', 'k': K, 'n_sites': len(used), 'n_kmers': int(len(km)),
+            'organism': 'Homo sapiens', 'release': rec['release'], 'vcf': rec['vcf'],
+            'genes': sorted({rows[s]['gene'] for s in used}), 'min_allele_frequency': HUMAN_MIN_AF,
+            'sites': [{k: rows[s][k] for k in ('gene', 'chromosome', 'pos', 'ref', 'alt', 'af', 'id')}
+                      for s in used],
+            'what': 'common exonic SNPs for a cell-line fingerprint: identity between samples, not a line name',
+            'built': time.strftime('%F %T'), 'version': VERSION}
+    np.savez_compressed(PANEL_DIR / 'human_snps.npz', kmer=km, site=site, allele=al, meta=json.dumps(meta))
+    _save_json(PANEL_DIR / 'human_snps.json', meta)
+    log(f'human_snps: {len(used):,} sites, {len(km):,} k-mers')
+    return meta
+
+
+def genotype_call(pnl: Panel, read: np.ndarray, row: np.ndarray) -> dict:
+    """Genotype at each panel site from the reads: 0 reference, 1 heterozygous, 2 homozygous alternate."""
+    n = len(pnl.meta['sites'])
+    site, allele = pnl.data['site'][row], pnl.data['allele'][row]
+    if len(read):
+        key = np.unique(read.astype(np.int64) * (n * 2) + site.astype(np.int64) * 2 + allele)
+        site, allele = (key % (n * 2)) // 2, key % 2
+    counts = np.zeros((n, 2), np.int32)
+    np.add.at(counts, (site, allele), 1)
+    total = counts.sum(1)
+    deep = total >= 4
+    frac = np.where(total > 0, counts[:, 1] / np.maximum(total, 1), -1.0)
+    gt = np.where(~deep, -1, np.where(frac >= 0.85, 2, np.where(frac <= 0.15, 0, 1)))
+    return {'panel': pnl.path.name, 'sites_in_panel': n, 'sites_covered': int((total > 0).sum()),
+            'sites_genotyped': int(deep.sum()), 'reads_on_sites': int(total.sum()),
+            'heterozygous_share': round(float((gt == 1).sum() / max(1, deep.sum())), 4),
+            'genotypes': ''.join('.' if g < 0 else str(int(g)) for g in gt),
+            'rule': 'a site is genotyped from >= 4 reads; alternate share >= 85 % homozygous alternate, '
+                    '<= 15 % homozygous reference, in between heterozygous'}
+
+
+def compare_genotypes(a: str, b: str) -> dict:
+    """Two genotype strings: the share of sites both genotyped where the calls agree."""
+    pairs = [(x, y) for x, y in zip(a, b) if x != '.' and y != '.']
+    if len(pairs) < HUMAN_MIN_SITES:
+        return {'shared_sites': len(pairs), 'call': 'undetermined',
+                'evidence': f'{len(pairs)} sites genotyped in both (< {HUMAN_MIN_SITES})'}
+    agree = sum(1 for x, y in pairs if x == y) / len(pairs)
+    call = ('same line or donor' if agree >= SAME_LINE_AGREE else
+            'different line or donor' if agree <= DIFFERENT_LINE_AGREE else 'undetermined')
+    return {'shared_sites': len(pairs), 'agreement': round(agree, 4), 'call': call,
+            'evidence': f'{agree:.1%} of {len(pairs)} shared sites agree '
+                        f'(same >= {SAME_LINE_AGREE:.0%}, different <= {DIFFERENT_LINE_AGREE:.0%})'}
 
 
 #: Mouse inbred strains: genotypes from the Mouse Genomes Project (Sanger / EBI, release 2021 v8, GRCm39,
@@ -2329,6 +2511,8 @@ def summary(res: dict) -> dict:
                          if (res.get('host', {}).get('strain') or {}).get('call') == 'strain family'
                          else (res.get('host', {}).get('strain') or {}).get('call', '')),
         'mouse_strain_sites': (res.get('host', {}).get('strain') or {}).get('informative_sites', ''),
+        'host_fingerprint_sites': (res.get('host', {}).get('fingerprint') or {}).get('sites_genotyped', ''),
+        'host_fingerprint': (res.get('host', {}).get('fingerprint') or {}).get('genotypes', ''),
         'mouse_nnt': (((res.get('host', {}).get('strain') or {}).get('structural_markers') or {}).get('nnt')
                       or {}).get('call', ''),
         'reads_sampled': res.get('reads_sampled', ''),
@@ -2712,6 +2896,8 @@ def main(argv=None) -> int:
     sub.add_parser('fetch-mouse')
     sub.add_parser('build-mouse')
     sub.add_parser('build-mouse-markers')
+    sub.add_parser('fetch-human')
+    sub.add_parser('build-human')
     sub.add_parser('fetch-constructs')
     sub.add_parser('build-constructs')
     sub.add_parser('table')
@@ -2727,6 +2913,10 @@ def main(argv=None) -> int:
         build_mouse_panel()
     elif a.cmd == 'build-mouse-markers':
         build_marker_panel()
+    elif a.cmd == 'fetch-human':
+        fetch_human_snps()
+    elif a.cmd == 'build-human':
+        build_human_panel()
     elif a.cmd == 'fetch-constructs':
         fetch_constructs()
     elif a.cmd == 'build-constructs':
