@@ -1271,7 +1271,8 @@ def check_reads(fastq_paths, organism: str = 'toxoplasma', run_dir=None, row: di
 def _check_reads(fastq_paths, organism, run_dir, row, out, max_reads) -> dict:
     t0 = time.time()
     organism = (organism or 'toxoplasma').lower()
-    names = ['species', 'mycoplasma', 'viruses', 'host', 'host_sex', 'constructs', 'mouse_strains'] + [
+    names = ['species', 'mycoplasma', 'viruses', 'host', 'host_sex', 'constructs', 'mouse_strains',
+             'mouse_markers'] + [
         _panel_name(x) for x in MYCO_STRAIN_SPECIES] + (['pf_drug'] if organism == 'pf' else []) + (['toxo_strains'] if organism == 'toxoplasma' else
                                          ['pf_lines'] if organism == 'pf' else [])
     panels = {n: panel(n) for n in names}
@@ -1315,6 +1316,9 @@ def _check_reads(fastq_paths, organism, run_dir, row, out, max_reads) -> dict:
     if res['host'].get('species') == 'Mus musculus' and 'mouse_strains' in panels:
         mc = call_snp(panels['mouse_strains'], *scan['hits']['mouse_strains'])
         res['host']['strain'] = mouse_strain_call(mc)
+        if 'mouse_markers' in panels:
+            mk = call_containment(panels['mouse_markers'], *scan['hits']['mouse_markers'], scan['fragments'])
+            res['host']['strain']['structural_markers'] = marker_status(mk, scan['fragments'])
     elif res['host'].get('species') == 'Mus musculus':
         res['host']['strain'] = {'status': 'not checked', 'evidence': 'mouse strain panel not built'}
     else:
@@ -1557,6 +1561,80 @@ def mouse_strain_call(mc: dict) -> dict:
             'evidence': f'homozygous ({het:.1%} two-allele sites) and closest to '
                         f'{", ".join(fam[:4])}{" ..." if len(fam) > 4 else ""} '
                         f'({closest:.1%} of {n} sites differ; median strain {median:.1%})'}
+
+
+#: Structural strain markers checked as coverage, not as a SNP: C57BL/6J carries a deletion of Nnt exons 7-11,
+#: so a B6J sample has essentially no reads over the deleted exons while the rest of Nnt is expressed, and every
+#: other strain covers the whole gene (Freeman et al. 2006 Cell Metab; Toye et al. 2005 Diabetologia). The Crb1
+#: rd8 allele of C57BL/6N is a single-base deletion, which this k-mer panel reads as a missing reference k-mer
+#: rather than as coverage, so it is reported only as 'present / absent / undetermined' evidence.
+NNT_DELETED_EXONS = 'Nnt exons 7-11'
+MARKER_MIN_READS = 20
+
+
+#: The exons C57BL/6J deletes, and the gene's own other exons as the control, taken by exon rank from Ensembl
+#: (the transcript is the longest one of the gene, read with /lookup/symbol/...?expand=1).
+MARKER_EXONS = {'Nnt': (NNT_DELETED_EXONS, range(7, 12))}
+
+
+def build_marker_panel() -> dict:
+    """k-mer groups for the exons C57BL/6J deletes (Nnt exons 7-11) and for the same gene's other exons. The exon
+    coordinates come from Ensembl, and the sequence from the gene span already fetched for the strain panel, so
+    the two groups are exon sequence -- not halves of a genomic span, which cannot test the deletion."""
+    rec = json.loads((PANEL_DIR / 'mouse_sources.json').read_text())
+    groups, used = [], {}
+    for gene, (label, ranks) in MARKER_EXONS.items():
+        info = rec['genes'].get(gene)
+        if not info:
+            continue
+        span = ''.join(l.strip() for l in open(info['fasta']) if not l.startswith('>'))
+        d = json.loads(_get(f'https://rest.ensembl.org/lookup/symbol/mus_musculus/{gene}'
+                            '?expand=1;content-type=application/json', timeout=120).decode())
+        tx = max(d['Transcript'], key=lambda x: x['end'] - x['start'])
+        exons = tx['Exon']
+        parts = {label: [], 'other exons': []}
+        for i, e in enumerate(exons, 1):
+            piece = span[e['start'] - info['start']:e['end'] - info['start'] + 1]
+            if len(piece) >= K:
+                parts[label if i in ranks else 'other exons'].append((f'{gene} exon {i}', piece))
+        for part, items in parts.items():
+            if not items:
+                continue
+            f = GENOMES / 'mouse' / f'{gene}_{part.split()[0].replace("/", "")}_exons.fa'
+            f.write_text(''.join(f'>{n}\n{sq}\n' for n, sq in items))
+            groups.append((f'{gene}: {part}', [f]))
+            used[f'{gene}: {part}'] = {'exons': [n for n, _q in items], 'transcript': tx['id'],
+                                       'bases': sum(len(q) for _n, q in items)}
+    exclude = [p for p in HOST_FASTA if p.exists() and 'Mus' not in p.name]
+    return build_containment_panel('mouse_markers', groups, exclude, 0, {
+        'what': 'the exons C57BL/6J deletes (Nnt exons 7-11) against the same gene\'s other exons, as exon '
+                'sequence from Ensembl; k-mers specific to one group and absent from the human transcriptome',
+        'groups_detail': used,
+        'markers': {'Nnt': 'C57BL/6J deletes exons 7-11 (Freeman 2006 Cell Metab; Toye 2005 Diabetologia)'},
+        'not_implemented': {'Crb1 rd8': 'a single-base deletion: it needs the two allele k-mers of that position, '
+                                        'not a coverage ratio, and is not in this panel'}})
+
+
+def marker_status(c: dict, fragments: int) -> dict:
+    """Nnt: reads over the exons C57BL/6J deletes against reads over the same gene's other exons."""
+    reads = c.get('reads', {})
+    out = {'reads': reads,
+           'rule': f'needs >= {MARKER_MIN_READS} reads over the other exons; below 5 % of the gene\'s reads in '
+                   f'exons 7-11 is evidence for the C57BL/6J deletion, above 15 % for an intact Nnt'}
+    del_, rest = reads.get(f'Nnt: {NNT_DELETED_EXONS}', 0), reads.get('Nnt: other exons', 0)
+    nnt = {'deleted_exon_reads': del_, 'other_exon_reads': rest}
+    if rest < MARKER_MIN_READS:
+        nnt.update(call='undetermined', evidence=f'{rest} reads over the other Nnt exons (< {MARKER_MIN_READS})')
+    else:
+        share = del_ / max(1, del_ + rest)
+        nnt.update(deleted_exon_share=round(share, 3),
+                   call=('deleted (C57BL/6J-like)' if share < 0.05 else
+                         'present (not C57BL/6J)' if share > 0.15 else 'undetermined'),
+                   evidence=f'{del_} reads over exons 7-11 against {rest} over the other exons '
+                            f'({share:.1%} of Nnt reads; exons 7-11 are '
+                            f'{len(list(MARKER_EXONS["Nnt"][1]))} of the transcript\'s exons)')
+    out['nnt'] = nnt
+    return out
 
 
 def fetch_mouse_strains() -> dict:
@@ -2251,6 +2329,8 @@ def summary(res: dict) -> dict:
                          if (res.get('host', {}).get('strain') or {}).get('call') == 'strain family'
                          else (res.get('host', {}).get('strain') or {}).get('call', '')),
         'mouse_strain_sites': (res.get('host', {}).get('strain') or {}).get('informative_sites', ''),
+        'mouse_nnt': (((res.get('host', {}).get('strain') or {}).get('structural_markers') or {}).get('nnt')
+                      or {}).get('call', ''),
         'reads_sampled': res.get('reads_sampled', ''),
         'strain_confidence': st.get('confidence', ''), 'species_confidence': sp.get('confidence', ''),
         'host_confidence': res.get('host', {}).get('confidence', ''),
@@ -2631,6 +2711,7 @@ def main(argv=None) -> int:
     sub.add_parser('build-variants')
     sub.add_parser('fetch-mouse')
     sub.add_parser('build-mouse')
+    sub.add_parser('build-mouse-markers')
     sub.add_parser('fetch-constructs')
     sub.add_parser('build-constructs')
     sub.add_parser('table')
@@ -2644,6 +2725,8 @@ def main(argv=None) -> int:
         fetch_mouse_strains()
     elif a.cmd == 'build-mouse':
         build_mouse_panel()
+    elif a.cmd == 'build-mouse-markers':
+        build_marker_panel()
     elif a.cmd == 'fetch-constructs':
         fetch_constructs()
     elif a.cmd == 'build-constructs':
