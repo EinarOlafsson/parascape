@@ -174,30 +174,10 @@ def test_a_right_click_does_not_toggle_it(qapp):
     assert s.isChecked() is False
 
 
-def test_the_switch_reports_what_it_will_do_when_toggled(win):
-    """Toggling it must say whether anything will actually happen -- in the status bar and in the
-    caption under the switch, which is the one a user is looking at when they flip it."""
-    d = win.build_preferences()
-    note = win._on_gpu(True)
-    assert note and ("GPU on" in note or "no GPU backend" in note)
-    assert win.gpu_note.text() == note, "the caption did not follow the switch"
-    assert note in win.statusBar().currentMessage()
-    win._on_gpu(False)
-    d.close()
-
-
 @pytest.fixture(scope="module")
 def qapp():
     from PySide6 import QtWidgets
     return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-
-
-@pytest.fixture(scope="module")
-def win(qapp):
-    from parascape.app import Window
-    w = Window()
-    yield w
-    w.close()
 
 
 def test_the_cuml_paths_are_exercised_even_without_a_gpu(monkeypatch):
@@ -404,23 +384,6 @@ def test_the_torch_path_is_the_accurate_one(monkeypatch):
     assert seen.get("compute_mode") == "donot_use_mm_for_euclid_dist"
 
 
-def test_the_switch_reaches_the_walk_and_the_widget(qapp, monkeypatch, win):
-    """The three places the setting has to arrive: the distance path the walk uses, the caption in
-    Preferences, and the scaling that must NOT change. Driven with the switch on, so the wiring is
-    exercised on a machine with a backend and skipped nowhere."""
-    import numpy as np
-    from parascape.tuning import _condensed
-    monkeypatch.setenv(gpu.ENV_GPU, "1")
-    big = np.random.default_rng(0).normal(size=(2000, 70))
-    small = np.random.default_rng(0).normal(size=(50, 3))
-    assert len(_condensed(big)) == 2000 * 1999 // 2
-    assert len(_condensed(small)) == 50 * 49 // 2, "a small array must stay on the CPU"
-    d = win.build_preferences()
-    assert win.gpu_switch.isChecked() in (True, False)
-    assert gpu.describe() in win.gpu_note.text()
-    d.close()
-
-
 def test_a_small_matrix_is_computed_by_scipy_even_with_the_switch_on(monkeypatch):
     """The threshold is inside the function, not only in its callers: anything that asks for
     distances on a small array must get the CPU answer rather than a device round trip."""
@@ -436,20 +399,6 @@ def test_the_switch_asks_for_room_for_its_caption(qapp):
     s = Switch("use the GPU where it helps")
     assert s.sizeHint().width() > 60 and s.sizeHint().height() == 24
     assert Switch("").sizeHint().width() < s.sizeHint().width()
-
-
-def test_toggling_before_preferences_has_ever_opened_does_not_crash(win):
-    """The menu can set it, the switch is built lazily, and the caption may not exist yet."""
-    had = getattr(win, "gpu_note", None)
-    if had is not None:
-        del win.gpu_note
-    try:
-        note = win._on_gpu(True)
-        assert note
-    finally:
-        win._on_gpu(False)
-        if had is not None:
-            win.gpu_note = had
 
 
 def test_without_umap_the_record_says_what_will_actually_build_the_map(monkeypatch):

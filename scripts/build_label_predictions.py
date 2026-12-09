@@ -25,7 +25,7 @@ def main(argv=None) -> int:
     ap.add_argument("--ship", action="store_true", help="also copy the table into the data folder "
                                                          "(label_predictions.parquet), as a release ships it")
     a = ap.parse_args(argv)                          # unknown arguments are refused
-    from parascape import app as A
+    from parascape import species_data as A
     from parascape import label_predictions as LP
     t0 = time.time()
 

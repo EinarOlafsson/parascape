@@ -17,8 +17,8 @@ def check_wheel(path: Path) -> None:
         info = BytesParser().parsebytes(archive.read(metadata))
         if info["Name"] != "parascape":
             raise ValueError(f"Unexpected distribution: {info['Name']}")
-        required = {'parascape/app.py', 'parascape/paths.py', 'parascape/data_manager.py',
-                    'parascape/data_download_dialog.py', 'parascape/data_manifest.json',
+        required = {'parascape/network_app.py', 'parascape/network_page.py', 'parascape/network_bridge.py',
+                    'parascape/paths.py', 'parascape/data_manager.py', 'parascape/data_manifest.json',
                     'parascape/rna_profiles.py', 'parascape/rna_panel.py',
                     'parascape/rna_design.py', 'parascape/rna_design_panel.py',
                     'parascape/data/icons/parascape.svg', 'parascape/spaces/__init__.py'}

@@ -149,26 +149,6 @@ def test_the_superseded_figures_do_not_come_back():
             assert phrase not in text, f"{doc} has reverted to: {phrase!r}"
 
 
-def test_the_explainers_match_the_executed_packaged_recipe():
-    """Read the archived execution record, rather than reconstructing a retired builder."""
-    import json
-    from parascape.app import MAP_EXPLANATION
-    from parascape.chat import GROUNDING
-    with np.load(paths.cache_file("graph.npz"), allow_pickle=False) as archive:
-        record = json.loads(str(archive["layout_metadata"]))
-    assert record["executed_method"] == "umap"
-    assert record["recipe"]["categorical"] == []
-    assert record["recipe"]["scaling"] == "robust"
-    assert record["recipe"]["na_policy"] == "median"
-    assert not any(name.startswith(("n_publications", "n_fulltext", "n_papers"))
-                   for name in record["features"])
-    for text in (MAP_EXPLANATION, GROUNDING):
-        assert "Categorical compartment labels are not one-hot encoded" in text
-        assert "no literature column is an input" in text.lower()
-        assert "1.1%" not in text and "sixteen numeric" not in text
-        assert "held-out evaluation" in text
-
-
 def test_packaged_layout_matches_the_shared_matrix_and_gene_order():
     """Hashes and row IDs tie the actual layout to the data and recipe shipped with it."""
     import hashlib

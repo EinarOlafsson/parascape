@@ -181,33 +181,6 @@ def test_unavailable_functional_bundle_remains_explicit_in_panel(monkeypatch):
     finally:panel.close()
 
 
-def test_frozen_functional_test_opens_real_installed_gene_view():
-    from parascape.app import Window
-    window=Window()
-    try:
-        panel=window.discoveries
-        panel.label.setCurrentIndex(panel.label.findData('ec_number'))
-        assert panel.annotation_functional.isEnabled()
-        panel.annotation_functional.click()
-        assert panel.tabs.currentWidget()==panel.functional_page
-        gene=panel.functional_shown_rows[0]['entity']
-        panel._functional_gene_clicked(0,0)
-        assert gene in window.detail.toHtml()
-        assert panel.functional_choice.currentData().metadata['organism']==O.TOXOPLASMA
-        assert panel.functional_choice.currentData().metadata['biological_admission'] is False
-        panel.label.setCurrentIndex(panel.label.findData('ec_number'))
-        available=[i for i,row in enumerate(panel.coverage_shown)
-            if row['reference_recovery']['status']=='verified_reference_recovery']
-        assert len(available)==1
-        panel._coverage_selected(available[0],0)
-        assert panel.coverage_open.isEnabled()
-        panel.coverage_open.click()
-        assert panel.tabs.currentWidget()==panel.functional_page
-        assert panel.functional_card.view is not None
-        assert dict(panel.functional_card.view.counts)==panel.functional_choice.currentData().card['counts']
-    finally:window.close()
-
-
 def test_selected_domain_provenance_keeps_source_description_and_unknown_membership(monkeypatch):
     from PySide6 import QtCore, QtGui
     from parascape import claims as C, discovery_labels as D, strategies as S, track_record as T

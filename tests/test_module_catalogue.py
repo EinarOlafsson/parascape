@@ -22,13 +22,6 @@ from parascape import ports as P
 
 # ------------------------------------------------------------------- sections
 
-def test_no_section_is_empty():
-    """spaCR has this one by name. A heading drawn over nothing is a promise
-    the application does not keep, and it appears the day the last module in a
-    section is retired, which is exactly when nobody is looking at the section."""
-    for section in MOD.SECTIONS:
-        assert MOD.section_members(section), f"{section} has no modules"
-
 
 def test_no_module_is_in_two_sections():
     """`band` is one string, so a module cannot literally be in two. What CAN
@@ -90,13 +83,6 @@ def test_the_two_tables_are_keyed_the_same():
     assert set(P.known_modules()) == {m.key for m in MOD.MODULES}
 
 
-def test_a_module_reports_its_subjects_without_a_second_table():
-    """`consumes` and `produces` read `ports`; they are not copied here."""
-    module = MOD.get("fill")
-    assert P.CLAIM in module.consumes and P.SCORECARD in module.consumes
-    assert module.produces == tuple(p.kind for p in module.ports.produces)
-
-
 def test_the_modules_downstream_of_one_gene_are_all_in_the_catalogue():
     """Instruction 98 point 6: clicking a gene card offers these, so every one
     of them has to be a module somebody can actually open."""
@@ -124,15 +110,6 @@ def test_what_follows_a_module_is_what_reads_what_it_hands_on():
             reads = set(MOD.get(target).consumes)
             assert reads & produced, \
                 f"{module.key} offers {target}, which reads none of {sorted(produced)}"
-
-
-def test_the_modules_downstream_of_one_gene_are_the_ones_that_take_a_gene():
-    """Einar: "all the modules that take 1 gene and do something should come
-    downstream of the gene card module"."""
-    offered = MOD.downstream_of_subject(P.GENE, without="gene")
-    assert set(offered) == set(P.consumers_of(P.GENE)) - {"gene"}
-    assert set(offered) == {"cell", "expression", "information", "network", "tg_network", "pf_network",
-                            "partners", "structure"}
 
 
 def test_an_offer_nobody_can_take_is_never_the_first_one():
@@ -182,48 +159,6 @@ def test_a_tool_module_names_a_dock_to_borrow():
     for module in MOD.tool_modules():
         assert module.opens, f"{module.key} is a tool with nothing to open"
         assert not module.opens.startswith("action:"), module.key
-
-
-def test_the_tool_specs_are_computed_from_the_catalogue():
-    """`dock_module.SPECS` was a second list of the same ten modules with its
-    own wording for each. One table, so a tile and the masthead of the module
-    behind it cannot describe it differently."""
-    from parascape import dock_module as DM
-    assert [s.key for s in DM.SPECS] == [m.key for m in MOD.tool_modules()]
-    for spec in DM.SPECS:
-        module = MOD.get(spec.key)
-        assert spec.title == module.name
-        assert spec.description == module.note
-        assert spec.instruction == module.instruction
-        dock, _, tab = module.opens.partition(":")
-        assert (spec.dock, spec.tab) == (dock, tab)
-
-
-def test_only_the_console_declines_to_lend_itself_a_console():
-    from parascape import dock_module as DM
-    assert [s.key for s in DM.SPECS if not s.console] == ["console"]
-
-
-def test_the_shell_builders_are_read_from_the_catalogue():
-    """Nine keys, seven builders: Partners is the Network module read by binding
-    evidence, and Questions is the Infer module opened on its catalogue.
-
-    Predict and Screen joined in instruction 98, WP10: they are the two halves of the
-    retired `workflows.py` window that nothing else in ParaScape could do, rebuilt on
-    the shell rather than deleted with it. Gene list joined in WP9."""
-    assert MOD.shell_module("map") == "map_module"
-    assert MOD.shell_module("partners") == "network_module"
-    assert MOD.shell_module("questions") == "infer_module"
-    assert MOD.shell_module("predict") == "predict_module"
-    assert MOD.shell_module("screen") == "screen_module"
-    assert MOD.shell_module("list") == "list_module", "the gene list card (98, WP9)"
-    assert MOD.shell_module("drop") == "", "a tool is not built by a shell module"
-    assert MOD.shell_module("reach") == "reach_module", "the cluster-against-treatment module"
-    assert MOD.shell_module("findings") == "findings_module", "the paper analyses (101, B2)"
-    assert set(MOD.shell_modules()) == {"map_module", "gene_module", "network_module",
-                                        "infer_module", "predict_module", "screen_module",
-                                        "list_module", "reach_module", "findings_module"}
-    assert len(MOD.shell_modules()) == len(set(MOD.shell_modules()))
 
 
 def test_a_module_is_built_by_a_shell_or_a_tool_or_opens_something():

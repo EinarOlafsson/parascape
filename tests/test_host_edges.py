@@ -24,14 +24,6 @@ def test_edges_map_to_rows_and_genes_outside_the_map_are_counted(tmp_path, monke
     assert E.load("Hs", nodes) == {} and E.load("Tg", nodes) == {}
 
 
-def test_the_layers_carry_no_text_mining_and_name_their_evidence():
-    from parascape.app import EDGE_TYPES
-    labels = dict(EDGE_TYPES)
-    assert "STRING experiments + curated databases" in labels["host_ppi"]
-    assert "our host RNA-seq" in labels["host_coexpression"]
-    assert not any("text" in labels[k] for k in E.LAYERS)
-
-
 # ---------------------------------------------------------------- item 125: every pair kept, cut-offs at use
 def _every_pair_tables(tmp_path):
     import numpy as np

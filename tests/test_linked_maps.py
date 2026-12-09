@@ -44,38 +44,3 @@ def test_maps_with_no_link_say_so_rather_than_highlight_nothing():
     assert "orthogroup" in L.rule("Tg", "Pf") and "pack" in L.rule("HsP", "Hs")
 
 
-def test_opening_a_species_keeps_the_source_open_and_links_the_two(qapp):
-    """The real Window: picking in one map highlights the counterparts in the other, in both directions,
-    and closing one unlinks it from the other."""
-    from PySide6 import QtCore
-    from parascape.app import Window
-    settings = QtCore.QSettings("parascape", "parascape")
-    before = settings.value("data/species") if settings.contains("data/species") else None
-    w = Window(species="Toxoplasma gondii")
-    w.show()
-    other = w.open_species("Plasmodium falciparum")
-    try:
-        assert other is not w and w.isVisible() and other.isVisible()
-        assert other in w.linked and w in other.linked
-        assert w.open_species("Plasmodium falciparum") is other      # raised, not opened twice
-        tg_og = set(w.nodes.orthogroup.dropna())
-        pf_og = set(other.nodes.orthogroup.dropna())
-        row = int(np.flatnonzero(w.nodes.orthogroup.isin(tg_og & pf_og))[0])
-        w.on_pick(row)
-        og = w.nodes.orthogroup.iloc[row]
-        expected = set(np.flatnonzero(other.nodes.orthogroup == og))
-        assert set(other.linked_rows) == expected and other.link_dock is not None
-        assert "orthogroup" in other.link_text.text()
-        assert other.gated is None and other.sel is None             # a highlight, not a selection
-        other.gate_linked()
-        assert set(other.gated) == expected
-        other.link_follow.setChecked(False)
-        w.clear_gate()
-        assert set(other.linked_rows) == expected                     # not following: left as it was
-        other.close()
-        assert other not in w.linked
-    finally:
-        other.close()
-        w.close()
-        settings.remove("data/species") if before is None else settings.setValue("data/species", before)
-        settings.sync()

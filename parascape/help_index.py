@@ -534,7 +534,10 @@ def setting_entries(window) -> list:
             out.extend(_form_rows(ptabs.widget(i), f"Preferences ▸ {label}",
                                   {"preferences": label}))
     if hasattr(window, "display_choices"):
-        from .app import DISPLAY_HELP
+        try:                                     # the old map window's display help (removed in 130)
+            from .app import DISPLAY_HELP
+        except ImportError:
+            DISPLAY_HELP = {}
         for label, options, _current, _apply in window.display_choices():
             for option in options:
                 out.append(entry("setting", f"{label}: {option}", "Map ▸ right-click ▸ Display",

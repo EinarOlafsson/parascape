@@ -263,17 +263,6 @@ def test_a_gene_file_is_read_the_way_a_pasted_list_is(tmp_path, ctx):
     assert set(G.gene_ids({"genes": ids}, ctx)) == set(ids)
 
 
-# --------------------------------------------------------------------------- the panel
-@pytest.fixture(scope="module")
-def panel(ctx):
-    from parascape.guided_panel import GuidedPanel
-    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    widget = GuidedPanel(ctx, gated=lambda: [str(g) for g in ctx.gene_ids[:12]])
-    widget.resize(620, 820)
-    yield widget
-    widget.close()
-
-
 CONTROLS = (QtWidgets.QAbstractButton, QtWidgets.QLineEdit, QtWidgets.QPlainTextEdit,
             QtWidgets.QListWidget)
 
@@ -286,113 +275,6 @@ def _tooltips(widget):
     missing = [w.__class__.__name__ + ":" + (getattr(w, "text", lambda: "")() or w.objectName())
                for w in _controls(widget) if not w.toolTip()]
     assert not missing, f"controls without a tooltip: {missing}"
-
-
-def test_the_panel_builds_and_every_control_explains_itself(panel):
-    panel.restart()
-    assert panel.question.text() == G.STEPS["have"].question
-    _tooltips(panel)
-    for value, step in ((G.HAVE_SET, "genes"), (G.HAVE_LABEL, "label"),
-                        (G.HAVE_NUMBER, "measure"), (G.HAVE_GENE, "gene")):
-        panel.restart()
-        panel.answer("have", value)
-        panel.answer("space", ORGANISM)
-        assert panel.question.text() == G.STEPS[step].question
-        _tooltips(panel)
-
-
-def test_walking_the_panel_to_the_end_shows_cards_with_their_bars_and_buttons(panel, label):
-    panel.restart()
-    panel.answer("have", G.HAVE_LABEL)
-    panel.answer("space", ORGANISM)
-    panel.answer("label", label)
-    panel.answer("goal", G.PREDICT)
-    assert panel.cards and len(panel.cards) == len(panel.recommendations())
-    card = panel.cards[0]
-    from parascape import strategy_card as CARD
-    bars = card.findChild(CARD.Scorecard)
-    assert bars is not None and len(bars.bars) == 4
-    assert card.run_btn.isEnabled() and card.open_btn.isEnabled()
-    _tooltips(panel)
-    sent = []
-    card.run.connect(lambda key, settings: sent.append((key, settings)))
-    card.run_btn.click()
-    assert sent and sent[0][0] == panel.recommendations()[0].key
-    assert sent[0][1]["target"] == label
-
-
-def test_the_trail_goes_back_to_any_earlier_question(panel, label):
-    panel.restart()
-    panel.answer("have", G.HAVE_LABEL)
-    panel.answer("space", ORGANISM)
-    panel.answer("label", label)
-    panel.goto("label")
-    assert panel.question.text() == G.STEPS["label"].question
-    assert "label" not in panel.answers
-    panel.back()
-    assert panel.question.text() == G.STEPS["space"].question
-    panel.restart()
-    assert panel.answers == {} and panel.question.text() == G.STEPS["have"].question
-
-
-def test_the_gene_list_step_counts_what_this_table_holds(panel, ctx):
-    panel.restart()
-    panel.answer("have", G.HAVE_SET)
-    panel.answer("space", ORGANISM)
-    panel.set_genes([str(ctx.gene_ids[0]), "NOT_A_GENE"])
-    assert "1 genes found" in panel.count.text() and "NOT_A_GENE" in panel.count.text()
-    assert panel.use_gated() == 12
-    assert panel.use_example() > 0
-    panel._accept()
-    assert G.answered(panel.answers, "genes")
-
-
-def test_a_gene_is_searched_for_by_product(panel):
-    panel.restart()
-    panel.answer("have", G.HAVE_GENE)
-    panel.answer("space", ORGANISM)
-    panel.search.setText("kinase")
-    assert panel.matches.count() > 5
-    panel._pick_gene(panel.matches.item(0))
-    assert G.answered(panel.answers, "gene")
-    assert panel.question.text() == G.STEPS["goal"].question
-
-
-def test_the_panel_asks_for_a_strategy_rather_than_running_it_itself(panel):
-    panel.restart()
-    panel.answer("have", G.HAVE_NOTHING)
-    panel.answer("space", ORGANISM)
-    asked = []
-    panel.open_strategy.connect(lambda key, settings: asked.append(key))
-    panel.cards[0].open_btn.click()
-    assert asked == [panel.recommendations()[0].key]
-    views = []
-    panel.open_view.connect(views.append)
-    for row in panel.body.findChildren(QtWidgets.QPushButton):
-        if row.text().startswith("Open the"):
-            row.click()
-    assert views
-
-
-def test_the_window_gets_the_tab_and_fills_a_strategy_in_from_the_answers(label):
-    """The whole hook: the dock is there, beside Strategies, and Open in Strategies fills it in."""
-    from parascape import app as A
-    window = A.Window()
-    try:
-        panel = window.guided
-        assert panel is not None and window.guided_dock.windowTitle() == "start here"
-        assert window.guided_dock in window.tabifiedDockWidgets(window.strategies_dock)
-        panel.answer("have", G.HAVE_LABEL)
-        panel.answer("space", window.strategy_panel.ctx.organism)
-        panel.answer("label", label)
-        panel.answer("goal", G.PREDICT)
-        best = panel.recommendations()[0]
-        panel.cards[0].open_btn.click()
-        assert window.strategy_panel.current.key == best.key
-        assert window.strategy_panel.settings()["target"] == label
-    finally:
-        window.console.remove()
-        window.close()
 
 
 def test_the_help_search_can_find_the_tab_and_its_questions():

@@ -95,9 +95,11 @@ class Page:
 
     @property
     def title(self) -> str:
+        """What the app calls the view ("Toxoplasma network")."""
         return ORGANISMS[self.organism][1]
 
     def available(self) -> bool:
+        """Whether the page has its data folder."""
         return os.path.isdir(os.path.join(self.folder, "assets"))
 
 
@@ -265,6 +267,7 @@ class PageServer:
 
     @property
     def port(self) -> int:
+        """The port the pages are served on."""
         return self._httpd.server_address[1]
 
     def url(self, organism: str, panel: str = "", gene: str = "") -> str:

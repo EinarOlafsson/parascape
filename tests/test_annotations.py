@@ -203,17 +203,3 @@ def test_an_annotation_is_never_written_into_the_node_table(tmp_path):
     assert after.equals(nodes)
 
 
-def test_the_annotation_color_is_used_for_nothing_else():
-    """Measurement, inference and absence have one each. A proposal reading as any of them is the
-    failure mode -- so it is checked against the palettes rather than assumed."""
-    from parascape import theme as TH
-    from parascape.app import DEPTH_COLOR, GREY, PALETTE
-    taken = [tuple(np.round(c, 3)) for c in PALETTE]
-    taken += [tuple(np.round(c, 3)) for c in DEPTH_COLOR.values()]
-    taken.append(tuple(np.round(GREY, 3)))
-    for theme in TH.THEMES:
-        taken += [tuple(np.round(c[:3], 3)) for c in TH.categorical_colors(30, theme)]
-        taken.append(tuple(np.round(TH.unknown_color(theme)[:3], 3)))
-    mine = np.asarray(A.ANNOTATION_COLOR)
-    assert all(np.linalg.norm(mine - np.asarray(c)) > 0.15 for c in taken), \
-        "the annotation color is too close to one that already means something else"

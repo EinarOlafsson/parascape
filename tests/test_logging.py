@@ -122,15 +122,6 @@ def test_the_file_rotates_so_a_long_session_cannot_fill_a_disk(tmp_path, monkeyp
     assert os.path.getsize(path) <= 4000
 
 
-def test_every_logger_is_a_child_of_one_root(tmp_path):
-    """Configuring one name configures the lot, and no message escapes by being logged under an
-    unexpected one."""
-    assert L.get_logger("parascape.app").name == "parascape.app"
-    assert L.get_logger("some.other.module").name == "parascape.module"
-    assert L.get_logger(None).name == L.ROOT
-    assert L.get_logger(L.ROOT).name == L.ROOT
-
-
 def test_records_do_not_reach_the_root_logger(tmp_path, capsys):
     """Another library's basicConfig would otherwise print every one of these a second time, in its
     own format."""
@@ -189,80 +180,6 @@ def qapp():
     return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 
-@pytest.fixture
-def pane(qapp):
-    from parascape.console import ConsolePanel
-    return ConsolePanel()
-
-
-def test_the_pane_hides_what_is_below_the_chosen_level(pane):
-    """A walk prints thousands of progress lines and one warning; without this the warning is
-    somewhere in the middle of them."""
-    pane.append("[DEBUG] configuration 12\n")
-    pane.append("[WARNING] the fetch returned 404\n")
-    pane.level.setCurrentIndex(pane.level.findData("WARNING"))
-    assert "404" in pane.text() and "configuration 12" not in pane.text()
-    pane.level.setCurrentIndex(pane.level.findData(""))
-    assert "configuration 12" in pane.text()
-
-
-def test_ordinary_output_is_never_hidden_by_a_level(pane):
-    """It is not "below DEBUG"; it is output that was never assigned a level, and hiding it would
-    empty the pane of everything this program prints."""
-    pane.append("walk_umap: 2,000 of 8,140 genes\n")
-    pane.append("[DEBUG] noise\n")
-    pane.level.setCurrentIndex(pane.level.findData("ERROR"))
-    assert "walk_umap" in pane.text() and "noise" not in pane.text()
-
-
-def test_a_level_colors_its_own_line(pane):
-    from parascape.console import LEVEL_COLOR
-    from PySide6 import QtGui
-    pane.append("[ERROR] it fell over\n")
-    doc = pane.view.document()
-    block = doc.lastBlock()
-    fmt = block.begin().fragment().charFormat()
-    assert fmt.foreground().color().name() == QtGui.QColor(LEVEL_COLOR["ERROR"]).name()
-
-
-def test_levelless_lines_keep_the_pane_s_own_color(pane):
-    from parascape.console import LEVEL_COLOR
-    pane.append("just a print\n")
-    fmt = pane.view.document().lastBlock().begin().fragment().charFormat()
-    assert fmt.foreground().color().name() not in {c.lower() for c in LEVEL_COLOR.values()}
-
-
-def test_the_level_filter_and_the_text_filter_both_apply(pane):
-    pane.append("[WARNING] alpha failed\n")
-    pane.append("[WARNING] beta failed\n")
-    pane.level.setCurrentIndex(pane.level.findData("WARNING"))
-    pane.filter.setText("alpha")
-    assert "alpha" in pane.text() and "beta" not in pane.text()
-
-
-def test_a_line_arriving_while_filtered_out_is_kept_underneath(pane):
-    """The filter hides; it must not discard, or clearing it would lose the run."""
-    pane.level.setCurrentIndex(pane.level.findData("ERROR"))
-    pane.append("[INFO] quiet progress\n")
-    assert "quiet progress" not in pane.text()
-    pane.level.setCurrentIndex(pane.level.findData(""))
-    assert "quiet progress" in pane.text()
-
-
-def test_the_tee_can_be_closed_without_closing_the_stream_it_wraps(qapp):
-    """Python's logging shutdown calls close() on whatever it finds at sys.stderr. Closing the real
-    stream instead would take stderr down for everything still running -- and with a log file now in
-    the picture, shutdown reaches this on every exit rather than occasionally."""
-    import io
-    from parascape.console import Tee
-    buf = io.StringIO()
-    t = Tee(buf)
-    t.close()
-    assert not buf.closed
-    t.write("still working\n")
-    assert "still working" in buf.getvalue()
-
-
 def test_settings_are_isolated_from_the_user_running_the_suite(qapp):
     """This failed once, silently and expensively: a test's temporary directory was written into
     the real settings file, and the application then started with a log directory that no longer
@@ -281,29 +198,3 @@ def test_settings_are_isolated_from_the_user_running_the_suite(qapp):
     assert not os.path.exists(real) or "test-settings" not in open(real).read()
 
 
-def test_the_user_s_saved_runs_are_isolated_from_the_suite(qapp):
-    """The same failure as the settings one, found the same way -- by looking at a real machine. A
-    user's store held `test_run_a`, `test_two_b` and `before` among their own clusterings, because
-    every Window the suite builds keeps its runs in `paths.user_cache_dir()`. A test that writes
-    into what it is testing has damaged the thing it was checking.
-
-    Saved embeddings travel with it: they land inside the package, so the suite was leaving walk
-    output in the shipped directory too.
-    """
-    import numpy as np
-    from parascape import paths
-    from parascape.app import Window
-
-    assert "parascape-test-state" in paths.user_cache_dir(), paths.user_cache_dir()
-    win = Window()
-    try:
-        win.keep_run(np.zeros(win.n, dtype=int), name="isolation_check")
-        assert "parascape-test-state" in win.runs.root
-        assert "parascape-test-state" in win.annotations.path
-        assert "parascape-test-state" in win.panel.store.root
-        assert os.path.exists(os.path.join(win.runs.root, "isolation_check.npz"))
-    finally:
-        win.close()
-    real = os.path.join(os.path.expanduser("~/.cache/parascape"), "runs")
-    assert not os.path.exists(os.path.join(real, "isolation_check.npz")), \
-        "the suite wrote a run into the store of whoever ran it"

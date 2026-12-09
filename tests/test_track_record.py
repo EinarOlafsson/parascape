@@ -241,37 +241,6 @@ def test_a_strategy_line_names_where_it_is_weakest_but_only_where_judgeable(buil
         assert f"{row.truth} (" not in line, row.truth
 
 
-def test_the_evidence_panel_drills_from_a_gene_to_its_class_and_back(built):
-    """The click path the user asked for: gene, then the class, then back to the gene."""
-    if not len(built):
-        pytest.skip("not built here")
-    from PySide6 import QtCore, QtWidgets
-    _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    from parascape import app as A
-    w = A.Window()
-    ids = w.nodes.gene_id.astype(str)
-    folds = built[(built["mode"] == "together") & (built["organism"] == "Tg")
-                  & (built["target"].astype(str) == T.default_target("Tg"))]
-    row = int(ids[ids == str(folds["gene_id"].iloc[0])].index[0])
-    w.show_detail(row)
-    html = w.detail.toHtml()
-    assert "If this gene were unknown" in html and "parascape://class/" in html
-    link = html.split("parascape://class/", 1)[1].split('"', 1)[0]
-    w._detail_link(QtCore.QUrl("parascape://class/" + link))
-    assert "rate [95%]" in w.detail.toHtml(), "the class level did not open"
-    assert "back to the gene" in w.detail.toHtml()
-    html = w.detail.toHtml()
-    assert "parascape://target/" in html, "the class page has no way up to its category"
-    up = html.split("parascape://target/", 1)[1].split('"', 1)[0]
-    w._detail_link(QtCore.QUrl("parascape://target/" + up))
-    assert "best recovered" in w.detail.toHtml(), "the category level did not open"
-    w._detail_link(QtCore.QUrl(f"parascape://gene/{row}"))
-    assert "If this gene were unknown" in w.detail.toHtml(), "back did not return to the gene"
-    target = T.default_target("Tg")
-    w._record_link(f"parascape://target/{target}")
-    assert "best recovered" in w.detail.toHtml(), "a strategy card's link did not open the category"
-
-
 def test_the_strategy_card_shows_where_it_is_weakest(built):
     if not len(built):
         pytest.skip("not built here")
@@ -340,47 +309,6 @@ def test_one_gene_alone_hides_its_orthogroup_and_is_cached(planted, tmp_path, mo
     assert len(again) == 1 and list(again["strategy"]) == ["feature_knn"], "the cache was not reused"
 
 
-def test_the_gene_card_tests_another_label_on_demand(built, tmp_path, monkeypatch):
-    """A link per other label; clicking one runs in the background and shows the answer in place."""
-    if not len(built):
-        pytest.skip("not built here")
-    from PySide6 import QtCore, QtWidgets
-    from parascape import paths
-    monkeypatch.setattr(paths, "user_cache_dir", lambda: str(tmp_path))
-    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    from parascape import app as A
-    w = A.Window()
-    if getattr(w, "strategy_panel", None) is None:
-        pytest.skip("no strategy panel here")
-    ids = w.nodes.gene_id.astype(str)
-    folds = built[(built["mode"] == "together") & (built["organism"] == "Tg")]
-    row = int(ids[ids == str(folds["gene_id"].iloc[0])].index[0])
-    w.show_detail(row)
-    html = w.detail.toHtml()
-    if "parascape://record/" in html:
-        link = "parascape://record/" + html.split("parascape://record/", 1)[1].split('"', 1)[0]
-        w._detail_link(QtCore.QUrl(link))
-        shown = w.detail.toHtml()
-        assert "were unknown" in shown and "back to the gene" in shown, "a recorded label did not open"
-        w.show_detail(row)
-        html = w.detail.toHtml()
-    if "parascape://alone/" in html:
-        link = "parascape://alone/" + html.split("parascape://alone/", 1)[1].split('"', 1)[0]
-    else:
-        # Every label this gene has is recorded; the on-demand path still serves any other.
-        other = next(t for t in T.recorded_targets("Tg") if t != T.default_target("Tg"))
-        link = f"parascape://alone/{row}/{other}"
-    w._detail_link(QtCore.QUrl(link))
-    assert "Hiding" in w.detail.toHtml(), "nothing said while it runs"
-    deadline = QtCore.QDeadlineTimer(120_000)
-    while w.jobs.busy and not deadline.hasExpired():
-        app.processEvents(QtCore.QEventLoop.ProcessEventsFlag.AllEvents, 100)
-    app.processEvents()
-    done = w.detail.toHtml()
-    assert "were unknown" in done or "No strategy can speak" in done, done[-400:]
-    assert "back to the gene" in done
-
-
 def test_a_recommendation_quotes_the_record_only_for_its_own_label(built):
     if not len(built):
         pytest.skip("not built here")
@@ -402,41 +330,6 @@ def test_start_here_puts_a_strategy_below_its_baseline_last(built):
         recs = G.recommend({"subject": "label", "label": target, "goal": goal}, ctx)
         flags = [T.beats_baseline(r.key, "Tg", target) is False for r in recs]
         assert flags == sorted(flags), f"{goal}: a below-baseline strategy outranks a better one"
-
-
-def test_start_here_tests_your_own_genes_and_shows_the_grid(built, tmp_path, monkeypatch):
-    """From Start here, with a gene list: the button runs the hold-out and the grid opens."""
-    if not len(built):
-        pytest.skip("not built here")
-    from PySide6 import QtCore, QtWidgets
-    from parascape import guided as G
-    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    from parascape import app as A
-    window = A.Window()
-    try:
-        panel = window.guided
-        if panel is None:
-            pytest.skip("no Start-here tab here")
-        folds = built[(built["mode"] == "together") & (built["organism"] == "Tg")]
-        genes = folds["gene_id"].astype(str).drop_duplicates().head(6).tolist()
-        panel.answer("have", G.HAVE_SET)
-        panel.answer("space", window.strategy_panel.ctx.organism)
-        panel.set_genes(genes)
-        panel._accept()
-        panel.answer("goal", G.PREDICT)
-        assert getattr(panel, "test_button", None) is not None, "no way to test the list"
-        panel.test_button.click()
-        assert "Hiding your 6 genes" in window.detail.toHtml()
-        deadline = QtCore.QDeadlineTimer(180_000)
-        while window.jobs.busy and not deadline.hasExpired():
-            app.processEvents(QtCore.QEventLoop.ProcessEventsFlag.AllEvents, 100)
-        app.processEvents()
-        html = window.detail.toHtml()
-        assert "Would they have found your genes?" in html
-        assert html.count("parascape://gene/") == 6, "every gene should link to its card"
-    finally:
-        window.console.remove()
-        window.close()
 
 
 def test_the_list_grid_marks_every_gene_for_every_strategy(planted):
@@ -466,41 +359,12 @@ def test_a_strategy_that_favours_small_classes_is_not_called_worse_than_guessing
     assert w["accuracy"] <= w["commonest"] and w["balanced"] <= w["chance"]
 
 
-def test_a_gene_list_setting_can_be_tested_from_the_strategies_tab(built):
-    """Every gene-list box carries Test these, and it hands the resolved genes to the window."""
-    if not len(built):
-        pytest.skip("not built here")
-    from PySide6 import QtWidgets
-    _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    from parascape import app as A
-    window = A.Window()
-    try:
-        panel = window.strategy_panel
-        key = next(s.key for s in S.catalog() if any(p.kind == "genes" for p in s.params))
-        panel.select(key)
-        host = next(w for _p, w in panel.inputs.values() if hasattr(w, "test"))
-        genes = built[built["organism"] == "Tg"]["gene_id"].astype(str).drop_duplicates().head(3)
-        host.box.setPlainText("\n".join(genes) + "\nNOT_A_GENE")
-        asked = []
-        panel.test_genes.disconnect()
-        panel.test_genes.connect(asked.append)
-        host.test.click()
-        assert asked and sorted(asked[0]) == sorted(genes), asked
-        host.box.setPlainText("NOT_A_GENE")
-        assert panel.test_list(host.box) == 0
-    finally:
-        window.console.remove()
-        window.close()
-
-
-
 def test_the_recorded_labels_are_biology_not_bookkeeping():
     ctx = S.Context.shipped("Tg")
     chosen = T.labels(ctx)
     assert chosen[0] == S.default_category(ctx)
     for bookkeeping in ("compartment_source", "ortholopit_donors", "screen_scorers_agree"):
         assert bookkeeping not in chosen
-
 
 
 def test_the_record_never_walks_a_layer_the_strategy_would_refuse(planted):

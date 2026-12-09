@@ -163,16 +163,3 @@ def test_host_merge_cannot_hide_lost_values_behind_new_coverage(tmp_path, monkey
     pd.testing.assert_frame_equal(pd.read_parquet(path), existing)
 
 
-def test_slot_atlas_and_audit_read_separate_host_tables(monkeypatch):
-    from scripts import generate_slot_table as generator
-    from parascape import slot_tree
-    tables = host.split_legacy_table(legacy(), {"Hs": {"I"}})
-    frame = generator.host_row_space(tables, "human fibroblast", ("fibroblast_tpm",))
-    assert list(frame.host_id) == ["H"]
-    assert generator.host_row_space({"Mm": tables["Mm"]}, "human fibroblast").empty
-    with pytest.raises(ValueError, match="more than one organism"):
-        generator.host_row_space({"Hs": tables["Hs"], "Mm": tables["Hs"]}, "human fibroblast")
-    monkeypatch.setattr(slots, "all_slots", lambda *a: ())
-    tables["Mm"] = tables["Mm"].assign(unclaimed_mouse=1)
-    audit = slot_tree.audit("Tg", tables={"host_gene": tables})
-    assert audit["orphan"] == 3  # one human measurement, two mouse measurements

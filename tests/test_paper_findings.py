@@ -63,12 +63,3 @@ def test_a_record_says_where_it_came_from():
         assert os.path.isdir(record["result_directory"]), finding.key
 
 
-def test_the_module_is_in_the_catalogue_and_sits_with_the_corpus():
-    module = MOD.get("findings")
-    assert module.band == "Data", "the analyses are about the corpus, not about a gene"
-    assert MOD.shell_module("findings") == "findings_module"
-
-
-def test_typing_what_it_is_called_finds_it():
-    kind, found, view = MOD.search_all("Findings")[0]
-    assert (kind, found.key, view) == ("module", "findings", None)

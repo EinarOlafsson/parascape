@@ -10,7 +10,6 @@ import pytest
 from PySide6 import QtCore, QtGui
 
 
-
 @pytest.fixture(autouse=True)
 def _animation_on_by_default(monkeypatch):
     """These tests are about the animation, so they keep its shipped default even where CI turns it off."""
@@ -134,38 +133,3 @@ def test_after_never_fires_against_a_deleted_owner(qapp):
 # --------------------------------------------------------- behind the home page
 
 
-def test_the_home_screen_animates_with_transparent_containers(qtbot, settings):
-    from parascape.home import HomeScreen
-    home = HomeScreen()
-    qtbot.addWidget(home)
-    assert home.animated
-    for name in ("HomeScreen", "HomeScroll", "HomeScrollViewport", "HomeBands"):
-        widget = home if name == "HomeScreen" else home.findChild(QtCore.QObject, name)
-        assert widget is not None and widget.property("ambient") == "on", \
-            f"{name} stays opaque, so the backdrop runs invisibly underneath it"
-
-
-def test_with_animation_off_the_page_keeps_its_own_colour(qtbot, settings):
-    """The other half: transparent containers with NO backdrop paint the Base colour,
-    which is near-white -- the bug the very first render of this page caught."""
-    from parascape.backdrops import engines as E
-    from parascape.home import HomeScreen
-    settings._settings().setValue("ambient/theme", E.NO_ANIMATION)
-    home = HomeScreen()
-    qtbot.addWidget(home)
-    assert not home.animated
-    assert home.property("ambient") != "on"
-
-
-def test_a_backdrop_failure_never_stops_the_page_opening(qtbot, settings, monkeypatch):
-    from parascape.backdrops import engines as E
-    from parascape.home import HomeScreen
-
-    def boom(*a, **k):
-        raise RuntimeError("no GL today")
-
-    monkeypatch.setattr(E, "install_ambient", boom)
-    home = HomeScreen()
-    qtbot.addWidget(home)
-    assert not home.animated and "no GL today" in home._ambient_error
-    assert len(home._tiles) > 0

@@ -75,6 +75,7 @@ def _page_class():
         """A page that keeps the local page in the app and sends every other link to the system browser."""
 
         def acceptNavigationRequest(self, url, nav_type, is_main_frame):          # noqa: N802
+            """Keep local pages here; open a clicked outside link in the system browser."""
             if url.scheme() in ("http", "https") and url.host() not in ("127.0.0.1", "localhost") \
                     and nav_type == core.QWebEnginePage.NavigationType.NavigationTypeLinkClicked:
                 QtGui.QDesktopServices.openUrl(url)
@@ -83,6 +84,7 @@ def _page_class():
 
         def createWindow(self, _kind):                                           # noqa: N802
             # target="_blank": a throwaway page whose first address goes to the system browser
+            """A link opening a new window goes to the system browser."""
             tmp = core.QWebEnginePage(self.profile(), self)
 
             def go(url, page=tmp):
@@ -93,6 +95,7 @@ def _page_class():
             return tmp
 
         def javaScriptConsoleMessage(self, level, message, line, source):        # noqa: N802
+            """Keep the page console for checks and error reports."""
             self.console.append((int(level.value) if hasattr(level, "value") else int(level), message, line, source))
 
     return LocalPage
@@ -254,15 +257,18 @@ class DatasetDot(QtWidgets.QToolButton):
         self.place()
 
     def place(self) -> None:
+        """Sit at the end of the field, left of the assistant symbol."""
         f = self._field
         self.move(f.width() - NAV.AI_ROOM - self.SIDE - 2, (f.height() - self.SIDE) // 2)
 
     def eventFilter(self, obj, event):                                     # noqa: N802
+        """Follow the field as it is resized or shown."""
         if obj is self._field and event.type() in (QtCore.QEvent.Type.Resize, QtCore.QEvent.Type.Show):
             self.place()
         return False
 
     def paintEvent(self, _event):                                          # noqa: N802
+        """A ring with a dot in the accent colour, as on the website page."""
         pal = TH.palette_for("dark")
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
@@ -402,6 +408,7 @@ class NetworkWindow(QtWidgets.QMainWindow):
         self.navigator.field.setFocus()
 
     def closeEvent(self, event):                                            # noqa: N802
+        """Stop any running computation and the page server."""
         for v in self.views.values():
             for st in list(v.bridge._jobs.values()):
                 st["cancel"] = True

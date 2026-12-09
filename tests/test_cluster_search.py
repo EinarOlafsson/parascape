@@ -146,12 +146,6 @@ def test_figure2_helpers():
         "eIF module"
 
 
-def test_panel_hook_is_importable():
-    pytest.importorskip("PySide6")
-    from parascape import cluster_all_panel as P
-    assert callable(getattr(P.ClusterAllPanel, "search_settings", None))
-
-
 def test_choose_map_breaks_near_ties_by_trustworthiness():
     import pandas as pd
     from parascape import cluster_search as CS

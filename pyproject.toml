@@ -57,7 +57,7 @@ gpu = [
 ]
 
 [project.scripts]
-parascape = "parascape.app:main"
+parascape = "parascape.network_app:main"
 parascape-encode-proteins = "parascape.sequence_features:main"
 parascape-index-structures = "parascape.structure_catalog:main"
 parascape-discover = "parascape.discover:main"

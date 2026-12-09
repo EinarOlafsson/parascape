@@ -321,17 +321,6 @@ def test_main_writes_an_identity_table_for_each_arm(monkeypatch, tmp_path):
     assert all("toxodb" in url for _, url in asked[:-1])
 
 
-# --------------------------------------------------------------------------- module entry point
-def test_the_package_entry_point_calls_main(monkeypatch):
-    """`python -m parascape` is a documented way to launch it."""
-    called = {}
-    import parascape.app as app
-    monkeypatch.setattr(app, "main", lambda: called.setdefault("ran", True))
-    import runpy
-    runpy.run_module("parascape", run_name="__main__")
-    assert called.get("ran")
-
-
 def test_fetch_names_runs_as_a_module(monkeypatch, tmp_path):
     """`python -m parascape.fetch_names` is the documented one-off that produces the identity tables.
 

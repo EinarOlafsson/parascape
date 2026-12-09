@@ -88,6 +88,7 @@ class NetworkBridge(QtCore.QObject):
         return self._page_ids
 
     def why_not(self) -> str:
+        """Why this organism cannot be computed here (no local inputs)."""
         return (f"Computing on this computer is not available for the {self.page.title} yet: its local inputs "
                 "(the study-level export of the profile, scripts/site/export_live_inputs.py) are not installed. "
                 "The precomputed clusterings and maps above work as on the website.")

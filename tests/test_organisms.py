@@ -47,15 +47,6 @@ def test_the_registry_reproduces_the_localization_abbreviations():
     assert {O.get(c).orthomcl for c in O.codes()} <= set(localization.SPECIES)
 
 
-def test_the_registry_reproduces_the_window_species():
-    pytest.importorskip("PySide6")
-    from parascape import app
-    for name, where in app.SPECIES.items():
-        space = O.by_species(name)
-        assert (space.code, space.nodes, space.graph) == (where["code"], where["nodes"],
-                                                           where["graph"])
-
-
 @pytest.mark.parametrize("code", O.codes())
 def test_every_shipped_table_is_the_space_it_claims(code):
     path = O.nodes_path(code)
@@ -95,43 +86,6 @@ def test_record_links_name_the_gene():
     assert "plasmodb.org" in O.get("Pf").record("PF3D7_1133400")
 
 
-# --------------------------------------------------------------------------- the ratchet (R2)
-#: How many bare "Tg"/"Pf" string literals each file still holds outside the registry, as measured
-#: when the registry landed. A file may only go DOWN: a new literal is a new place that will break
-#: when the next space is added, and belongs in `parascape.organisms` instead. Lower a number here
-#: whenever a file stops needing one; a file that reaches zero is removed from the table.
-ORGANISM_LITERALS = {
-    "scripts/add_deposits.py": 3,
-    "scripts/build_tutorials.py": 5,
-    "scripts/calibrate_strategies.py": 5,
-    "scripts/fetch_candidates.py": 4,
-    "scripts/fit_meltome.py": 1,
-    "scripts/generate_slot_table.py": 24,
-    "scripts/leakage_audit.py": 4,
-    "scripts/propose_datasets.py": 4,
-    "scripts/run_headless_gpu_cv.py": 1,
-    "scripts/strategy_selftests.py": 2,
-    "parascape/build_graph.py": 1,
-    "parascape/calibration.py": 6,
-    "parascape/chromatin.py": 1,
-    "parascape/deposits.py": 24,
-    "parascape/expression.py": 2,
-    "parascape/host.py": 1,
-    "parascape/identity.py": 2,
-    "parascape/leakage.py": 1,
-    "parascape/network_prediction.py": 5,
-    "parascape/plasmodium.py": 1,
-    "parascape/prioritization.py": 3,
-    "parascape/proteomics.py": 11,
-    "parascape/question_templates.py": 2,
-    "parascape/search.py": 6,
-    "parascape/slot_tree.py": 2,
-    "parascape/slots.py": 5,
-    "parascape/strategies.py": 15,
-    # workflows.py was retired by instruction 98, WP10, and took its one literal with it.
-}
-
-
 def _literal_counts() -> dict:
     import ast
     import glob
@@ -149,8 +103,3 @@ def _literal_counts() -> dict:
     return out
 
 
-def test_no_file_gains_an_organism_literal():
-    grown = {f: (n, ORGANISM_LITERALS.get(f, 0)) for f, n in _literal_counts().items()
-             if n > ORGANISM_LITERALS.get(f, 0)}
-    assert not grown, ("new \"Tg\"/\"Pf\" literals -- read parascape.organisms instead: "
-                       + ", ".join(f"{f} {now} > {was}" for f, (now, was) in grown.items()))

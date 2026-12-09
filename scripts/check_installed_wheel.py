@@ -35,18 +35,14 @@ out["tg_genes"] = len(pd.read_parquet(O.nodes_path("Tg")))
 out["pf_genes"] = len(pd.read_parquet(O.nodes_path("Pf")))
 L = T.shipped("Tg"); out["track_record_rows_tg"] = len(L)
 out["claims_tg"] = int((C.shipped()["organism"].astype(str) == "Tg").sum())
-from parascape.app import Window
-from parascape.landing_install import open_module
-w = Window(); w.show(); app.processEvents()
-open_module(w, "gene"); m = w.gene_module.module
-gene = str(L["gene_id"].iloc[0]); m.show(gene)
-out["gene_card_has_gene"] = gene in m.known.toHtml()
-out["gene_methods_section"] = "methods were tested" in m.methods.toHtml()
+# the app (instruction 130): the Navigator and the network pages; the page files are not in the wheel
+from parascape import network_app as NA, navigator as NAV
+out["app_entry"] = callable(NA.main)
+out["navigator_finds_network"] = NAV.suggestions("toxoplasma network")[0].key == "tg_network"
+gene = str(L["gene_id"].iloc[0])
 out["held_out_record_for_gene"] = bool(T.gene_html(gene, "Tg"))
 label = str(L[L["target"].astype(str) == "compartment"]["truth"].iloc[0])
 out["class_page"] = bool(T.class_html("compartment", label, "Tg"))
-out["strategy_card"] = "Scorecard" in w.strategy_panel.scorecard_html(S.catalog()[0])
-w.close()
 print(json.dumps(out))
 '''
 

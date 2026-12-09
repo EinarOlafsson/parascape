@@ -85,10 +85,8 @@ import pytest  # noqa: E402
 def _one_qt_application():
     from PySide6 import QtWidgets
     if QtWidgets.QApplication.instance() is None:
-        # What `parascape.app` does at import, and it must precede the application: a shared GL
-        # context group and a surface format pyqtgraph accepts.
-        from parascape import sprite
-        sprite.ensure_gl_format()
+        # What `parascape.network_app.main` does, and it must precede the application: QtWebEngine needs a
+        # shared GL context group.
         QtCore.QCoreApplication.setAttribute(QtCore.Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     yield app

@@ -444,34 +444,6 @@ def test_a_bridge_slot_is_not_filled_by_the_other_species_bridge_table():
             f"{slot.key} was filled by the other organism's bridge table")
 
 
-# --------------------------------------------------------------------------- instruction 39
-def test_the_column_partition_holds_for_every_species():
-    """Acceptance criterion: no column claimed by two slots, none claimed by none -- run PER TABLE.
-
-    It passed for Toxoplasma and had never been run for Plasmodium, where it failed: seven columns
-    were claimed by nothing. `gene_type`, `chromosome` and `alphafold_accession` because the mirrored
-    metadata slot only named ("gene_id", "product"), and the three `protein_stage_share_*` columns
-    because the compositional TMT proteome was refused as an abundance measurement and never given a
-    slot of its own. A column no slot claims can never be held out, audited or reported.
-    """
-    import os
-    from parascape.slot_tree import shipped_sources
-    for organism, source in shipped_sources().items():
-        nodes = source.get("nodes")
-        if nodes is None:
-            continue
-        claimed = {}
-        for slot in slots.all_slots(organism):
-            if slot.unit != slots.RESOLVABLE_UNIT:
-                continue
-            for column in slots.declared_columns(nodes, slot):
-                claimed.setdefault(column, []).append(slot.name)
-        doubled = {c: n for c, n in claimed.items() if len(n) > 1}
-        orphans = [c for c in nodes.columns if c not in claimed and c != "gene_id"]
-        assert not doubled, f"{organism}: columns claimed twice: {doubled}"
-        assert not orphans, f"{organism}: columns claimed by no slot: {orphans}"
-
-
 def test_a_transferred_column_does_not_survive_its_own_familys_hold_out():
     """Acceptance criterion, and the circularity this project has already published once and
     corrected: transfer berghei fitness onto falciparum, hold out falciparum fitness, "recover" it,

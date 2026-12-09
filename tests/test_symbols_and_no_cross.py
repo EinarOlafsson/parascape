@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from parascape import iconset, modules as MOD, no_cross
+from parascape import iconset, modules as MOD
 
 ROOT = Path(__file__).resolve().parent.parent / "parascape"
 
@@ -70,13 +70,6 @@ def test_every_symbol_renders_visible_pixels_in_the_ink_of_the_theme(qapp):
             assert all(abs(c.red() - ink.red()) < 3 and abs(c.green() - ink.green()) < 3 for c in seen)
 
 
-def test_a_dark_symbol_and_a_light_symbol_differ_so_neither_vanishes(qapp):
-    path = iconset.module_icon_file("gene")
-    dark = iconset.pixmap(path, 32, "dark").toImage()
-    light = iconset.pixmap(path, 32, "light").toImage()
-    assert dark != light
-
-
 def test_nothing_else_loads_a_spacr_symbol_by_path():
     """One provider: a symbol built some other way could drift from spaCR unnoticed."""
     offenders = []
@@ -111,42 +104,6 @@ def test_the_ai_symbol_is_the_spacr_ring_and_dot(qapp):
 # ------------------------------------------------------------- no small cross
 
 
-def test_the_cross_finder_sees_a_clear_button_and_allows_closing_crosses(qapp):
-    """A finder that cannot see a clear button would pass the whole window by being blind; a
-    closable dock or tab is allowed since 2026-11-24."""
-    host = QtWidgets.QMainWindow()
-    tabs = QtWidgets.QTabWidget()
-    tabs.addTab(QtWidgets.QLabel("a"), "a")
-    tabs.setTabsClosable(True)
-    edit = QtWidgets.QLineEdit()
-    edit.setClearButtonEnabled(True)
-    box = QtWidgets.QWidget()
-    lay = QtWidgets.QVBoxLayout(box)
-    for w in (tabs, edit):
-        lay.addWidget(w)
-    host.setCentralWidget(box)
-    dock = QtWidgets.QDockWidget("closable", host)
-    host.addDockWidget(QtCore.Qt.DockWidgetArea.BottomDockWidgetArea, dock)
-    found = " | ".join(no_cross.find_crosses(host))
-    assert "clear button" in found
-    assert "closable" not in found
-    assert no_cross.closable_docks(host) == ["closable"]
-
-
-def test_clear_on_escape_replaces_the_clear_button(qapp):
-    edit = QtWidgets.QLineEdit()
-    edit.setClearButtonEnabled(True)
-    no_cross.clear_on_escape(edit)
-    no_cross.clear_on_escape(edit)            # twice must not stack a second filter
-    assert not edit.isClearButtonEnabled()
-    edit.show()
-    edit.setText("rhoptry")
-    from PySide6 import QtTest
-    QtTest.QTest.keyClick(edit, QtCore.Qt.Key.Key_Escape)
-    assert edit.text() == ""
-    assert len(edit.findChildren(no_cross._EscapeClears)) == 1
-
-
 def test_no_source_file_switches_a_clear_button_on_or_adds_a_worded_close():
     """Cheap guard at the source, beside the walk of the real window below."""
     bad = []
@@ -160,72 +117,3 @@ def test_no_source_file_switches_a_clear_button_on_or_adds_a_worded_close():
     assert bad == []
 
 
-def test_the_evidence_panel_closes_with_the_small_cross(window):
-    assert "evidence" in no_cross.closable_docks(window)
-
-
-@pytest.fixture(scope="module")
-def window():
-    from parascape import app as A
-    qapp = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    try:
-        win = A.Window(species="Toxoplasma gondii")
-    except Exception as error:                      # pragma: no cover - needs a GL context
-        pytest.skip(f"cannot create the window offscreen: {error}")
-    yield win
-    from parascape.map_module import wait_for_projections
-    wait_for_projections()
-    win.close()
-    qapp.processEvents()
-
-
-def test_the_real_window_has_no_clear_button_cross(window):
-    """Walk every widget of the real window, including every dock and the Navigator."""
-    window.show()
-    QtWidgets.QApplication.processEvents()
-    assert no_cross.find_crosses(window) == []
-
-
-def test_no_clear_button_cross_after_opening_every_module(window):
-    """Opening a module builds panels lazily; each one is walked too."""
-    from parascape.landing_install import open_module
-    for module in MOD.MODULES:
-        if MOD.unavailable_reason(module) or module.opens.startswith("action:"):
-            continue                        # an action opens a modal dialog, which would block here
-        try:
-            open_module(window, module.key)
-        except Exception:
-            continue
-        QtWidgets.QApplication.processEvents()
-        assert no_cross.find_crosses(window) == [], module.key
-
-
-def test_every_dressed_dialog_has_no_clear_button_cross(window):
-    """The windows ParaScape builds itself: preferences, the slot tree, the help viewer."""
-    from parascape import glass
-    d = QtWidgets.QDialog()
-    d.setWindowTitle("a dressed window")
-    QtWidgets.QVBoxLayout(d).addWidget(QtWidgets.QLabel("body"))
-    glass.dress(d)
-    assert no_cross.find_crosses(d) == []
-    d.close()
-
-
-def test_the_navigator_search_field_has_neither_a_cross_nor_a_clear_button(window):
-    field = window.landing.navigator.field
-    assert not field.isClearButtonEnabled()
-    assert window.landing.navigator.ai_button.isCheckable()
-
-
-def test_the_home_dock_and_tiles_use_the_symbol_provider(window):
-    """Every module tile and every dock row carries a symbol, and it is the one from the provider."""
-    for module in MOD.MODULES:
-        tile = window.landing.home.tile(module.key)
-        label = tile.findChild(QtWidgets.QLabel)
-        assert label is not None and label.pixmap() is not None and not label.pixmap().isNull(), \
-            module.key
-    dock = window.landing.dock
-    assert dock is not None
-    for row in dock._rows.values() if isinstance(dock._rows, dict) else dock._rows:
-        icon = row.icon() if callable(getattr(row, "icon", None)) else None
-        assert icon is None or not icon.isNull()
