@@ -75,41 +75,63 @@ def _stage_markers() -> dict:
 
 
 _T2G = {}
+#: Competitive builds, in the order they are looked for: a Toxoplasma run has ME49_host, a Plasmodium run its own
+#: species' build. The parasite and the host rows are told apart by the reference's own transcript table, not by
+#: the shape of the identifier.
+QUANT_BUILDS = ('salmon_ME49_host', 'salmon_Pf3D7_host', 'salmon_PvP01_host', 'salmon_PbANKA_host',
+                'salmon_Py17X_host', 'salmon_PcAS_host', 'salmon_PkH_host', 'salmon_PcyB_host')
 
 
-def _host_t2g() -> dict:
-    """Transcript -> host gene id, from the competitive reference's own table (read once per process)."""
-    if not _T2G:
-        with open(STORE / 'references' / 'ME49_host' / 'tx2gene.tsv') as fh:
-            for line in fh:
-                a, _, b = line.rstrip('\n').partition('\t')
-                if b.startswith(HOST_PREFIX):
-                    _T2G[a] = b[len(HOST_PREFIX):].split('.')[0]
-    return _T2G
+def quant_dir(run_dir: Path) -> str | None:
+    """The competitive build this run was quantified against (parasite + host in one table)."""
+    return next((q for q in QUANT_BUILDS if (run_dir / q / 'quant.sf.gz').exists()), None)
 
 
-def run_tpm(run_dir: Path, quant: str = QUANT) -> tuple:
+def _t2g_for(build: str) -> dict:
+    """Transcript -> gene, from the reference's own table; host genes keep the HOST: prefix so the two kingdoms
+    can be told apart. Read once per reference per process."""
+    ref = build[len('salmon_'):]
+    if ref in _T2G:
+        return _T2G[ref]
+    for base in (STORE / 'references' / ref, STORE / 'references' / 'Plasmodium' / ref,
+                 PF_STORE / 'references' / ref):
+        p = base / 'tx2gene.tsv'
+        if p.exists():
+            m = {}
+            with open(p) as fh:
+                for line in fh:
+                    a, _, b = line.rstrip('\n').partition('\t')
+                    if b:
+                        m[a] = b
+            _T2G[ref] = m
+            return m
+    _T2G[ref] = {}
+    return _T2G[ref]
+
+
+def run_tpm(run_dir: Path, quant: str | None = None) -> tuple:
     """(parasite gene -> TPM, host gene -> TPM) for one run, in a single pass over its kept salmon table."""
-    q = run_dir / quant / 'quant.sf.gz'
-    if not q.exists():
+    quant = quant or quant_dir(run_dir)
+    if not quant:
         return {}, {}
-    t2g = _host_t2g()
+    t2g = _t2g_for(quant)
     par, host = {}, {}
-    with gzip.open(q, 'rt') as fh:
+    with gzip.open(run_dir / quant / 'quant.sf.gz', 'rt') as fh:
         next(fh)
         for line in fh:
             f = line.split('\t')
             tpm = float(f[3])
             if not tpm:
                 continue
-            name = f[0]
-            if name.startswith('TG'):
-                g = name.split('-t')[0].split('.R')[0]
+            g = t2g.get(f[0])
+            if g is None:
+                g = f[0].split('-t')[0].split('.R')[0]
                 par[g] = par.get(g, 0.0) + tpm
+            elif g.startswith(HOST_PREFIX):
+                g = g[len(HOST_PREFIX):].split('.')[0]
+                host[g] = host.get(g, 0.0) + tpm
             else:
-                g = t2g.get(name)
-                if g:
-                    host[g] = host.get(g, 0.0) + tpm
+                par[g] = par.get(g, 0.0) + tpm
     return par, host
 
 
@@ -158,6 +180,126 @@ def stage_call(tpm: dict, markers: dict) -> dict:
     return {**out, 'call': call,
             'evidence': f'{why}: bradyzoite markers median {b:.1f} TPM, tachyzoite markers {t:.1f} TPM '
                         f'(ratio {ratio:.2f}; bradyzoite at ratio >= 2, tachyzoite below {STAGE_BRADY_OFF} TPM)'}
+
+
+# ------------------------------------------------------------------------------------------------ host cell type
+#: Marker genes per host cell type, by gene symbol (resolved to Ensembl ids from the competitive reference's own
+#: transcript headers, so no external identifier mapping is needed). The sets are the canonical markers of each
+#: lineage as given by the Human Protein Atlas single-cell type sections (v23) and the PanglaoDB marker lists
+#: (2020-03-27 release), trimmed to markers both resources agree on.
+CELL_TYPE_MARKERS = {
+    'fibroblast': ['COL1A1', 'COL1A2', 'COL3A1', 'COL5A1', 'FN1', 'LUM', 'DCN', 'THY1', 'PDGFRB', 'POSTN'],
+    'epithelial': ['EPCAM', 'CDH1', 'KRT8', 'KRT18', 'KRT19', 'CLDN4', 'CLDN7'],
+    'kidney epithelium': ['PAX8', 'PAX2', 'LHX1', 'SLC34A1', 'CDH16', 'WT1'],
+    'macrophage or monocyte': ['CD68', 'CD14', 'CSF1R', 'AIF1', 'MRC1', 'LYZ', 'ITGAM', 'MSR1', 'C1QA', 'C1QB'],
+    'dendritic cell': ['ITGAX', 'CD1C', 'FLT3', 'ZBTB46', 'BATF3', 'CCR7'],
+    'neuron': ['RBFOX3', 'SNAP25', 'SYT1', 'MAP2', 'TUBB3', 'NEFL', 'SYN1', 'STMN2'],
+    'astrocyte': ['GFAP', 'AQP4', 'SLC1A3', 'ALDH1L1', 'S100B', 'SLC1A2'],
+    'microglia': ['P2RY12', 'TMEM119', 'CX3CR1', 'TREM2', 'SALL1'],
+    'muscle': ['MYH3', 'DES', 'ACTA1', 'MYOG', 'TNNT2', 'TTN', 'MYL1'],
+    'enterocyte or intestinal organoid': ['VIL1', 'CDX2', 'LGR5', 'MUC2', 'FABP2', 'OLFM4', 'TFF3'],
+    'hepatocyte': ['ALB', 'APOA1', 'APOB', 'TTR', 'SERPINA1', 'CYP3A4', 'HNF4A', 'FGA'],
+    'erythrocyte': ['HBB', 'HBA1', 'HBA2', 'ALAS2', 'SLC4A1', 'GYPA', 'AHSP'],
+    'lymphocyte': ['CD3E', 'CD3D', 'CD2', 'MS4A1', 'CD19', 'IL7R', 'LCK'],
+    'endothelium': ['PECAM1', 'CDH5', 'VWF', 'KDR', 'TEK'],
+}
+TISSUE_SETS = {
+    'brain': ['neuron', 'astrocyte', 'microglia'],
+    'intestine': ['enterocyte or intestinal organoid', 'epithelial', 'lymphocyte'],
+    'liver': ['hepatocyte', 'endothelium', 'macrophage or monocyte'],
+    'spleen or lymph node': ['lymphocyte', 'macrophage or monocyte', 'dendritic cell'],
+    'blood': ['erythrocyte', 'lymphocyte', 'macrophage or monocyte'],
+}
+#: Mouse symbols that differ from the human ones.
+MARKER_ALIASES = {'mouse': {'LYZ': 'LYZ2', 'SERPINA1': 'SERPINA1A', 'CYP3A4': 'CYP3A11', 'HBB': 'HBB-BS',
+                            'HBA1': 'HBA-A1', 'HBA2': 'HBA-A2', 'CD1C': None}}
+#: Host genes that must be measured before the cell type is called at all.
+CELL_TYPE_MIN_HOST_GENES = 2000
+#: The top type must beat the second by this factor; below it the answer is the two of them.
+CELL_TYPE_MARGIN = 2.0
+#: A type counts as present (for the tissue question) at this share of the top type's score.
+CELL_TYPE_PRESENT = 0.25
+_SYMBOLS = {}
+
+
+def host_symbols() -> dict:
+    """species -> {GENE SYMBOL: Ensembl gene id}, from the host transcript headers of the competitive reference."""
+    global _SYMBOLS
+    if _SYMBOLS:
+        return _SYMBOLS
+    cache = STORE / 'references' / 'strain_panel' / 'host_symbols.json'
+    if cache.exists():
+        _SYMBOLS = json.loads(cache.read_text())
+        return _SYMBOLS
+    out = {}
+    for f, species in (('Homo_sapiens.GRCh38.cdna.all.fa.gz', 'human'),
+                       ('Mus_musculus.GRCm39.cdna.all.fa.gz', 'mouse')):
+        with gzip.open(STORE / 'references' / 'ME49_host' / f, 'rt') as fh:
+            for line in fh:
+                if not line.startswith('>'):
+                    continue
+                m = re.search(r'gene_symbol:(\S+)', line)
+                g = re.search(r'gene:(\S+)', line)
+                if m and g:
+                    out.setdefault(species, {}).setdefault(m.group(1).upper(), g.group(1).split('.')[0])
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(out))
+    _SYMBOLS = out
+    return out
+
+
+def cell_type_call(host: dict, species: str) -> dict:
+    """Host cell type or tissue from the host reads' own expression: each lineage's markers as a share of the host
+    transcriptome, the top type, the margin over the second, and whether several lineages are present at once (a
+    tissue rather than a cell line)."""
+    syms = host_symbols().get(species if species in ('human', 'mouse') else 'human', {})
+    alias = MARKER_ALIASES.get(species, {})
+    n_genes = sum(1 for v in host.values() if v > 0)
+    total = sum(host.values()) or 1.0
+    out = {'host_genes_measured': n_genes, 'species': species,
+           'source': 'Human Protein Atlas single-cell type sections (v23) and PanglaoDB marker lists '
+                     '(2020-03-27), markers both agree on; symbols resolved from the reference transcript headers',
+           'rule': f'top type named when it beats the second by {CELL_TYPE_MARGIN}x; a type counts as present at '
+                   f'{CELL_TYPE_PRESENT:.0%} of the top; tissue when a tissue set has all its lineages present'}
+    if n_genes < CELL_TYPE_MIN_HOST_GENES:
+        return {**out, 'call': 'not applicable',
+                'evidence': f'{n_genes} host genes measured (< {CELL_TYPE_MIN_HOST_GENES}): too few host reads'}
+    scores, detail = {}, {}
+    for t, markers in CELL_TYPE_MARKERS.items():
+        vals, seen = [], {}
+        for sym in markers:
+            s2 = alias.get(sym, sym)
+            if s2 is None:
+                continue
+            gid = syms.get(str(s2).upper())
+            v = host.get(gid, 0.0) if gid else 0.0
+            if gid:
+                vals.append(v)
+                seen[sym] = round(v, 1)
+        if len(vals) >= 4:
+            scores[t] = 1e6 * float(np.median(vals)) / total
+            detail[t] = seen
+    if not scores:
+        return {**out, 'call': 'undetermined', 'evidence': 'no marker set could be scored'}
+    ranked = sorted(scores.items(), key=lambda x: -x[1])
+    top, second = ranked[0], (ranked[1] if len(ranked) > 1 else (None, 0.0))
+    margin = (top[1] + 1) / (second[1] + 1)
+    present = [t for t, v in ranked if v >= CELL_TYPE_PRESENT * top[1] and v > 0]
+    tissue = next((name for name, parts in TISSUE_SETS.items() if all(p in present for p in parts)), None)
+    out.update(scores={t: round(v, 1) for t, v in ranked}, top=top[0], top_score=round(top[1], 1),
+               second=second[0], margin=round(margin, 2), present=present, markers=detail.get(top[0]),
+               tissue=tissue)
+    if tissue:
+        return {**out, 'call': f'{tissue} tissue',
+                'evidence': f'{", ".join(TISSUE_SETS[tissue])} all present: {tissue} tissue rather than one cell '
+                            f'type (top {top[0]}, {top[1]:.0f} per million)'}
+    if margin >= CELL_TYPE_MARGIN:
+        return {**out, 'call': top[0],
+                'evidence': f'{top[0]} markers at {top[1]:.0f} per million, {margin:.1f}x the next '
+                            f'({second[0]}, {second[1]:.0f})'}
+    return {**out, 'call': f'{top[0]} or {second[0]}',
+            'evidence': f'{top[0]} {top[1]:.0f} and {second[0]} {second[1]:.0f} per million are too close '
+                        f'({margin:.1f}x) to separate'}
 
 
 # ------------------------------------------------------------------------------------------------ host sex
@@ -267,8 +409,7 @@ def identity_calls(profiles: dict, titles: dict) -> dict:
     runs = sorted(profiles)
     if len(runs) < 2:
         return {r: {'call': 'not applicable', 'evidence': 'only one run with values in this study'} for r in runs}
-    genes = sorted(set.intersection(*(set(profiles[r]) for r in runs)))
-    genes = [g for g in genes if g.startswith('TG')]
+    genes = sorted(set.intersection(*(set(profiles[r]) for r in runs)))   # parasite rows of every run
     if len(genes) < MIN_GENES:
         return {r: {'call': 'undetermined', 'evidence': f'{len(genes)} shared parasite genes'} for r in runs}
     M = np.log1p(np.array([[profiles[r].get(g, 0.0) for g in genes] for r in runs]))
@@ -327,7 +468,7 @@ def _plan_rows() -> dict:
 
 def run_study(study_dir: Path, plan: dict, markers: dict, names: dict) -> list:
     """Every value-based check for one study; one row per run."""
-    runs = sorted(d for d in study_dir.iterdir() if d.is_dir() and (d / QUANT / 'quant.sf.gz').exists())
+    runs = sorted(d for d in study_dir.iterdir() if d.is_dir() and quant_dir(d))
     if not runs:
         return []
     pairs = {d.name: run_tpm(d) for d in runs}
@@ -335,7 +476,8 @@ def run_study(study_dir: Path, plan: dict, markers: dict, names: dict) -> list:
     hosts = {r: h for r, (_p, h) in pairs.items()}
     titles = {d.name: (plan.get(d.name, {}).get('sample_title') or '') for d in runs}
     ident = identity_calls(tpm, titles)
-    stages = {d.name: stage_call(tpm[d.name], markers) for d in runs}
+    stages = {d.name: stage_call(tpm[d.name], markers) for d in runs
+              if str(quant_dir(d)).startswith('salmon_ME49')}
     med_all = [v.get('bradyzoite_median_tpm') for v in stages.values()]
     for run_, v in stages.items():
         v['in_study'] = stage_vs_study(v.get('bradyzoite_median_tpm'), med_all)
@@ -344,12 +486,19 @@ def run_study(study_dir: Path, plan: dict, markers: dict, names: dict) -> list:
         run = d.name
         host = hosts[run]
         others = {r: v for r, v in tpm.items() if r != run}
-        st = stages[run]
+        st = stages[run] if str(quant_dir(d)).startswith('salmon_ME49') else {
+            'call': 'not applicable',
+            'evidence': 'the stage markers are the published Toxoplasma set; Plasmodium stages need their own'}
         sx = sex_call(host)
-        ko = ko_call(run, titles[run], tpm[run], others, names)
+        ko = (ko_call(run, titles[run], tpm[run], others, names)
+              if str(quant_dir(d)).startswith('salmon_ME49') else
+              {'call': 'not applicable', 'evidence': 'the gene-name table is the ToxoDB one; Plasmodium needs '
+                                                     'its own (parascape/data/plasmodb_identity.tsv)'})
+        ct = cell_type_call(host, sx.get('species', 'human'))
         res = {'run': run, 'study': study_dir.name, 'source': 'kept quantification', 'version': VERSION,
-               'quant': QUANT, 'checked': time.strftime('%Y-%m-%dT%H:%M:%S'), 'sample_title': titles[run],
-               'stage': st, 'host_sex': sx, 'knockout': ko, 'identity': ident.get(run, {}),
+               'quant': quant_dir(d), 'checked': time.strftime('%Y-%m-%dT%H:%M:%S'), 'sample_title': titles[run],
+               'stage': st, 'host_sex': sx, 'host_cell_type': ct, 'knockout': ko,
+               'identity': ident.get(run, {}),
                'parasite_genes_measured': sum(1 for v in tpm[run].values() if v > 0),
                'host_genes_measured': sum(1 for v in host.values() if v > 0)}
         add_confidence(res)
@@ -373,6 +522,12 @@ def add_confidence(res: dict) -> dict:
         y = sum(1 for v in (sx.get('y_genes_tpm') or {}).values() if v >= SEX_MIN_TPM)
         ev = min(1.0, y / 3) if sx['call'] == 'male' else min(1.0, (sx.get('xist_tpm') or 0) / 10)
         sx['confidence'], sx['confidence_basis'] = round(float(ev), 3), 'evidence only (no labelled sex set)'
+    ct = res.get('host_cell_type') or {}
+    if ct.get('call') and ct['call'] not in ('not applicable', 'undetermined'):
+        ev = min(1.0, (ct.get('margin') or 1.0) / (CELL_TYPE_MARGIN * 2))
+        if ' or ' in ct['call']:
+            ev = min(ev, 0.5)
+        ct['confidence'], ct['confidence_basis'] = round(float(ev), 3), 'evidence only (no labelled cell-type set)'
     ko = res.get('knockout') or {}
     if ko.get('call') in ('absent as claimed', 'still expressed'):
         vals = [(c['tpm'], c['other_runs_median_tpm']) for c in (ko.get('genes') or {}).values()]
@@ -391,13 +546,17 @@ def add_confidence(res: dict) -> dict:
 
 
 def summary(res: dict) -> dict:
-    st, sx, ko, idn = (res.get(k) or {} for k in ('stage', 'host_sex', 'knockout', 'identity'))
+    st, sx, ko, idn, ct = (res.get(k) or {} for k in ('stage', 'host_sex', 'knockout', 'identity',
+                                                      'host_cell_type'))
     return {'run': res['run'], 'study': res['study'], 'source': res['source'],
             'sample_title': (res.get('sample_title') or '')[:120],
             'stage': st.get('call', ''), 'stage_ratio': st.get('ratio', ''),
             'stage_in_study': (st.get('in_study') or {}).get('call', ''),
             'stage_fold_vs_study': (st.get('in_study') or {}).get('fold_vs_study', ''),
             'stage_confidence': st.get('confidence', ''), 'stage_evidence': st.get('evidence', ''),
+            'host_cell_type': ct.get('call', ''), 'host_cell_type_margin': ct.get('margin', ''),
+            'host_cell_type_confidence': ct.get('confidence', ''),
+            'host_lineages_present': ','.join(ct.get('present') or []),
             'host_sex': sx.get('call', ''), 'host_sex_species': sx.get('species', ''),
             'host_sex_confidence': sx.get('confidence', ''),
             'knockout': ko.get('call', ''), 'knockout_claimed': ','.join(ko.get('claimed') or []),
@@ -456,7 +615,8 @@ def progress_line(rows: list | None = None) -> str:
     return (f'Sample facts: {len(rows)} runs, stage {n("stage", "bradyzoite")} bradyzoite / '
             f'{n("stage", "tachyzoite")} tachyzoite / {n("stage", "converting")} converting, '
             f'{n("knockout", "still expressed")} knockouts still expressed, '
-            f'{n("identity", "duplicate")} duplicates, {n("identity", "possible label swap")} possible swaps')
+            f'{n("identity", "duplicate")} duplicates, {n("identity", "possible label swap")} possible swaps, '
+            f'{n("host_cell_type", "fibroblast")} fibroblast hosts')
 
 
 def main(argv=None) -> int:

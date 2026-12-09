@@ -76,3 +76,25 @@ def test_one_run_studies_and_thin_profiles_are_not_forced():
     assert sf.identity_calls({'a': {'TG1': 1.0}}, {'a': 'x'})['a']['call'] == 'not applicable'
     thin = {'a': {'TG1': 1.0, 'TG2': 2.0}, 'b': {'TG1': 2.0, 'TG2': 1.0}}
     assert sf.identity_calls(thin, {'a': 'x', 'b': 'y'})['a']['call'] == 'undetermined'
+
+
+def test_host_cell_type_names_the_dominant_lineage(monkeypatch):
+    """A fibroblast profile is called fibroblast; several brain lineages at once are called brain tissue; too few
+    host genes is 'not applicable'."""
+    monkeypatch.setattr(sf, '_SYMBOLS', {'human': {s: f'G_{s}' for t in sf.CELL_TYPE_MARKERS.values() for s in t}})
+    filler = {f'F{i}': 1.0 for i in range(sf.CELL_TYPE_MIN_HOST_GENES)}
+
+    def profile(types, level=500.0):
+        h = dict(filler)
+        for t in types:
+            for s in sf.CELL_TYPE_MARKERS[t]:
+                h[f'G_{s}'] = level
+        return h
+
+    assert sf.cell_type_call(profile(['fibroblast']), 'human')['call'] == 'fibroblast'
+    assert sf.cell_type_call(profile(['erythrocyte']), 'human')['call'] == 'erythrocyte'
+    brain = sf.cell_type_call(profile(['neuron', 'astrocyte', 'microglia']), 'human')
+    assert brain['call'] == 'brain tissue' and brain['tissue'] == 'brain'
+    two = sf.cell_type_call(profile(['fibroblast', 'hepatocyte']), 'human')
+    assert ' or ' in two['call']
+    assert sf.cell_type_call({'G_COL1A1': 900.0}, 'human')['call'] == 'not applicable'
