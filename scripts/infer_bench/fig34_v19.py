@@ -294,8 +294,9 @@ def p_classes(fig, x, y, h, D, labs, short, pct=False):
         HS.ticks(ax, 0, 100, 5)
         ax.set_ylabel("New calls (%)", labelpad=2)
     else:
-        ax.set_ylim(0, 3000)
-        HS.ticks(ax, 0, 3000, 4)
+        top = max(3000, int(np.ceil(1.08 * bot.max() / 1000.0)) * 1000)   # 3000 unless the data reach it
+        ax.set_ylim(0, top)
+        HS.ticks(ax, 0, top, top // 1000 + 1)            # one tick per 1000 (4 ticks at 3000, as before)
         ax.set_ylabel("New calls (n)", labelpad=2)
     return ax, T
 

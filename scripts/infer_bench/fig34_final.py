@@ -297,7 +297,7 @@ def c_bars(fig, x, y, h, D, labs, short):
             fontsize=sfs.FONT_PT, color="black")
     tilt(ax, [short[l] for l in labs])
     ax.tick_params(axis="x", pad=4.0)
-    ax.set_ylim(0, 22)
+    ax.set_ylim(0, max(22, 5 * np.ceil(24 * FDR_HEADLINE[0])))   # 22 unless the headline needs room above it
     HS.ticks(ax, 0, 20, 5)
     ax.set_ylabel("False discovery rate (%)", labelpad=2)
     return ax, rows
