@@ -256,6 +256,6 @@ def test_library_facts_catch_a_wrong_layout_and_read_strandedness(tmp_path):
     facts = sc.library_facts(run, {'library_layout': 'PAIRED', 'library_strategy': 'RNA-Seq'},
                              {'reads': 100, 'fragments': 100, 'read_length': 100.0})
     assert facts['layout_from_data'] == 'SINGLE' and facts['status'] == 'mismatch'
-    assert 'metadata says PAIRED' in facts['evidence']
+    assert 'submitted as PAIRED' in facts['evidence'] and 'single-end' in facts['evidence']
     assert facts['strandedness']['call'] == 'stranded (reverse)'
     assert any('duplication' in f for f in facts['flags'])

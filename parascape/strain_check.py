@@ -1637,6 +1637,20 @@ def library_facts(run_dir, row: dict | None = None, scan: dict | None = None) ->
     if strat == 'RNA-SEQ' and out.get('strandedness', {}).get('call', '').startswith('stranded') is False and \
             out.get('strandedness'):
         out.setdefault('notes', []).append('unstranded RNA-seq library')
+    run = (row or {}).get('run_accession') or (Path(run_dir).name if run_dir else None)
+    pas = PANEL_DIR / 'paired_as_single.tsv'
+    if flags and run and pas.exists():
+        try:
+            with open(pas) as fh:
+                hit = next((r for r in csv.DictReader(fh, delimiter='\t') if r['run'] == run), None)
+            if hit:
+                out['paired_as_single'] = {'file_contents': hit['verdict'], 'first_names': hit['first_names'],
+                                           'read_lengths': hit['read_lengths'], 'source': hit['source']}
+                if hit['verdict'].startswith('interleaved'):
+                    flags.append(f'the single file holds {hit["verdict"]}: quantified single-end, needs '
+                                 're-quantification as paired')
+        except Exception:
+            pass
     out['flags'] = flags
     out['status'] = 'mismatch' if flags else ('match' if out.get('layout_from_data') or out.get('strandedness')
                                               else 'undetermined')
