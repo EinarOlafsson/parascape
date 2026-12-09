@@ -328,7 +328,42 @@ def sex_call(host: dict) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------ knockout
-_KO_WORDS = r'(?:KO|knock ?out|knock ?down|iKD|cKD|KD|depleted|dd|DiCre|mAID|AID|TIR1|null|Delta|delta|∆|Δ|d)'
+#: What the label claims, and whether the transcript should disappear at all. A deletion removes the gene and a
+#: Tet/ATc or promoter knockdown removes its transcription, so both should show the mRNA gone. An auxin
+#: (AID / mAID / IAA), destabilisation-domain (DD / Shield) or other degron line removes the PROTEIN and leaves
+#: the transcript in place, so calling those "still expressed" would be wrong and they are not checked.
+KO_DELETION = r'(?:\bKO\b|\bknock[\- ]?out|\bnull\b|\bdKO\b|\bcKO\b|∆|Δ|\bdelta\b)'
+KO_TRANSCRIPTIONAL = r'(?:\bATc\b|\btet\b|\bTATi\b|\biKD\b|\bknock[\- ]?down\b|\bKD\b|\bDiCre\b|\brapamycin\b)'
+KO_PROTEIN_LEVEL = r'(?:\bm?AID\b|\bIAA\b|\bauxin\b|\bTIR1\b|\bDD\b|\bShield\b|\bFKBP\b|degron)'
+#: Whether the system was switched on in this sample.
+KO_INDUCED = r'(?:\+\s*(?:IAA|aux|ATc|Shield|Rap)|\bIAA[\- _]?\d|\bATc[\- _]?\d|auxin|\binduced\b)'
+KO_NOT_INDUCED = (r'(?:\bUT\b|\buntreated\b|-\s*(?:IAA|aux|ATc|Shield|Rap)|\bDMSO\b|\bvehicle\b|\bEtOH\b'
+                  r'|\b0\s*h\b|\bcontrol\b|\bWT\b|wild[\- ]?type)')
+
+
+_KO_WORDS = f'(?:{KO_DELETION}|{KO_TRANSCRIPTIONAL}|{KO_PROTEIN_LEVEL})'
+
+
+def _words(title: str) -> str:
+    """An underscore is a word character, so "KD_ATc_24h" hides every word boundary: titles are read with
+    underscores turned into spaces."""
+    return (title or '').replace('_', ' ')
+
+
+def ko_kind(title: str) -> tuple:
+    """(what the label claims, whether it was switched on, whether the transcript should be gone)."""
+    t = _words(title)
+    protein = re.search(KO_PROTEIN_LEVEL, t, re.I) is not None
+    deletion = re.search(KO_DELETION, t, re.I) is not None
+    transcriptional = re.search(KO_TRANSCRIPTIONAL, t, re.I) is not None
+    induced = re.search(KO_INDUCED, t, re.I) is not None
+    not_induced = re.search(KO_NOT_INDUCED, t, re.I) is not None
+    # an auxin or degron line's transcript stays whatever else the title says, unless the gene is also deleted
+    kind = ('deletion' if deletion else 'protein-level knockdown' if protein
+            else 'transcriptional knockdown' if transcriptional else None)
+    state = 'induced' if induced and not not_induced else 'not induced' if not_induced else 'unstated'
+    expect_gone = kind == 'deletion' or (kind == 'transcriptional knockdown' and state != 'not induced')
+    return kind, state, expect_gone
 
 
 def ko_candidates(title: str, names: dict) -> list:
@@ -339,25 +374,36 @@ def ko_candidates(title: str, names: dict) -> list:
     found = []
     for m in re.finditer(r'(TG(?:ME49|GT1|VEG)_\d+[A-Z]?)', title):
         found.append(m.group(1))
-    low = title.lower()
+    low = _words(title).lower()
     for name, gene in names.items():
         if len(name) < 4:
             continue
         i = low.find(name.lower())
         if i < 0:
             continue
-        near = title[max(0, i - 12):i + len(name) + 14]
+        near = _words(title)[max(0, i - 12):i + len(name) + 14]
         if re.search(_KO_WORDS, near):
             found.append(gene)
     return sorted(set(found))
 
 
 def ko_call(run: str, title: str, tpm: dict, others: dict, names: dict) -> dict:
-    """Is the gene the label says is gone actually absent? `others`: run -> gene TPM for the study's other runs."""
+    """Is the gene the label says is gone actually absent? `others`: run -> gene TPM for the study's other runs.
+    Only a deletion, or a transcriptional knockdown that was switched on, should show the transcript gone; an
+    auxin or destabilisation-domain line removes the protein and is reported as such, never as a mismatch."""
     cands = ko_candidates(title, names)
-    out = {'claimed': cands, 'title': (title or '')[:160]}
+    kind, state, expect_gone = ko_kind(title)
+    out = {'claimed': cands, 'title': (title or '')[:160], 'kind': kind, 'induction': state,
+           'transcript_expected_gone': expect_gone}
     if not cands:
         return {**out, 'call': 'not applicable', 'evidence': 'no knockout named in the sample title'}
+    if not expect_gone:
+        why = ('a degron line: the protein is removed and the transcript is expected to stay'
+               if kind == 'protein-level knockdown' else
+               'the system was not switched on in this sample' if state == 'not induced' else
+               'the label names a gene but no deletion or knockdown')
+        return {**out, 'call': 'not applicable', 'evidence': why,
+                'measured': {g: round(tpm.get(g, 0.0), 2) for g in cands}}
     if not others:
         return {**out, 'call': 'undetermined', 'evidence': 'no other run of this study to compare with'}
     checks = {}
@@ -377,10 +423,11 @@ def ko_call(run: str, title: str, tpm: dict, others: dict, names: dict) -> dict:
     call = ('absent as claimed' if calls and all(c == 'absent as claimed' for c in calls) else
             'still expressed' if 'still expressed' in calls else 'undetermined')
     return {**out, 'genes': checks, 'call': call,
-            'evidence': '; '.join(f'{g}: {c["why"]}' for g, c in checks.items()),
+            'evidence': f'{kind}, {state}: ' + '; '.join(f'{g}: {c["why"]}' for g, c in checks.items()),
             'rule': f'absent when <= {KO_MAX_RATIO:.0%} of the study median and the others exceed '
-                    f'{KO_MIN_OTHER_TPM} TPM (a knockdown is partial by design, so "still expressed" is a note, '
-                    f'not an error)'}
+                    f'{KO_MIN_OTHER_TPM} TPM; checked only for a deletion or a switched-on transcriptional '
+                    f'knockdown, since a degron (AID / IAA / DD / Shield) removes the protein and keeps the '
+                    f'transcript, and a knockdown is partial by design'}
 
 
 def gene_names() -> dict:
