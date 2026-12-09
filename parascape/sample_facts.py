@@ -1,0 +1,478 @@
+"""Checks that need no reads: everything instruction 126 can ask of the values already kept for every run.
+
+The read checks (parascape.strain_check) run while a run's FASTQ exists. These run on the kept quantifications, so
+they cover every processed run -- including the ~2,700 whose reads were deleted long ago -- and they are recomputed
+whenever the values change. Each check is one section of the same fingerprint and one column group of
+catalogue/sample_facts.tsv, with a confidence and an explicit 'not applicable' where a run cannot support it.
+
+* ``stage``      parasite life-cycle stage from the published marker genes (bradyzoite / tachyzoite markers and
+                 their sources are the curated set of parascape.distinguishing, not a second copy).
+* ``host_sex``   XIST against the Y-linked genes of the host reads (human and mouse).
+* ``knockout``   a gene named in the sample's own title ("AP2XII-1 iKD", "dbfd2", "TGGT1_245740 knockout") whose
+                 expression is near zero while the study's other runs express it -- the deletion the label claims.
+* ``identity``   how each run's expression profile relates to the other runs of its study: duplicates (two runs
+                 with the same numbers), replicate groups, and a run that sits closer to another group than to its
+                 own (a possible label swap).
+
+CLI::
+
+    python -I parascape/sample_facts.py run [--study GSE...] [--out catalogue/sample_facts.tsv]
+    python -I parascape/sample_facts.py progress
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import gzip
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import time
+
+import numpy as np
+
+STORE = Path(os.environ.get('PARASCAPE_OMICS', '/nas_mnt/carruthers/Einar/parascape_omics'))
+PF_STORE = Path('/nas_mnt/carruthers/Einar/parascape_omics_plasmodium')
+RESULTS = STORE / 'catalogue' / 'sample_facts.tsv'
+VERSION = '1'
+#: The competitive build that carries parasite and host rows together.
+QUANT = 'salmon_ME49_host'
+HOST_PREFIX = 'HOST:'
+#: Host sex genes (Ensembl gene ids, as the tx2gene of the competitive reference writes them).
+SEX_GENES = {'human': {'XIST': 'ENSG00000229807', 'RPS4Y1': 'ENSG00000129824', 'DDX3Y': 'ENSG00000067048',
+                       'EIF1AY': 'ENSG00000198692', 'KDM5D': 'ENSG00000012817', 'UTY': 'ENSG00000183878'},
+             'mouse': {'Xist': 'ENSMUSG00000086503', 'Ddx3y': 'ENSMUSG00000069045',
+                       'Eif2s3y': 'ENSMUSG00000069049', 'Uty': 'ENSMUSG00000068457',
+                       'Kdm5d': 'ENSMUSG00000056673'}}
+SEX_MIN_TPM = 1.0
+#: A knockout claim needs the gene to be clearly expressed in the study's other runs and clearly absent here.
+KO_MIN_OTHER_TPM = 5.0
+KO_MAX_RATIO = 0.1
+#: Two runs are duplicates when their profiles agree this well (Spearman over the parasite rows).
+DUPLICATE_RHO = 0.9995
+MIN_GENES = 500
+#: Bradyzoite-marker median below which a culture is a plain tachyzoite culture. Measured on this corpus
+#: (2026-12-08): RH tachyzoites 5.8 TPM, a type II (ME49) tachyzoite culture 11-34 TPM -- type II lines convert
+#: spontaneously, so their baseline is higher -- an auxin-induced ME49 culture 26-203 TPM, and an
+#: alkaline-stressed bradyzoite 1,140 TPM. The absolute call therefore cannot separate a type II tachyzoite
+#: culture from an early conversion on its own, which is why the within-study contrast is reported beside it.
+STAGE_BRADY_OFF = 20.0
+#: A run is 'induced' when its bradyzoite markers sit this many times above its own study's median.
+STAGE_INDUCED = 2.0
+
+
+def log(msg: str) -> None:
+    print(time.strftime('%H:%M:%S'), msg, flush=True)
+
+
+def _stage_markers() -> dict:
+    """The curated stage markers of parascape.distinguishing: gene -> (name, stages, source)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from parascape.distinguishing import STAGE_LITERATURE
+    return dict(STAGE_LITERATURE)
+
+
+_T2G = {}
+
+
+def _host_t2g() -> dict:
+    """Transcript -> host gene id, from the competitive reference's own table (read once per process)."""
+    if not _T2G:
+        with open(STORE / 'references' / 'ME49_host' / 'tx2gene.tsv') as fh:
+            for line in fh:
+                a, _, b = line.rstrip('\n').partition('\t')
+                if b.startswith(HOST_PREFIX):
+                    _T2G[a] = b[len(HOST_PREFIX):].split('.')[0]
+    return _T2G
+
+
+def run_tpm(run_dir: Path, quant: str = QUANT) -> tuple:
+    """(parasite gene -> TPM, host gene -> TPM) for one run, in a single pass over its kept salmon table."""
+    q = run_dir / quant / 'quant.sf.gz'
+    if not q.exists():
+        return {}, {}
+    t2g = _host_t2g()
+    par, host = {}, {}
+    with gzip.open(q, 'rt') as fh:
+        next(fh)
+        for line in fh:
+            f = line.split('\t')
+            tpm = float(f[3])
+            if not tpm:
+                continue
+            name = f[0]
+            if name.startswith('TG'):
+                g = name.split('-t')[0].split('.R')[0]
+                par[g] = par.get(g, 0.0) + tpm
+            else:
+                g = t2g.get(name)
+                if g:
+                    host[g] = host.get(g, 0.0) + tpm
+    return par, host
+
+
+# ------------------------------------------------------------------------------------------------ stage
+def stage_vs_study(mine: float | None, study_medians: list) -> dict:
+    """The run's bradyzoite score against its own study: the strongest signal when a study holds both an induced
+    arm and its control, and the only one that separates a type II tachyzoite culture from an early conversion."""
+    vals = [v for v in study_medians if v is not None]
+    if mine is None or len(vals) < 3:
+        return {'call': 'not applicable', 'evidence': 'fewer than three runs with markers in this study'}
+    med = float(np.median(vals))
+    fold = (mine + 1) / (med + 1)
+    return {'study_median_bradyzoite_tpm': round(med, 2), 'fold_vs_study': round(fold, 2),
+            'call': 'induced' if fold >= STAGE_INDUCED else 'below its study' if fold <= 1 / STAGE_INDUCED
+            else 'at its study baseline',
+            'evidence': f'bradyzoite markers {fold:.1f}x its study median ({mine:.1f} against {med:.1f} TPM)'}
+
+
+def stage_call(tpm: dict, markers: dict) -> dict:
+    """Bradyzoite or tachyzoite from the published markers: each marker's share of the parasite transcriptome is
+    ranked against the other runs is not needed -- the call uses the marker set's own balance, so one run is
+    enough: the median TPM of the bradyzoite markers against the median of the tachyzoite markers."""
+    brady = {g: (v[0], tpm.get(g, 0.0)) for g, v in markers.items() if 'bradyzoite' in v[1]}
+    tachy = {g: (v[0], tpm.get(g, 0.0)) for g, v in markers.items() if 'tachyzoite' in v[1]}
+    seen = sum(1 for g in list(brady) + list(tachy) if g in tpm)
+    out = {'markers_seen': seen, 'markers_in_set': len(brady) + len(tachy),
+           'bradyzoite_markers': {n: round(v, 2) for n, v in brady.values()},
+           'tachyzoite_markers': {n: round(v, 2) for n, v in tachy.values()},
+           'source': 'parascape.distinguishing.STAGE_LITERATURE (per-gene published direction and citation)'}
+    if seen < 6 or not tpm:
+        return {**out, 'call': 'undetermined', 'evidence': f'{seen} of {out["markers_in_set"]} markers measured'}
+    b = float(np.median([v for _n, v in brady.values()]))
+    t = float(np.median([v for _n, v in tachy.values()]))
+    ratio = (b + 1) / (t + 1)
+    out.update(bradyzoite_median_tpm=round(b, 2), tachyzoite_median_tpm=round(t, 2), ratio=round(ratio, 3))
+    # Anchors measured on this corpus (2026-12-08): an RH tachyzoite culture (SRR17053200) has the bradyzoite
+    # markers at a median of 5.8 TPM and a ratio of 0.004; an alkaline-stressed ME49 bradyzoite (SRR40174701) has
+    # them at 1,140 TPM, ratio 13.6; an auxin-induced culture part-way through conversion (SRR18790574) has them
+    # at 53 TPM while SAG1 is still 10,000 TPM -- both programmes on at once, which is its own answer.
+    if ratio >= 2:
+        call, why = 'bradyzoite', 'the bradyzoite programme dominates'
+    elif b < STAGE_BRADY_OFF:
+        call, why = 'tachyzoite', 'the bradyzoite markers are at tachyzoite baseline'
+    else:
+        call, why = 'converting', 'the bradyzoite markers are induced while the tachyzoite programme is still on'
+    return {**out, 'call': call,
+            'evidence': f'{why}: bradyzoite markers median {b:.1f} TPM, tachyzoite markers {t:.1f} TPM '
+                        f'(ratio {ratio:.2f}; bradyzoite at ratio >= 2, tachyzoite below {STAGE_BRADY_OFF} TPM)'}
+
+
+# ------------------------------------------------------------------------------------------------ host sex
+def sex_call(host: dict) -> dict:
+    """Host sex from XIST and the Y-linked genes of the host reads."""
+    out = {'thresholds': {'min_tpm': SEX_MIN_TPM}}
+    best = None
+    for species, genes in SEX_GENES.items():
+        vals = {n: round(host.get(g, 0.0), 2) for n, g in genes.items()}
+        total = sum(vals.values())
+        if best is None or total > best[1]:
+            best = (species, total, vals)
+    species, _tot, vals = best
+    xist = next(v for n, v in vals.items() if n.lower() == 'xist')
+    y = {n: v for n, v in vals.items() if n.lower() != 'xist'}
+    y_on = sum(1 for v in y.values() if v >= SEX_MIN_TPM)
+    out.update(species=species, xist_tpm=xist, y_genes_tpm=y, y_genes_expressed=y_on)
+    if not host:
+        return {**out, 'call': 'not applicable', 'evidence': 'no host reads in this run'}
+    if y_on >= 2:
+        return {**out, 'call': 'male', 'evidence': f'{y_on} Y genes expressed (XIST {xist:.1f} TPM)'}
+    if xist >= SEX_MIN_TPM and y_on == 0:
+        return {**out, 'call': 'female', 'evidence': f'XIST {xist:.1f} TPM, no Y gene expressed'}
+    return {**out, 'call': 'undetermined',
+            'evidence': f'XIST {xist:.1f} TPM, {y_on} Y genes expressed (a cell line can lose Y or XIST)'}
+
+
+# ------------------------------------------------------------------------------------------------ knockout
+_KO_WORDS = r'(?:KO|knock ?out|knock ?down|iKD|cKD|KD|depleted|dd|DiCre|mAID|AID|TIR1|null|Delta|delta|∆|Δ|d)'
+
+
+def ko_candidates(title: str, names: dict) -> list:
+    """Genes a sample title claims are deleted or knocked down: an ME49/GT1 gene id, or a gene name from the
+    store's own name table, appearing beside a knockout word."""
+    if not title:
+        return []
+    found = []
+    for m in re.finditer(r'(TG(?:ME49|GT1|VEG)_\d+[A-Z]?)', title):
+        found.append(m.group(1))
+    low = title.lower()
+    for name, gene in names.items():
+        if len(name) < 4:
+            continue
+        i = low.find(name.lower())
+        if i < 0:
+            continue
+        near = title[max(0, i - 12):i + len(name) + 14]
+        if re.search(_KO_WORDS, near):
+            found.append(gene)
+    return sorted(set(found))
+
+
+def ko_call(run: str, title: str, tpm: dict, others: dict, names: dict) -> dict:
+    """Is the gene the label says is gone actually absent? `others`: run -> gene TPM for the study's other runs."""
+    cands = ko_candidates(title, names)
+    out = {'claimed': cands, 'title': (title or '')[:160]}
+    if not cands:
+        return {**out, 'call': 'not applicable', 'evidence': 'no knockout named in the sample title'}
+    if not others:
+        return {**out, 'call': 'undetermined', 'evidence': 'no other run of this study to compare with'}
+    checks = {}
+    for g in cands:
+        mine = tpm.get(g, 0.0)
+        rest = [v.get(g, 0.0) for v in others.values()]
+        high = float(np.median([x for x in rest])) if rest else 0.0
+        if high < KO_MIN_OTHER_TPM:
+            checks[g] = {'tpm': round(mine, 2), 'other_runs_median_tpm': round(high, 2),
+                         'call': 'undetermined', 'why': 'the gene is not clearly expressed in this study'}
+        else:
+            gone = mine <= KO_MAX_RATIO * high
+            checks[g] = {'tpm': round(mine, 2), 'other_runs_median_tpm': round(high, 2),
+                         'call': 'absent as claimed' if gone else 'still expressed',
+                         'why': f'{mine:.1f} vs {high:.1f} TPM in the study\'s other runs'}
+    calls = [c['call'] for c in checks.values()]
+    call = ('absent as claimed' if calls and all(c == 'absent as claimed' for c in calls) else
+            'still expressed' if 'still expressed' in calls else 'undetermined')
+    return {**out, 'genes': checks, 'call': call,
+            'evidence': '; '.join(f'{g}: {c["why"]}' for g, c in checks.items()),
+            'rule': f'absent when <= {KO_MAX_RATIO:.0%} of the study median and the others exceed '
+                    f'{KO_MIN_OTHER_TPM} TPM (a knockdown is partial by design, so "still expressed" is a note, '
+                    f'not an error)'}
+
+
+def gene_names() -> dict:
+    """gene name -> ME49 gene id, from the store's own ToxoDB identity table (names only, no 'N/A')."""
+    out = {}
+    with open(Path(__file__).with_name('data') / 'toxodb_identity.tsv') as fh:
+        for r in csv.DictReader(fh, delimiter='\t'):
+            n = (r.get('gene_name') or '').strip()
+            if n and n != 'N/A' and len(n) >= 4:
+                out.setdefault(n, r['gene_id'])
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ identity
+def spearman(a: np.ndarray, b: np.ndarray) -> float:
+    ra, rb = a.argsort().argsort().astype(float), b.argsort().argsort().astype(float)
+    ra -= ra.mean(); rb -= rb.mean()
+    d = float(np.sqrt((ra ** 2).sum() * (rb ** 2).sum()))
+    return float((ra * rb).sum() / d) if d else 0.0
+
+
+def identity_calls(profiles: dict, titles: dict) -> dict:
+    """Run -> how it sits among the other runs of its study: nearest run, whether a run is a duplicate of
+    another (identical numbers), and whether its nearest neighbour belongs to a different condition than its own
+    title suggests (a possible label swap, for a person to judge -- never a drop)."""
+    runs = sorted(profiles)
+    if len(runs) < 2:
+        return {r: {'call': 'not applicable', 'evidence': 'only one run with values in this study'} for r in runs}
+    genes = sorted(set.intersection(*(set(profiles[r]) for r in runs)))
+    genes = [g for g in genes if g.startswith('TG')]
+    if len(genes) < MIN_GENES:
+        return {r: {'call': 'undetermined', 'evidence': f'{len(genes)} shared parasite genes'} for r in runs}
+    M = np.log1p(np.array([[profiles[r].get(g, 0.0) for g in genes] for r in runs]))
+    rho = np.zeros((len(runs), len(runs)))
+    for i in range(len(runs)):
+        for j in range(i + 1, len(runs)):
+            rho[i, j] = rho[j, i] = spearman(M[i], M[j])
+    out = {}
+
+    def group(title: str) -> str:
+        t = re.sub(r'[_\-\s]*(?:rep(?:licate)?|r)\s*\d+$', '', (title or '').strip(), flags=re.I)
+        return re.sub(r'\d+$', '', t).strip().lower()
+
+    for i, r in enumerate(runs):
+        order = np.argsort(-rho[i])
+        order = [j for j in order if j != i]
+        near, near_rho = runs[order[0]], float(rho[i, order[0]])
+        mine, theirs = group(titles.get(r, '')), group(titles.get(near, ''))
+        same = [j for j in range(len(runs)) if j != i and group(titles.get(runs[j], '')) == mine]
+        own = float(np.median([rho[i, j] for j in same])) if same else None
+        rec = {'nearest_run': near, 'nearest_rho': round(near_rho, 5), 'own_group': mine or None,
+               'own_group_median_rho': round(own, 5) if own is not None else None,
+               'duplicate_of': near if near_rho >= DUPLICATE_RHO else None,
+               'rule': f'duplicate at Spearman >= {DUPLICATE_RHO} over {len(genes)} parasite genes; a possible '
+                       f'swap when the nearest run is of another condition and beats the own group by 0.01'}
+        if rec['duplicate_of']:
+            rec.update(call='duplicate', evidence=f'profile identical to {near} (Spearman {near_rho:.5f})')
+        elif same and mine and theirs and mine != theirs and near_rho > (own or 0) + 0.01:
+            rec.update(call='possible label swap',
+                       evidence=f'nearest run {near} is "{theirs}" (Spearman {near_rho:.4f}) while its own group '
+                                f'"{mine}" sits at {own:.4f}')
+        else:
+            rec.update(call='consistent',
+                       evidence=f'nearest run {near} (Spearman {near_rho:.4f})'
+                                + (f', own group {own:.4f}' if own is not None else ''))
+        out[r] = rec
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ the pass
+def _plan_rows() -> dict:
+    out = {}
+    for store in (STORE, PF_STORE):
+        p = store / 'catalogue' / 'plan.jsonl'
+        if not p.exists():
+            continue
+        with open(p) as fh:
+            for line in fh:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                out[r['run_accession']] = r
+    return out
+
+
+def run_study(study_dir: Path, plan: dict, markers: dict, names: dict) -> list:
+    """Every value-based check for one study; one row per run."""
+    runs = sorted(d for d in study_dir.iterdir() if d.is_dir() and (d / QUANT / 'quant.sf.gz').exists())
+    if not runs:
+        return []
+    pairs = {d.name: run_tpm(d) for d in runs}
+    tpm = {r: p for r, (p, _h) in pairs.items()}
+    hosts = {r: h for r, (_p, h) in pairs.items()}
+    titles = {d.name: (plan.get(d.name, {}).get('sample_title') or '') for d in runs}
+    ident = identity_calls(tpm, titles)
+    stages = {d.name: stage_call(tpm[d.name], markers) for d in runs}
+    med_all = [v.get('bradyzoite_median_tpm') for v in stages.values()]
+    for run_, v in stages.items():
+        v['in_study'] = stage_vs_study(v.get('bradyzoite_median_tpm'), med_all)
+    rows = []
+    for d in runs:
+        run = d.name
+        host = hosts[run]
+        others = {r: v for r, v in tpm.items() if r != run}
+        st = stages[run]
+        sx = sex_call(host)
+        ko = ko_call(run, titles[run], tpm[run], others, names)
+        res = {'run': run, 'study': study_dir.name, 'source': 'kept quantification', 'version': VERSION,
+               'quant': QUANT, 'checked': time.strftime('%Y-%m-%dT%H:%M:%S'), 'sample_title': titles[run],
+               'stage': st, 'host_sex': sx, 'knockout': ko, 'identity': ident.get(run, {}),
+               'parasite_genes_measured': sum(1 for v in tpm[run].values() if v > 0),
+               'host_genes_measured': sum(1 for v in host.values() if v > 0)}
+        add_confidence(res)
+        _save_json(d / 'sample_facts.json', res)
+        rows.append(summary(res))
+    return rows
+
+
+def add_confidence(res: dict) -> dict:
+    """A 0-1 confidence per call. No labelled truth set exists for these yet, so every score is evidence-only and
+    says so: the strength of the numbers behind the call, not a measured accuracy."""
+    st = res.get('stage') or {}
+    if st.get('call') in ('bradyzoite', 'tachyzoite', 'converting'):
+        r = st.get('ratio') or 1.0
+        ev = (1 - min(1.0, abs(np.log(r) / np.log(5))) if st['call'] == 'converting'
+              else min(1.0, abs(np.log(r) / np.log(5))))
+        ev *= min(1.0, (st.get('markers_seen') or 0) / 12)
+        st['confidence'], st['confidence_basis'] = round(float(ev), 3), 'evidence only (no labelled stage set)'
+    sx = res.get('host_sex') or {}
+    if sx.get('call') in ('male', 'female'):
+        y = sum(1 for v in (sx.get('y_genes_tpm') or {}).values() if v >= SEX_MIN_TPM)
+        ev = min(1.0, y / 3) if sx['call'] == 'male' else min(1.0, (sx.get('xist_tpm') or 0) / 10)
+        sx['confidence'], sx['confidence_basis'] = round(float(ev), 3), 'evidence only (no labelled sex set)'
+    ko = res.get('knockout') or {}
+    if ko.get('call') in ('absent as claimed', 'still expressed'):
+        vals = [(c['tpm'], c['other_runs_median_tpm']) for c in (ko.get('genes') or {}).values()]
+        ratio = min(((a + 0.1) / (b + 0.1) for a, b in vals), default=1.0)
+        ev = 1 - min(1.0, ratio / KO_MAX_RATIO) if ko['call'] == 'absent as claimed' else min(1.0, ratio / 0.5)
+        ko['confidence'], ko['confidence_basis'] = round(float(ev), 3), 'evidence only (no labelled knockout set)'
+    idn = res.get('identity') or {}
+    if idn.get('call') == 'duplicate':
+        idn['confidence'] = round(min(1.0, (idn['nearest_rho'] - DUPLICATE_RHO) / (1 - DUPLICATE_RHO) + 0.5), 3)
+        idn['confidence_basis'] = 'evidence only (rank correlation above the duplicate rule)'
+    elif idn.get('call') == 'possible label swap':
+        gap = (idn.get('nearest_rho') or 0) - (idn.get('own_group_median_rho') or 0)
+        idn['confidence'] = round(min(1.0, gap / 0.05), 3)
+        idn['confidence_basis'] = 'evidence only (how far the nearest run beats the run\'s own group)'
+    return res
+
+
+def summary(res: dict) -> dict:
+    st, sx, ko, idn = (res.get(k) or {} for k in ('stage', 'host_sex', 'knockout', 'identity'))
+    return {'run': res['run'], 'study': res['study'], 'source': res['source'],
+            'sample_title': (res.get('sample_title') or '')[:120],
+            'stage': st.get('call', ''), 'stage_ratio': st.get('ratio', ''),
+            'stage_in_study': (st.get('in_study') or {}).get('call', ''),
+            'stage_fold_vs_study': (st.get('in_study') or {}).get('fold_vs_study', ''),
+            'stage_confidence': st.get('confidence', ''), 'stage_evidence': st.get('evidence', ''),
+            'host_sex': sx.get('call', ''), 'host_sex_species': sx.get('species', ''),
+            'host_sex_confidence': sx.get('confidence', ''),
+            'knockout': ko.get('call', ''), 'knockout_claimed': ','.join(ko.get('claimed') or []),
+            'knockout_confidence': ko.get('confidence', ''), 'knockout_evidence': ko.get('evidence', '')[:160],
+            'identity': idn.get('call', ''), 'nearest_run': idn.get('nearest_run', ''),
+            'nearest_rho': idn.get('nearest_rho', ''), 'duplicate_of': idn.get('duplicate_of') or '',
+            'identity_confidence': idn.get('confidence', ''),
+            'parasite_genes_measured': res.get('parasite_genes_measured', ''),
+            'host_genes_measured': res.get('host_genes_measured', ''),
+            'checked': res.get('checked', ''), 'version': res.get('version', '')}
+
+
+def _save_json(path: Path, value) -> None:
+    tmp = path.with_suffix(path.suffix + '.tmp')
+    tmp.write_text(json.dumps(value, indent=1, default=lambda o: float(o) if isinstance(o, np.floating) else str(o)))
+    tmp.replace(path)
+
+
+def _write_tsv(path: Path, rows: list) -> None:
+    cols = list(rows[0]) if rows else ['run']
+    tmp = path.with_suffix('.tmp')
+    with open(tmp, 'w', newline='') as fh:
+        w = csv.DictWriter(fh, cols, delimiter='\t', extrasaction='ignore')
+        w.writeheader()
+        w.writerows(rows)
+    tmp.replace(path)
+
+
+def run_all(only: str | None = None, out: Path = RESULTS) -> list:
+    plan, markers, names = _plan_rows(), _stage_markers(), gene_names()
+    rows = []
+    for store in (STORE, PF_STORE):
+        root = store / 'rnaseq'
+        if not root.exists():
+            continue
+        for study in sorted(p for p in root.iterdir() if p.is_dir()):
+            if only and study.name != only:
+                continue
+            got = run_study(study, plan, markers, names)
+            rows += got
+            if got:
+                log(f'{study.name}: {len(got)} runs')
+    _write_tsv(out, rows)
+    log(progress_line(rows))
+    return rows
+
+
+def progress_line(rows: list | None = None) -> str:
+    if rows is None:
+        if not RESULTS.exists():
+            return 'Sample facts: 0 runs'
+        with open(RESULTS) as fh:
+            rows = list(csv.DictReader(fh, delimiter='\t'))
+    def n(col, *vals):
+        return sum(1 for r in rows if r.get(col) in vals)
+    return (f'Sample facts: {len(rows)} runs, stage {n("stage", "bradyzoite")} bradyzoite / '
+            f'{n("stage", "tachyzoite")} tachyzoite / {n("stage", "converting")} converting, '
+            f'{n("knockout", "still expressed")} knockouts still expressed, '
+            f'{n("identity", "duplicate")} duplicates, {n("identity", "possible label swap")} possible swaps')
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    sub = p.add_subparsers(dest='cmd', required=True)
+    r = sub.add_parser('run')
+    r.add_argument('--study')
+    r.add_argument('--out', default=str(RESULTS))
+    sub.add_parser('progress')
+    a = p.parse_args(argv)
+    if a.cmd == 'run':
+        run_all(a.study, Path(a.out))
+    else:
+        print(progress_line())
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
