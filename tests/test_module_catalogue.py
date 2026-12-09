@@ -131,7 +131,7 @@ def test_the_modules_downstream_of_one_gene_are_the_ones_that_take_a_gene():
     downstream of the gene card module"."""
     offered = MOD.downstream_of_subject(P.GENE, without="gene")
     assert set(offered) == set(P.consumers_of(P.GENE)) - {"gene"}
-    assert set(offered) == {"cell", "expression", "information", "network",
+    assert set(offered) == {"cell", "expression", "information", "network", "tg_network", "pf_network",
                             "partners", "structure"}
 
 

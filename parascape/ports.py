@@ -566,6 +566,18 @@ _DECLARATIONS = (
 
     # ---------------------------------------------------------------- Explore
     ModulePorts(
+        key="tg_network",
+        summary="the T. gondii network page, with clusterings and maps computed your way",
+        consumes=(Port(GENE, "focus", required=False, description="the gene the network opens on"),),
+        produces=(Port(GENE, "picked", required=False, description="the gene you clicked"),
+                  Port(SPACE, "map", required=False, description="a map you computed and saved"),)),
+    ModulePorts(
+        key="pf_network",
+        summary="the P. falciparum network page, with clusterings and maps computed your way",
+        consumes=(Port(GENE, "focus", required=False, description="the gene the network opens on"),),
+        produces=(Port(GENE, "picked", required=False, description="the gene you clicked"),
+                  Port(SPACE, "map", required=False, description="a map you computed and saved"),)),
+    ModulePorts(
         key="map",
         summary="every gene placed by how alike the measurements are",
         consumes=(

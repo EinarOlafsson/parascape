@@ -276,6 +276,23 @@ MODULES = (
            )),
 
     # ---------------------------------------------------------------- Explore
+    # Instruction 130: the website network page as software (`parascape.network_app`), one view per organism.
+    # Typed as "toxoplasma network" / "plasmodium network"; a gene opens the network of its organism on it.
+    Module("tg_network", "Toxoplasma network",
+           "the T. gondii network page: every gene, its links and clusters, computed your way",
+           "Explore", opens="action:open_network_tg", icon="umap",
+           instruction="Search a gene, or open View to change the map, the clustering and the data used.",
+           words=("toxoplasma network", "T. gondii", "gondii", "network page", "clusters", "clustering", "UMAP",
+                  "web page", "website"),
+           views=(View("Compute on this computer",
+                       "any clustering and map, on any kinds of data, studies and quality exclusions, computed "
+                       "here and saved as your own analysis", "action:open_network_tg"),)),
+    Module("pf_network", "Plasmodium network",
+           "the P. falciparum network page: every gene, its links and clusters, computed your way",
+           "Explore", opens="action:open_network_pf", icon="umap",
+           instruction="Search a gene, or open View to change the map and the clustering.",
+           words=("plasmodium network", "P. falciparum", "falciparum", "malaria", "network page", "clusters",
+                  "clustering", "web page")),
     # `opens` is empty for Map and Network on purpose. It is where a module GOES, and
     # these two go to a shell of their own; it used to name the dock each was loosely
     # associated with (`maps`, `star map`), which was never where either opened and which
