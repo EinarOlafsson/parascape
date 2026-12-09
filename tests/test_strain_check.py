@@ -280,3 +280,19 @@ def test_mixed_infection_is_undetermined_without_enough_covered_sites(toy_panel,
     thin = sc.call_snp(pnl, *sc.scan_reads([str(_fastq(tmp_path / 'c.fq.gz', _reads(_genomes['B'], 60)))],
                                            {'toy': pnl})['hits']['toy'])
     assert sc.mixed_infection(thin)['call'] == 'undetermined'
+
+
+def test_mouse_strain_call_names_a_family_and_spots_an_outbred_mouse():
+    """The call is a strain family, and many two-allele sites mean an outbred stock, not a strain."""
+    inbred = {'informative_sites': 800, 'two_allele_fraction': 0.03, 'deep_sites': 500, 'closest': 'C57BL_6J',
+              'within': ['C57BL_6J', 'C57BL_6NJ'],
+              'distance': {'C57BL_6J': {'differs': 0.09}, 'C57BL_6NJ': {'differs': 0.095},
+                           'BALB_cJ': {'differs': 0.15}, 'A_J': {'differs': 0.2}, 'CAST_EiJ': {'differs': 0.45}}}
+    got = sc.mouse_strain_call(inbred)
+    assert got['call'] == 'strain family' and got['family'] == ['C57BL_6J', 'C57BL_6NJ']
+    outbred = {**inbred, 'two_allele_fraction': 0.4}
+    assert sc.mouse_strain_call(outbred)['call'] == 'outbred or mixed'
+    flat = {**inbred, 'distance': {k: {'differs': 0.1} for k in inbred['distance']}}
+    assert sc.mouse_strain_call(flat)['call'] == 'undetermined'
+    thin = {**inbred, 'informative_sites': 5}
+    assert sc.mouse_strain_call(thin)['call'] == 'undetermined'

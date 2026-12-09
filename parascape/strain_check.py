@@ -52,6 +52,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import time
 import urllib.request
@@ -1270,7 +1271,7 @@ def check_reads(fastq_paths, organism: str = 'toxoplasma', run_dir=None, row: di
 def _check_reads(fastq_paths, organism, run_dir, row, out, max_reads) -> dict:
     t0 = time.time()
     organism = (organism or 'toxoplasma').lower()
-    names = ['species', 'mycoplasma', 'viruses', 'host', 'host_sex', 'constructs'] + [
+    names = ['species', 'mycoplasma', 'viruses', 'host', 'host_sex', 'constructs', 'mouse_strains'] + [
         _panel_name(x) for x in MYCO_STRAIN_SPECIES] + (['pf_drug'] if organism == 'pf' else []) + (['toxo_strains'] if organism == 'toxoplasma' else
                                          ['pf_lines'] if organism == 'pf' else [])
     panels = {n: panel(n) for n in names}
@@ -1311,6 +1312,14 @@ def _check_reads(fastq_paths, organism, run_dir, row, out, max_reads) -> dict:
     else:
         res['mycoplasma'] = {'status': 'not checked', 'evidence': 'mycoplasma panel not built'}
     res['host'] = host_step(panels, scan, row)
+    if res['host'].get('species') == 'Mus musculus' and 'mouse_strains' in panels:
+        mc = call_snp(panels['mouse_strains'], *scan['hits']['mouse_strains'])
+        res['host']['strain'] = mouse_strain_call(mc)
+    elif res['host'].get('species') == 'Mus musculus':
+        res['host']['strain'] = {'status': 'not checked', 'evidence': 'mouse strain panel not built'}
+    else:
+        res['host']['strain'] = {'status': 'not applicable',
+                                 'evidence': f"host {res['host'].get('species')}; mouse panel only"}
     if 'viruses' in panels:
         vi = call_containment(panels['viruses'], *scan['hits']['viruses'], scan['fragments'])
         vi['reads_per_million'] = {v: round(1e6 * n / max(1, scan['fragments']), 2) for v, n in vi['reads'].items()}
@@ -1471,6 +1480,188 @@ def construct_status(c: dict, fragments: int) -> dict:
     c['rule'] = (f'detected: >= {CONSTRUCT_MIN_READS} reads carrying >= 2 construct-specific k-mers; absence is '
                  'weak evidence (another codon variant, or a construct not expressed in this condition)')
     return c
+
+
+#: Mouse inbred strains: genotypes from the Mouse Genomes Project (Sanger / EBI, release 2021 v8, GRCm39,
+#: ftp.ebi.ac.uk/pub/databases/mousegenomes/REL-2112-v8-SNPs_Indels) read remotely with tabix. The panel is kept
+#: compact: SNPs inside well-expressed single-copy genes whose 31-mer window lies in one exon -- enforced by
+#: keeping only k-mers whose reference form is present in the Ensembl mouse cDNA, so no exon table is needed.
+#: C57BL/6J is the reference of that VCF and carries the reference allele everywhere by construction.
+MOUSE_VCF = ('https://ftp.ebi.ac.uk/pub/databases/mousegenomes/REL-2112-v8-SNPs_Indels/mgp_REL2021_snps.vcf.gz')
+MOUSE_GENES = ['Actb', 'Gapdh', 'Rpl13a', 'Rps18', 'B2m', 'Hprt', 'Pgk1', 'Ppia', 'Eef1a1', 'Ldha', 'Vim', 'Cd74',
+               'Lyz2', 'Sdha', 'Rplp0', 'Tuba1b', 'Hspa8', 'Eno1', 'Psmb2', 'Canx', 'Calr', 'Hnrnpa1', 'Myl6',
+               'Ncl', 'Npm1', 'Pabpc1', 'Rack1', 'Ran', 'Slc25a3', 'Tpt1', 'Ywhaz', 'Anxa2', 'Cfl1', 'Ezr', 'Gnb2',
+               'Atp5f1b', 'Serbp1', 'Ssb', 'Tbp', 'Ubc']
+#: Known structural markers, checked as coverage rather than as a SNP: C57BL/6J lacks Nnt exons 7-11 (so a
+#: B6J sample has no reads there while every other strain does), and C57BL/6N carries the Crb1 rd8 deletion.
+MOUSE_MARKERS = {'Nnt exons 7-11 (absent in C57BL/6J)': ('Nnt', 'deletion'),
+                 'Crb1 rd8 (C57BL/6N)': ('Crb1', 'deletion')}
+TABIX = os.path.expanduser('~/anaconda3/envs/parascape-chromatin/bin/tabix')
+MOUSE_MIN_SITES = 30
+
+
+def _mouse_gene_spans() -> dict:
+    """Gene -> (chromosome, start, end) from the Ensembl mouse cDNA headers (widest transcript span)."""
+    out = {}
+    for name, _seq in fasta_records(REFS / 'ME49_host' / 'Mus_musculus.GRCm39.cdna.all.fa.gz'):
+        m = re.search(r'gene_symbol:(\S+)', name)
+        c = re.search(r'chromosome:GRCm39:([^:]+):(\d+):(\d+)', name)
+        if not m or not c or m.group(1) not in MOUSE_GENES + [g for g, _k in MOUSE_MARKERS.values()]:
+            continue
+        g, chrom, a, b = m.group(1), c.group(1), int(c.group(2)), int(c.group(3))
+        a, b = min(a, b), max(a, b)
+        if g in out:
+            o = out[g]
+            out[g] = (chrom, min(a, o[1]), max(b, o[2])) if o[0] == chrom else o
+        else:
+            out[g] = (chrom, a, b)
+    return out
+
+
+#: Mouse strain calls from RNA-seq sit on a noise floor: at ~850 sites called from few reads each, a true
+#: C57BL/6 sample differs from C57BL/6J at about 9.5 % of sites while unrelated strains differ at 13-49 %
+#: (measured 2026-12-08 on Melo et al. BMDM, SRR446922). So the read-out is the strain FAMILY -- every strain
+#: within one point of the closest -- not one strain: C57BL/6J and C57BL/6NJ differ at 0.04 % of these sites and
+#: cannot be told apart here. Inbred against outbred is a separate, robust signal: an inbred mouse is homozygous
+#: everywhere, an outbred stock (Swiss, CD-1) or an F1 carries two alleles at many sites.
+MOUSE_OUTBRED_HET = 0.15
+MOUSE_FAMILY_MARGIN = 0.2          # the closest must be this much below the median strain, relatively
+
+
+def mouse_strain_call(mc: dict) -> dict:
+    """Strain family, and inbred vs outbred, from the mouse SNP panel."""
+    dist = mc.get('distance') or {}
+    n = mc.get('informative_sites') or 0
+    out = {**mc, 'family': mc.get('within') or ([mc['closest']] if mc.get('closest') else []),
+           'rule': f'family = every strain within 1 point of the closest; outbred when more than '
+                   f'{MOUSE_OUTBRED_HET:.0%} of deep sites carry two alleles; the family is named only when the '
+                   f'closest is >= {MOUSE_FAMILY_MARGIN:.0%} below the median strain'}
+    if n < MOUSE_MIN_SITES or not dist:
+        return {**out, 'call': 'undetermined', 'status': 'undetermined',
+                'evidence': f'{n} informative sites (< {MOUSE_MIN_SITES})'}
+    ds = sorted(v['differs'] for v in dist.values())
+    closest, median = ds[0], ds[len(ds) // 2]
+    margin = (median - closest) / median if median else 0.0
+    het = mc.get('two_allele_fraction') or 0
+    out.update(closest_differs=closest, median_strain_differs=round(median, 4), relative_margin=round(margin, 3),
+               two_allele_fraction=het)
+    if het >= MOUSE_OUTBRED_HET:
+        return {**out, 'call': 'outbred or mixed', 'status': 'match',
+                'evidence': f'{het:.0%} of deep sites carry two alleles: an outbred stock (Swiss, CD-1), an F1 or '
+                            f'two mice mixed; closest inbred strain {mc.get("closest")} ({closest:.1%})'}
+    if margin < MOUSE_FAMILY_MARGIN:
+        return {**out, 'call': 'undetermined', 'status': 'undetermined',
+                'evidence': f'no strain family stands out (closest {closest:.1%}, median strain {median:.1%})'}
+    fam = out['family']
+    return {**out, 'call': 'strain family', 'status': 'match',
+            'evidence': f'homozygous ({het:.1%} two-allele sites) and closest to '
+                        f'{", ".join(fam[:4])}{" ..." if len(fam) > 4 else ""} '
+                        f'({closest:.1%} of {n} sites differ; median strain {median:.1%})'}
+
+
+def fetch_mouse_strains() -> dict:
+    """Strain genotypes at the panel genes (remote tabix on the Mouse Genomes Project VCF) and the reference
+    sequence of each gene span (Ensembl REST), both cached under the panel folder."""
+    spans = _mouse_gene_spans()
+    d = GENOMES / 'mouse'
+    d.mkdir(parents=True, exist_ok=True)
+    rec = {'vcf': MOUSE_VCF, 'release': 'Mouse Genomes Project REL-2112-v8 (GRCm39)', 'genes': {}}
+    for g, (chrom, a, b) in sorted(spans.items()):
+        vcf, fa = d / f'{g}.vcf', d / f'{g}.fa'
+        if not vcf.exists():
+            out = subprocess.run([TABIX, '-h', MOUSE_VCF, f'{chrom}:{a}-{b}'], capture_output=True, timeout=1200)
+            if out.returncode:
+                log(f'mouse {g}: tabix failed ({out.stderr.decode()[:120]})')
+                continue
+            vcf.write_bytes(out.stdout)
+        if not fa.exists():
+            seq = _get(f'https://rest.ensembl.org/sequence/region/mus_musculus/{chrom}:{a}..{b}'
+                       '?content-type=text/plain', timeout=180).decode().strip()
+            fa.write_text(f'>{g} {chrom}:{a}-{b}\n{seq}\n')
+            time.sleep(1)
+        rec['genes'][g] = {'chromosome': chrom, 'start': a, 'end': b, 'vcf': str(vcf), 'fasta': str(fa),
+                           'vcf_lines': sum(1 for _ in open(vcf) if not _.startswith('#'))}
+        log(f'mouse {g}: {rec["genes"][g]["vcf_lines"]} SNPs in {b - a + 1:,} bp')
+    _save_json(PANEL_DIR / 'mouse_sources.json', rec)
+    return rec
+
+
+def build_mouse_panel() -> dict:
+    """SNP k-mer panel over the mouse strains: for every biallelic SNP in the panel genes, the 31-mers spanning it
+    with the reference and the alternate base; a k-mer is kept only when its reference form occurs exactly once in
+    the mouse cDNA (so the window is exonic, unspliced and single copy) and never in the Toxoplasma or human
+    sequence. Each strain's allele comes from its genotype column (homozygous calls only -- inbred strains)."""
+    rec = json.loads((PANEL_DIR / 'mouse_sources.json').read_text())
+    cdna = REFS / 'ME49_host' / 'Mus_musculus.GRCm39.cdna.all.fa.gz'
+    strains, rows = None, []
+    for g, info in rec['genes'].items():
+        seq = ''.join(l.strip() for l in open(info['fasta']) if not l.startswith('>')).upper()
+        off = info['start']
+        for line in open(info['vcf']):
+            if line.startswith('##'):
+                continue
+            f = line.rstrip('\n').split('\t')
+            if line.startswith('#CHROM'):
+                strains = f[9:]
+                continue
+            pos, ref, alt = int(f[1]), f[3], f[4].split(',')[0]
+            if len(ref) != 1 or len(alt) != 1 or 'PASS' not in f[6]:
+                continue
+            i = pos - off
+            if i < K or i + K > len(seq) or seq[i] != ref:
+                continue
+            gts = []
+            for cell in f[9:]:
+                gt = cell.split(':')[0].replace('|', '/')
+                gts.append(0 if gt == '0/0' else 1 if gt == '1/1' else 4)   # 4 = not a homozygous call
+            rows.append({'gene': g, 'chromosome': info['chromosome'], 'pos': pos, 'ref': ref, 'alt': alt,
+                         'window': seq[i - K + 1:i + K], 'gts': gts})
+    log(f'mouse: {len(rows):,} biallelic PASS SNPs in {len(rec["genes"])} genes, {len(strains or [])} strains')
+    km, site, al = [], [], []
+    for si, r in enumerate(rows):
+        for allele, base in ((0, r['ref']), (1, r['alt'])):
+            w = r['window'][:K - 1] + base + r['window'][K:]
+            canon, valid, _f, cx = kmers(encode(w.encode()), lowcomplex=True)
+            keep = valid & cx
+            km.append(canon[keep]); site.append(np.full(int(keep.sum()), si, np.int32))
+            al.append(np.full(int(keep.sum()), allele, np.uint8))
+    km, site, al = np.concatenate(km), np.concatenate(site), np.concatenate(al)
+    o = np.argsort(km)
+    km, site, al = km[o], site[o], al[o]
+    u, first, cnt = np.unique(km, return_index=True, return_counts=True)
+    keep = np.isin(np.arange(len(km)), first[cnt == 1])
+    km, site, al = km[keep], site[keep], al[keep]
+    in_cdna = _present_in(km, [cdna])
+    ref_ok = in_cdna | (al == 1)                                 # the alternate form is absent from the reference
+    km, site, al = km[ref_ok], site[ref_ok], al[ref_ok]
+    # a site is usable only when its reference k-mer was found in the cDNA (exonic, annotated)
+    good = {int(x) for x in site[(al == 0) & _present_in(km, [cdna])]}
+    keep2 = np.array([int(x) in good for x in site])
+    km, site, al = km[keep2], site[keep2], al[keep2]
+    used = sorted(good)
+    remap = {s: i for i, s in enumerate(used)}
+    site = np.array([remap[int(x)] for x in site], np.int32)
+    # C57BL/6J is the VCF's reference and has no genotype column: it carries the reference allele at every site,
+    # so it is added as a column of its own -- without it a B6J sample matches no listed strain and is called mixed.
+    strains = ['C57BL_6J (reference)'] + list(strains)
+    alleles = np.full((len(used), len(strains)), 4, np.uint8)
+    for i, s in enumerate(used):
+        alleles[i] = [0] + rows[s]['gts']
+    meta = {'kind': 'snp', 'k': K, 'strains': strains, 'n_sites': len(used), 'n_kmers': int(len(km)),
+            'organism': 'Mus musculus', 'release': rec['release'], 'vcf': rec['vcf'],
+            'genes': sorted({rows[s]['gene'] for s in used}),
+            'genes_rule': 'well-expressed single-copy mouse genes; only SNPs whose reference 31-mer occurs in the '
+                          'Ensembl mouse cDNA (exonic, unspliced, single copy)',
+            'reference_strain': 'C57BL/6J (the VCF reference: reference allele at every site by construction)',
+            'markers': MOUSE_MARKERS, 'built': time.strftime('%F %T'), 'version': VERSION}
+    np.savez_compressed(PANEL_DIR / 'mouse_strains.npz', kmer=km, site=site, allele=al,
+                        site_key=np.array([rows[s]['pos'] for s in used], np.int64), site_alleles=alleles,
+                        site_gene=np.array([MOUSE_GENES.index(rows[s]['gene']) if rows[s]['gene'] in MOUSE_GENES
+                                            else -1 for s in used], np.int32),
+                        genes=np.array(sorted({rows[s]['gene'] for s in used})), meta=json.dumps(meta))
+    _save_json(PANEL_DIR / 'mouse_strains.json', meta)
+    log(f'mouse_strains: {len(used):,} sites, {len(km):,} k-mers, {len(strains)} strains')
+    return meta
 
 
 # ------------------------------------------------------------------------------------------------ variant probes
@@ -1837,6 +2028,18 @@ def add_confidence(res: dict) -> dict:
         llr = d1 * n * math.log(d1 / d2) + (n - d1 * n) * math.log((1 - d1) / (1 - d2)) if d2 > d1 else 0.0
         ms['confidence'] = round(1 / (1 + math.exp(-min(llr, 50))), 3)
         ms['confidence_basis'] = 'evidence only (no labelled mycoplasma strains): likelihood ratio closest vs runner-up'
+    ms_ = (h.get('strain') or {})
+    if ms_.get('call') in ('strain family', 'outbred or mixed'):
+        ev = min(1.0, (ms_.get('relative_margin') or 0) / MOUSE_FAMILY_MARGIN) if ms_['call'] == 'strain family' \
+            else _share_at_least(int((ms_.get('two_allele_fraction') or 0) * (ms_.get('deep_sites') or 0)),
+                                 ms_.get('deep_sites') or 1, MOUSE_OUTBRED_HET)
+        ms_['confidence'], ms_['confidence_basis'] = _cap(ev, 'mouse_strain', cal)
+    if ms_.get('call') == 'strain':
+        n, d1 = ms_.get('informative_sites') or 0, max(float(ms_.get('closest_differs') or 0), 0.001)
+        d2 = float(ms_.get('runner_up_differs') or 0.5)
+        llr = d1 * n * math.log(d1 / d2) + (n - d1 * n) * math.log((1 - d1) / (1 - d2)) if d2 > d1 else 0.0
+        ev = 1 / (1 + math.exp(-min(llr, 50)))
+        ms_['confidence'], ms_['confidence_basis'] = _cap(ev, 'mouse_strain', cal)
     mi = res.get('mixed_infection') or {}
     if mi.get('call') in ('mixed', 'single'):
         deep, two = mi.get('deep_sites') or 0, mi.get('two_allele_sites') or 0
@@ -2044,6 +2247,10 @@ def summary(res: dict) -> dict:
         'virus_rpm': ';'.join(f'{k}={v}' for k, v in (res.get('viruses', {}).get('reads_per_million') or {}).items()),
         'host_species': res.get('host', {}).get('species', ''), 'host_status': res.get('host', {}).get('status', ''),
         'host_sex': res.get('host', {}).get('sex', ''),
+        'mouse_strain': (','.join((res.get('host', {}).get('strain') or {}).get('family') or [])
+                         if (res.get('host', {}).get('strain') or {}).get('call') == 'strain family'
+                         else (res.get('host', {}).get('strain') or {}).get('call', '')),
+        'mouse_strain_sites': (res.get('host', {}).get('strain') or {}).get('informative_sites', ''),
         'reads_sampled': res.get('reads_sampled', ''),
         'strain_confidence': st.get('confidence', ''), 'species_confidence': sp.get('confidence', ''),
         'host_confidence': res.get('host', {}).get('confidence', ''),
@@ -2422,6 +2629,8 @@ def main(argv=None) -> int:
     sub.add_parser('build-myco-strains')
     sub.add_parser('annotate-myco-panel')
     sub.add_parser('build-variants')
+    sub.add_parser('fetch-mouse')
+    sub.add_parser('build-mouse')
     sub.add_parser('fetch-constructs')
     sub.add_parser('build-constructs')
     sub.add_parser('table')
@@ -2431,6 +2640,10 @@ def main(argv=None) -> int:
         fetch(a.kind)
     elif a.cmd == 'fetch-myco-strains':
         fetch_myco_strains()
+    elif a.cmd == 'fetch-mouse':
+        fetch_mouse_strains()
+    elif a.cmd == 'build-mouse':
+        build_mouse_panel()
     elif a.cmd == 'fetch-constructs':
         fetch_constructs()
     elif a.cmd == 'build-constructs':
