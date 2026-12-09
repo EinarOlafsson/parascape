@@ -106,7 +106,7 @@ def fastest_transport(url: str) -> str:
 DOWNLOAD_FLOOR_S = 1800
 DOWNLOAD_FLOOR_SPEED = 0.2e6
 #: Attempts that may time out before the file is given up and recorded as failed.
-MAX_DOWNLOAD_TIMEOUTS = 3
+MAX_FILE_ATTEMPTS = 6
 
 
 class DownloadTimeout(Exception):
@@ -134,7 +134,9 @@ def fetch(url: str, dest: Path, size: int) -> None:
     part = dest.with_suffix(dest.suffix + '.part')
     ftp = ftp_form(url) if TRANSPORT['choice'] == 'ftp' else url
     deadline = download_deadline(size)
-    timeouts = 0
+    failures = 0
+    began = time.time()
+    budget = 3 * deadline + 3600       # total time allowed for one file, all attempts and waits
     flip = False                      # after a timeout, the next attempt uses the other transport
     for attempt in range(len(RETRY_WAITS) + 1):
         try:
@@ -168,26 +170,22 @@ def fetch(url: str, dest: Path, size: int) -> None:
                 raise IOError(f'{dest.name}: {part.stat().st_size} bytes, declared {size}')
             part.replace(dest)
             return
-        except subprocess.TimeoutExpired:
-            # Stalled past the deadline (the child was killed by subprocess.run): keep the partial file, retry
-            # over the other transport, give up after MAX_DOWNLOAD_TIMEOUTS.
-            timeouts += 1
-            flip = not flip
-            print(f'download timeout {timeouts}/{MAX_DOWNLOAD_TIMEOUTS}: {dest.name} after {int(deadline)} s', flush=True)
-            if timeouts >= MAX_DOWNLOAD_TIMEOUTS or attempt == len(RETRY_WAITS):
-                raise DownloadTimeout(f'download timed out {timeouts} times (deadline {int(deadline)} s each)')
-            time.sleep(RETRY_WAITS[attempt])
-        except subprocess.CalledProcessError:
-            # A transport failure: keep the partial file so the next attempt resumes instead of restarting.
-            if attempt == len(RETRY_WAITS):
-                raise
-            time.sleep(RETRY_WAITS[attempt])
-        except Exception:
-            # Anything else (a wrong size, a truncated plain download) leaves a file that cannot be trusted.
-            part.unlink(missing_ok=True)
-            if attempt == len(RETRY_WAITS):
-                raise
-            time.sleep(RETRY_WAITS[attempt])
+        except Exception as error:
+            # EVERY failed attempt counts (deadline, socket timeout, non-zero exit, wrong size, anything else)
+            # toward one cap per file, with a bounded total time; then the file is given up (instruction 104).
+            failures += 1
+            reason = (f'deadline {int(deadline)} s' if isinstance(error, subprocess.TimeoutExpired)
+                      else f'{type(error).__name__}: {error}')
+            print(f'download attempt {failures}/{MAX_FILE_ATTEMPTS} failed: {dest.name} via {source[:40]}: {reason}',
+                  flush=True)
+            if isinstance(error, subprocess.TimeoutExpired):
+                flip = not flip                 # stalled: try the other transport next
+            if not isinstance(error, (subprocess.CalledProcessError, subprocess.TimeoutExpired)):
+                part.unlink(missing_ok=True)    # a wrong size or truncated plain download cannot be trusted
+            left = budget - (time.time() - began)
+            if failures >= MAX_FILE_ATTEMPTS or left <= 0 or attempt == len(RETRY_WAITS):
+                raise DownloadTimeout(f'download failed after {failures} attempts ({reason})')
+            time.sleep(min(RETRY_WAITS[attempt], max(left, 0)))
 
 
 def acquisition(mzml: Path) -> dict:

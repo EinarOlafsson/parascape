@@ -44,7 +44,7 @@ def test_a_transfer_that_never_returns_times_out_and_is_given_up(monkeypatch, tm
     (tmp_path / "aria2c").write_text("")
     with pytest.raises(ms.DownloadTimeout):
         ms.fetch("https://ftp.pride.ebi.ac.uk/x.raw", tmp_path / "x.raw", 1000)
-    assert len(calls) == ms.MAX_DOWNLOAD_TIMEOUTS and all(c == ms.download_deadline(1000) for c in calls)
+    assert len(calls) == ms.MAX_FILE_ATTEMPTS and all(c == ms.download_deadline(1000) for c in calls)
 
 
 def _serve(slow):
@@ -81,3 +81,18 @@ def test_urllib_copy_is_killed_at_the_deadline_even_when_the_server_stalls(tmp_p
         ms._urllib_copy(url, tmp_path / "x.part", 3)
     assert time.time() - t0 < 10
     srv.close()
+
+
+def test_every_kind_of_failure_counts_toward_the_cap(monkeypatch, tmp_path):
+    calls = []
+
+    def die(cmd, **kw):
+        calls.append(1)
+        raise OSError("The read operation timed out")
+
+    monkeypatch.setattr(ms.subprocess, "run", die)
+    monkeypatch.setattr(ms.time, "sleep", lambda s: None)
+    monkeypatch.setattr(ms, "BIN", tmp_path)
+    with pytest.raises(ms.DownloadTimeout):
+        ms.fetch("https://ftp.pride.ebi.ac.uk/x.raw", tmp_path / "x.raw", 1000)
+    assert len(calls) == ms.MAX_FILE_ATTEMPTS
