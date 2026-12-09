@@ -305,7 +305,9 @@ class BenchmarkContext:
 
     (Was `scripts/infer_bench/cluster_fig_v2.Ctx`.)"""
 
-    def __init__(self, log=print, extra_rna: bool = False):
+    def __init__(self, log=print, extra_rna: bool = False, exclude_runs=()):
+        """exclude_runs: RNA-seq run accessions left out of the RNA views before the run QC (instruction 129,
+        `qc_exclusion`); studies then under the passing-run minimum drop out by the usual rule."""
         from . import cluster_all as CA
         from . import expression_views as EV
         self.CA, self.EV, self.log = CA, EV, log
@@ -321,6 +323,11 @@ class BenchmarkContext:
             self.drop |= set(exclusions(L[name][2], allviews))
         rna = os.path.join(rel, "rnaseq")
         M, R = EV.load_runs(rna, log=log)
+        if len(exclude_runs):
+            gone = R["run"].astype(str).isin(set(map(str, exclude_runs)))
+            log(f"runs excluded: {int(gone.sum())} of {len(R)} ({R.loc[gone, 'study'].nunique()} studies touched)")
+            R = R[~gone]
+            M = M[list(R.index)]
         self.R = EV.qc(M, R)
         self.C, self.cond = EV.condition_means(M, self.R)
         self.gf = EV.gene_filter(self.C, self.cond)

@@ -1,0 +1,299 @@
+"""Precomputed QC-exclusion sets of the network page (instruction 129): for every combination of the View > Data
+quality exclusions (`parascape.qc_exclusion`), the default clustering and map recomputed with the flagged
+RNA-seq runs left out of the RNA views (other data types unchanged; a study left under the passing-run
+minimum drops out by the usual rule, `expression_views.qc`).
+
+Same recipe as the page default (cluster figure v14, `scripts/infer_bench/v14_compute.py`):
+  clustering   `infer_benchmark.BenchmarkContext(exclude_runs=...).run(0, read=True)` = `cluster_all.cluster_all`
+               with the chosen strategy (Leiden-CPM 0.005, k 15, whitened, consensus of 5 seeds, seed 0)
+  map          `cluster_search.profile_inputs` of the weighted blocks -> d_top50 -> `cluster_search.embed_map`
+               UMAP (n_neighbors 30, min_dist 0.1), the map `cluster_search.choose_map` chose (nodes x / y)
+  names        as v14: `cluster_search.cluster_names` (E24 labels), else `cluster_evidence.cluster_theme_name`
+  inference    in the browser from the clustering (site_inference.js), as for every clustering on the page
+
+Stages (each a separate process so the chain can cap and pace them):
+  plan   --organism tg --out DIR            run list of the RNA snapshot + flags + key -> canonical key (aliases)
+  one    --organism tg --out DIR --key K    one combination -> DIR/<slug>/{clustering,map}.json.gz + stats.json
+  index  --organism tg --out DIR            DIR/index.json (the page format of 129; aliases share files)
+
+Files follow the KEY FORMAT in instructions/open/129: index at assets/sealed/qc_sets/index.json, paths
+relative to assets/sealed.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import gzip
+import json
+import os
+import pickle
+import re
+import sys
+import time
+
+import numpy as np
+import pandas as pd
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, HERE)
+
+#: the environment the page default (paper clustering, cluster_fig_v14 / E24) was computed in
+#: (redraw_2026_12_05/env_paper.sh; package defaults give 8,064 genes and ARI 0.41 -- the item-101 TRAP)
+PAPER_ENV = {"PARASCAPE_CACHE": "/media/carruthers/mnt1/parascape_data/data-0.0.13.1-hostslots",
+             "PARASCAPE_SELECT": "/media/carruthers/mnt2/parascape/infer_bench/cluster_all_select_curated_2026_12_01",
+             "PARASCAPE_DECISIONS": "/media/carruthers/mnt2/parascape/controls_curation/"
+                                    "contrast_reference_decisions_curated.tsv"}
+for _k, _v in PAPER_ENV.items():
+    os.environ.setdefault(_k, _v)
+
+from parascape import qc_exclusion as Q  # noqa: E402
+
+V14 = "/media/carruthers/mnt2/parascape/cluster_fig_v14"
+E24 = "/media/carruthers/mnt2/parascape/infer_bench/E24_v14_2026_12_02/run"
+#: the page default clustering and map (assets/sealed paths) that a set changing nothing points at
+DEFAULT_FILES = ("clusterings/parascape.json.gz", "maps/d_top50__UMAP__n_neighbors30_min_dist0.1.json.gz")
+MAP = ("d_top50", "UMAP", {"n_neighbors": 30, "min_dist": 0.1})
+IDENTITY = os.path.join(ROOT, "parascape", "data", "toxodb_identity.tsv")
+
+
+def log(m):
+    print(f"[{time.strftime('%H:%M:%S')}] {m}", flush=True)
+
+
+def snapshot_runs() -> tuple:
+    """(log2 TPM genes x runs, run table) of the release RNA snapshot (the runs the RNA views are built from)."""
+    from parascape import expression_views as EV
+    from parascape import infer_benchmark as IB
+    return EV.load_runs(os.path.join(IB.release_dir(), "rnaseq"), log=log)
+
+
+def stage_plan(out: str, organism: str) -> dict:
+    from parascape import expression_views as EV
+    M, R = snapshot_runs()
+    table = Q.read_table(organism=organism)
+    flags = Q.flags_for(R["run"].astype(str), table)
+    memo = {}
+
+    def passing(ex):
+        """The runs still passing the RNA run QC (the only runs the RNA views read) without `ex`."""
+        if ex not in memo:
+            R2 = R[~R["run"].astype(str).isin(ex)]
+            q = EV.qc(M[list(R2.index)], R2)
+            memo[ex] = frozenset(q.index[q["pass"]])
+        return memo[ex]
+    can = Q.canonical(flags, effect=passing)
+    plan = {"organism": organism, "lowconf_threshold": Q.LOWCONF_THRESHOLD, "runs": int(len(R)),
+            "studies": int(R["study"].nunique()), "table_rows": len(table),
+            "flag_counts": {n: sum(1 for f in flags.values() if n in f) for n in Q.NAMES},
+            "alias_rule": "same RNA runs passing QC as a smaller combination (BenchmarkContext reads only those)",
+            "canonical": can, "compute": sorted(set(can.values()), key=lambda k: (k.count("+") + bool(k), k)),
+            "flags": {r: sorted(f) for r, f in flags.items() if f},
+            "study_of": dict(zip(R["run"].astype(str), R["study"].astype(str)))}
+    json.dump(plan, open(os.path.join(out, "plan.json"), "w"), indent=0)
+    log(f"{plan['runs']} runs, flags {plan['flag_counts']}; {len(plan['compute'])} of {len(can)} combinations to compute")
+    return plan
+
+
+def map_xy(Y: np.ndarray, at: np.ndarray, n: int) -> tuple:
+    """A 2-D map placed into the page gene order, rescaled to 0-1000 as build_site_inference.grid_maps does."""
+    ok = np.isfinite(Y).all(axis=1)
+    lo, span = Y[ok].min(axis=0), max(float(np.ptp(Y[ok], axis=0).max()), 1e-12)
+    Y = (Y - lo) / span * 1000.0
+    x, y = [None] * n, [None] * n
+    for j, i in enumerate(at):
+        if i >= 0 and np.isfinite(Y[j]).all():
+            x[i], y[i] = round(float(Y[j, 0]), 3), round(float(Y[j, 1]), 3)
+    return x, y
+
+
+def align_to_default(Y: np.ndarray, genes: list) -> tuple:
+    """The map rotated / reflected / scaled / shifted onto the page default map (E24 best map) over the genes
+    both place (orthogonal Procrustes), so switching sets on the page does not flip or spin the picture.
+    UMAP is not bit-reproducible across machines / library builds (rerunning the E24 input itself gives a
+    Procrustes disparity of 0.35), so the alignment is part of the recipe. Returns (aligned map, disparity)."""
+    from scipy.linalg import orthogonal_procrustes
+    meta = pickle.load(open(os.path.join(E24, "meta.pkl"), "rb"))
+    best = json.load(open(os.path.join(E24, "results.json")))["best_map"]
+    R0 = np.load(os.path.join(E24, "maps", best + ".npy")).astype(float)
+    ref = dict(zip([str(g) for g in np.asarray(meta["ids"])[np.asarray(meta["rows"])]], R0))
+    j = [i for i, g in enumerate(genes) if g in ref and np.isfinite(Y[i]).all()]
+    A, B = Y[j], np.array([ref[genes[i]] for i in j])
+    ma, mb = A.mean(0), B.mean(0)
+    A0, B0 = A - ma, B - mb
+    na, nb = np.linalg.norm(A0), np.linalg.norm(B0)
+    Rm, sc = orthogonal_procrustes(A0 / na, B0 / nb)
+    disparity = float(((A0 / na @ Rm * sc - B0 / nb) ** 2).sum())
+    return (Y - ma) / na @ Rm * sc * nb + mb, round(disparity, 4)
+
+
+def cluster_names(part, ids, res) -> dict:
+    """v14 naming: most enriched known label (E24 labels), else a theme from the members."""
+    from parascape import cluster_evidence as CE
+    from parascape import cluster_search as CS
+    meta = pickle.load(open(os.path.join(E24, "meta.pkl"), "rb"))
+    pos = {g: i for i, g in enumerate(ids)}
+    m2n = np.array([pos.get(g, -1) for g in meta["ids"]])
+
+    def to_nodes(arr, fill=None):
+        o = np.full(len(ids), fill, dtype=object)
+        ok = m2n >= 0
+        o[m2n[ok]] = np.asarray(arr, object)[ok]
+        return o
+    labels = {k: to_nodes(np.asarray(v[0], object)) for k, v in meta["labels"].items()}
+    hyp = to_nodes(meta["hyp"], False).astype(bool)
+    known = CS.cluster_names(part, labels)
+    idt = pd.read_csv(IDENTITY, sep="\t").drop_duplicates("gene_id").set_index("gene_id")
+    prod = pd.Series(ids).map(idt["product"]).to_numpy()
+    tab = res.table.set_index("cluster")
+    rows = []
+    for k, nm in known.items():
+        m = part == k
+        if nm == f"cluster {k}":
+            drv = [re.sub(r"\s*\([\d.]+x\)$", "", x.strip()) for x in str(tab.loc[k, "driven by"]).split(",")
+                   if x.strip()] if k in tab.index else []
+            nm = CE.cluster_theme_name(prod[m], hyp[m], drv)
+        rows.append({"cluster": int(k), "name": nm, "genes": int(m.sum())})
+    N = pd.DataFrame(rows)
+    dup = N["name"].duplicated(keep=False)
+    N["unique_name"] = N["name"]
+    N.loc[dup, "unique_name"] = N.loc[dup].apply(lambda r: f"{r['name']}, {r['genes']} genes", axis=1)
+    return {str(int(c)): n for c, n in zip(N["cluster"], N["unique_name"])}
+
+
+def default_partition(ids) -> np.ndarray:
+    g = pd.read_csv(os.path.join(V14, "data", "genes.csv")).set_index("gene_id")["cluster"]
+    return g.reindex(ids).fillna(-1).astype(int).to_numpy()
+
+
+def stage_one(out: str, organism: str, k: str) -> dict:
+    from sklearn.metrics import adjusted_rand_score
+    from parascape import cluster_search as CS
+    from parascape.infer_benchmark import BenchmarkContext
+    plan = json.load(open(os.path.join(out, "plan.json")))
+    active = Q.parse_key(k)
+    flags = {r: set(f) for r, f in plan["flags"].items()}
+    gone = sorted(Q.excluded(flags, active))
+    log(f"key '{k}': {len(gone)} runs to exclude")
+    t0 = time.time()
+    ctx = BenchmarkContext(log, exclude_runs=gone)
+    res = ctx.run(0, read=True)
+    ids = [str(g) for g in ctx.ids]
+    part = np.asarray(res.partition)
+    log(f"clustered {int((part >= 0).sum())} genes in {int(part.max() + 1)} clusters ({time.time() - t0:.0f} s)")
+    # the map: the v14 recipe on this profile
+    X, rows = CS.weighted_blocks(res.blocks, res.weights)
+    if not np.array_equal(np.asarray(rows), np.asarray(res.rows)):
+        raise AssertionError("weighted blocks cover other genes than the clustering")
+    inputs, _evr = CS.profile_inputs(X, np.asarray(res.embedding))
+    Y = CS.embed_map(inputs[MAP[0]].astype(np.float64), MAP[1], MAP[2])
+    Y, disparity = align_to_default(np.asarray(Y, float), [ids[i] for i in res.rows])
+    x, y = map_xy(Y, np.asarray(res.rows), len(ids))
+    log(f"map done ({time.time() - t0:.0f} s)")
+    names = cluster_names(part, ids, res)
+    sl = Q.slug(k)
+    d = os.path.join(out, sl)
+    os.makedirs(d, exist_ok=True)
+    meta = {"id": f"qc-{sl}", "name": "ParaScape clusters" + (f", QC exclusions: {k}" if k else ""),
+            "input": "ParaScape", "algorithm": "ParaScape", "input_name": "ParaScape", "algorithm_name": "ParaScape",
+            "setting": "paper settings, flagged RNA-seq runs excluded" if k else "paper settings",
+            "settings": "the paper clustering recipe (cluster figure v14) with the RNA-seq runs carrying the "
+                        f"active Data quality flags left out ({k or 'none'})", "default": False, "qc_key": k}
+    with gzip.open(os.path.join(d, "clustering.json.gz"), "wt") as fh:
+        json.dump({"meta": meta, "cl": part.tolist(), "names": names}, fh, separators=(",", ":"))
+    mmeta = {"id": f"qc-{sl}", "input": MAP[0], "input_name": "first 50 PCs", "method": MAP[1],
+             "setting": "neighbours 30, min. distance 0.1", "qc_key": k}
+    with gzip.open(os.path.join(d, "map.json.gz"), "wt") as fh:
+        json.dump({"meta": mmeta, "x": x, "y": y}, fh, separators=(",", ":"))
+    # what was excluded and what it changed
+    base = default_partition(ids)
+    both = (base >= 0) & (part >= 0)
+    study_of = plan["study_of"]
+    passing = set(ctx.R.loc[ctx.R["pass"], "study"])
+    all_studies = set(study_of.values())
+    sizes = pd.Series(part[part >= 0]).value_counts()
+    st = {"key": k, "runs_excluded": len(gone),
+          "studies_touched": len({study_of[r] for r in gone if r in study_of}),
+          "studies_fully_excluded": len({s for s in all_studies
+                                         if all(r in set(gone) for r, ss in study_of.items() if ss == s)}),
+          "rna_studies_passing": len(passing), "rna_runs_passing": int(ctx.R["pass"].sum()),
+          "rna_conditions": int(len(ctx.cond)), "genes_clustered": int((part >= 0).sum()),
+          "clusters": int(sizes.size), "largest": round(float(sizes.max() / max(1, (part >= 0).sum())), 3),
+          "ari_vs_default": round(float(adjusted_rand_score(base[both], part[both])), 4),
+          "genes_compared": int(both.sum()), "map_procrustes_disparity_vs_default": disparity, "seconds": round(time.time() - t0)}
+    json.dump(st, open(os.path.join(d, "stats.json"), "w"), indent=1)
+    log(json.dumps(st))
+    return st
+
+
+def stage_index(out: str, organism: str, include_none: bool) -> dict:
+    plan = json.load(open(os.path.join(out, "plan.json")))
+    base = None
+    if os.path.exists(os.path.join(out, "none", "stats.json")):
+        base = json.load(open(os.path.join(out, "none", "stats.json")))
+    flags = {r: set(f) for r, f in plan["flags"].items()}
+    by_study = {}
+    for r, st_ in plan["study_of"].items():
+        by_study.setdefault(st_, []).append(r)
+    sets, missing = {}, []
+    for k, c in plan["canonical"].items():
+        sp = os.path.join(out, Q.slug(c), "stats.json")
+        if not os.path.exists(sp):
+            missing.append(k)
+            continue
+        if k == "" and not include_none:
+            continue                              # the page default is this set
+        st = json.load(open(sp))
+        if c == "":                               # changes nothing the clustering reads: the page default files
+            files = {"clustering": DEFAULT_FILES[0], "map": DEFAULT_FILES[1]}
+        else:
+            files = {"clustering": f"qc_sets/{Q.slug(c)}/clustering.json.gz", "map": f"qc_sets/{Q.slug(c)}/map.json.gz"}
+        gone = Q.excluded(flags, Q.parse_key(k))           # this key's own runs (an alias may exclude more)
+        studies = {plan["study_of"][r] for r in gone}
+        full = {s for s in studies if all(r in gone for r in by_study[s])}
+        e = {**files,
+             "samples_excluded": len(gone), "studies_excluded": len(full), "studies_touched": len(studies),
+             "rna_runs_passing": st["rna_runs_passing"], "rna_studies_passing": st["rna_studies_passing"],
+             "genes_clustered": st["genes_clustered"], "clusters": st["clusters"],
+             "ari_vs_default": st["ari_vs_default"]}
+        if c != k:
+            e["alias_of"] = c
+        sets[k] = e
+    idx = {"lowconf_threshold": plan["lowconf_threshold"], "built": datetime.date.today().isoformat(),
+           "organism": organism, "names": list(Q.NAMES), "descriptions": Q.DESCRIPTION,
+           "rna_runs": plan["runs"], "rna_studies": plan["studies"], "flag_counts": plan["flag_counts"],
+           "recipe": "cluster figure v14 default (Leiden-CPM 0.005, k 15, whitened, consensus 5, seed 0; map UMAP "
+                     "30 neighbours, min. distance 0.1 on the first 50 PCs), flagged RNA-seq runs left out of the "
+                     "RNA views; other data types unchanged",
+           "baseline_check": None if base is None else {"ari_vs_default": base["ari_vs_default"]},
+           "not_built": missing, "sets": sets}
+    json.dump(idx, open(os.path.join(out, "index.json"), "w"), separators=(",", ":"))
+    log(f"index: {len(sets)} sets ({sum(1 for e in sets.values() if 'alias_of' in e)} aliases), "
+        f"{len(missing)} not built")
+    return idx
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("stage", choices=("plan", "one", "index"))
+    ap.add_argument("--organism", choices=("tg",), required=True,
+                    help="tg only: the Plasmodium page has no v14-style default clustering recipe yet")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--key", default=None)
+    ap.add_argument("--include-none", action="store_true", help="also list the '' set (the page default)")
+    a = ap.parse_args(argv)
+    os.makedirs(a.out, exist_ok=True)
+    if a.stage == "plan":
+        stage_plan(a.out, a.organism)
+    elif a.stage == "one":
+        if a.key is None:
+            raise SystemExit("one needs --key")
+        stage_one(a.out, a.organism, a.key)
+    else:
+        stage_index(a.out, a.organism, a.include_none)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
