@@ -120,6 +120,7 @@ whenever an action is completed, replacing its percentage with a green tick.
 
 | # | Task |
 |---|---|
+| 130 | [Next app = the web network page as software + own clustering](open/130_app_is_the_network_page.md) — **Einar 2026-12-08** · plan |
 | 129 | [Dataset panel: per-modality QC tabs, QC summary, exclusion setting](open/129_dataset_panel_qc_tabs_and_filter.md) — **Einar 2026-12-08** · building |
 | 128 | [AF3 structures missing from the site: recover + refold](open/128_af3_missing_structures.md) — **2026-12-07** · 139 recovered; 223 to refold |
 | 127 | [Every dataset linked to its publication](open/127_dataset_publications.md) — **Einar 2026-12-06** · resolving |
