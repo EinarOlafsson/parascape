@@ -41,6 +41,9 @@ DATASETS_JSON = "/media/carruthers/mnt3/claude/site-src/src/assets/data/parascap
 MS_DONE = "/nas_mnt/carruthers/Einar/parascape_omics/prepared_ms_uniform"
 MS_CURATED = os.path.join(ROOT, "parascape", "data", "ms_uniform", "ms_curated_projects.tsv")
 CHROM = "/media/carruthers/mnt2/parascape/chromatin_scratch"
+#: P. falciparum tier-1 store (instruction 109) and the page build's own reading of it
+PF_STORE = "/nas_mnt/carruthers/Einar/parascape_omics_plasmodium"
+PF_BUILD = "/media/carruthers/mnt2/parascape/plasmodium/site_build"
 
 #: registry kind -> modality row. Kinds not listed are reference annotations and are not counted.
 KIND = {
@@ -123,6 +126,48 @@ def tg_reprocessed(dj: dict) -> tuple:
     return rows, sub
 
 
+def pf_tier1() -> tuple:
+    """P. falciparum rows from the processed tier-1 store, counted as the page build reads them
+    (scripts/plasmodium/build_pf_tier1_views.py): ({row: [studies, samples]}, note)."""
+    rows = {}
+    st = {}
+    for f in glob.glob(os.path.join(PF_STORE, "rnaseq", "*", "*", "done.json")):
+        d = json.load(open(f))
+        if d.get("species") == "P. falciparum":
+            st[d["study"]] = st.get(d["study"], 0) + 1
+    if st:
+        rows["RNA-seq (reprocessed)"] = [len(st), sum(st.values())]
+    ms = {}
+    for f in glob.glob(os.path.join(PF_STORE, "prepared_ms_uniform", "*", "done.json")):
+        d = json.load(open(f))
+        if "/Pf3D7/" in str(d.get("fasta", "")):
+            ms[d.get("project") or os.path.basename(os.path.dirname(f))] = len(d.get("runs") or [])
+    if ms:
+        rows["Proteomics (MS, re-searched)"] = [len(ms), sum(ms.values())]
+    summ = os.path.join(PF_BUILD, "arrays", "summary.tsv")
+    if os.path.exists(summ):
+        ok = [r for r in csv.DictReader(open(summ), delimiter="\t") if r["status"] == "ok"]
+        rows["Microarray (GEO / ArrayExpress, read)"] = [len(ok), sum(int(r["n_samples"] or 0) for r in ok)]
+    n_st = n_run = 0
+    for t in glob.glob(os.path.join(PF_STORE, "chromatin", "PRJ*", "runs.tsv")):
+        if os.path.exists(os.path.join(os.path.dirname(t), "done.json")):
+            n_st += 1
+            n_run += max(0, sum(1 for _ in open(t)) - 1)
+    if n_st:
+        rows["Chromatin (ATAC-seq / ChIP-seq, realigned)"] = [n_st, n_run]
+    tab = os.path.join(PF_BUILD, "views", "tables.tsv")
+    if os.path.exists(tab):
+        ok = [r for r in csv.DictReader(open(tab), delimiter="\t") if r["status"] == "ok"]
+        if ok:
+            rows["Published gene tables (GEO supplements)"] = [len(ok), sum(int(float(r["columns"] or 0)) for r in ok)]
+    prog = json.load(open(os.path.join(PF_STORE, "progress.json")))
+    note = ("P. falciparum public datasets processed by ParaScape (tier-1 store read %s: %s of %s queued tier-1 "
+            "datasets of all Plasmodium species done, %s RNA-seq runs), plus the published tables of the 2026-11-18 "
+            "table. Rows count P. falciparum only; microarrays and gene tables count the studies whose genes could be "
+            "read." % (datetime.date.today().isoformat(), prog.get("done"), prog.get("queued"), prog.get("rna_runs_done")))
+    return rows, note
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--organism", choices=("tg", "pf"), required=True)
@@ -141,10 +186,12 @@ def main(argv=None) -> int:
                      % dj["meta"].get("built", "?"))
     else:
         rows, sub = registry_rows("Pf"), None
-        pf_rna = [x for x in dj["rna"] if x["organism"] == "P. falciparum"]
-        notes.append("First version: the P. falciparum table of 2026-11-18, built from published tables. "
-                     "Reprocessing of %d public RNA-seq studies (%d runs) from raw reads is in progress and "
-                     "not yet counted here." % (len(pf_rna), sum(int(x["runs"] or 0) for x in pf_rna)))
+        more, note = pf_tier1()
+        for k, v in more.items():
+            s = rows.setdefault(k, [0, 0])
+            s[0] += v[0]
+            s[1] += v[1]
+        notes.append(note)
     notes.append("Samples include controls; for published tables they are the value columns a dataset gives "
                  "(conditions and replicates), at least one per dataset. Studies count datasets, so a paper "
                  "with two modalities is counted twice.")

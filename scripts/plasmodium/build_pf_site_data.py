@@ -25,7 +25,7 @@ Written under --out (the site's protected/parascape-network-pf/assets):
                                 whitened embedding)
   sealed/site_inference.js, sealed/gene_set_search.js   copies of parascape/web (the tested JS)
 
-**The maps.** The default is the packaged layout of pf_graph.npz (UMAP, 3 components, recipe
+**The maps (until 2026-12-08).** The default was the packaged layout of pf_graph.npz (UMAP, 3 components, recipe
 `balanced-display` in its layout_metadata), shown on its first two principal axes -- a rotation of
 that layout, nothing refitted. The alternative refits the SAME recipe with two components
 (`embedding.embed`), because a 3-D layout seen flat lets clusters overlap.
@@ -46,6 +46,18 @@ consensus), no extra views (no protein-language or 3Di files exist for P. falcip
 table's published expression columns. The columns the labels are read from are excluded so a label
 is never its own input: lopit_pf_svm_score, the P. berghei transfer columns and n_tm.
 
+**2026-12-08 refresh (Einar: "that sounds like a good plan!").** The page is rebuilt from the processed tier-1
+store (/nas_mnt/carruthers/Einar/parascape_omics_plasmodium) through scripts/plasmodium/build_pf_tier1_views.py
+(--views): RNA-seq runs requantified here (against matched controls, "c", the cluster_all default; condition
+means centred within study, "b", for the studies with no control), the uniform MS re-search, GEO / ArrayExpress
+microarrays and published processed gene tables become views of cluster_all next to the table columns. As in
+cluster_all's default, the runs replace the published expression columns (the RNA-levels weight goes to the
+runs); protein amounts keep their E15 weight (0: on the gene card, not in the clusters); arrays and tables, views
+E15 did not test, take NEW_VIEW_WEIGHT. The consensus uses --consensus seeds (100 here: item 101 found the
+5-seed consensus unstable across seeds). The main map is a 2-D UMAP of the same whitened profile the clusters are
+made from; the alternative map is the 2026-11-18 table layout (published columns only), kept for comparison.
+Edges are still the 2026-11-18 layers of pf_graph.npz.
+
     python -I scripts/plasmodium/build_pf_site_data.py --out SITE/protected/parascape-network-pf/assets
 """
 from __future__ import annotations
@@ -64,7 +76,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, ROOT)
 
 from parascape import cluster_all as CA  # noqa: E402
-from parascape import embedding as EMB  # noqa: E402
 from parascape import site_inference as SI  # noqa: E402
 from scripts.site import build_site_inference as BSI  # noqa: E402
 
@@ -72,6 +83,7 @@ DATA = "/media/carruthers/mnt1/parascape_data/data-2026-11-18-slots"
 NODES = os.path.join(DATA, "pf_nodes.parquet")
 GRAPH = os.path.join(DATA, "pf_graph.npz")
 IDENTITY = os.path.join(DATA, "plasmodb_identity.tsv")
+VIEWS = "/media/carruthers/mnt2/parascape/plasmodium/site_build/views"
 
 #: Same split as scripts/build_network_browser_data.py; `struct` is resemblance for P. falciparum.
 STRONG = ("xlms", "ip_ms", "coexpression", "cotranslation", "comention")
@@ -133,6 +145,24 @@ CARD = [
      "note": "SNP counts across the sequenced strains in PlasmoDB."},
 ]
 
+#: Tier-1 store values on the gene card (build_pf_tier1_views.py); key -> kind.
+CARD_T1_KIND = {"rns": "int", "rnn": "int", "rnt": "f2", "msp": "int", "msa": "f2", "arn": "int"}
+CARD_T1_FIELD = {"rns": "rnaseq_studies_expressed", "rnn": "rnaseq_studies_measured", "rnt": "rnaseq_max_log2tpm",
+                 "msp": "ms_projects_detected", "msa": "ms_mean_log2_abundance", "arn": "array_studies_measured"}
+
+
+def CARD_T1(version: str) -> dict:
+    return {"h": "Reprocessed public data", "rows": [
+        ["RNA-seq studies, expressed", "rns", "int", " (a condition mean of TPM 1 or more)"],
+        ["RNA-seq studies, quantified", "rnn", "int", ""],
+        ["Highest condition mean", "rnt", "num", " log2(TPM + 1)"],
+        ["MS projects detecting it", "msp", "int", " (uniform re-search, unique peptides)"],
+        ["Mean MS abundance", "msa", "num", " (log2, median-centred per file)"],
+        ["Microarray studies measuring it", "arn", "int", ""]],
+        "note": ("Public P. falciparum datasets processed by ParaScape: RNA-seq requantified from raw reads (salmon, "
+                 "3D7 + human), MS re-searched uniformly (Sage), microarrays from GEO / ArrayExpress; " + version + ".")}
+
+
 EXPORT_TIER = {0: "not exported (ExportPred score below 1)", 1: "score 1 to 5", 2: "score 5 to 10",
                3: "exported (score 10 or more, the default)"}
 
@@ -166,18 +196,21 @@ def _pca2(xyz: np.ndarray) -> np.ndarray:
     return c @ vt[:2].T
 
 
-def maps(nodes: pd.DataFrame, g) -> tuple:
-    xyz = np.asarray(g["xyz"], float)
+def maps_new(emb: np.ndarray, rows: np.ndarray, g) -> tuple:
+    """(main map, alternative map, packaged layout metadata, recipe of the main map).
+
+    Main: a 2-D UMAP of the whitened profile the clusters are made from (cosine, the packaged recipe's neighbour
+    count and minimum distance, seed 0); genes outside the clustered rows are not placed. Alternative: the
+    2026-11-18 packaged layout (published table columns only) on its first two principal axes."""
+    import umap
     meta = json.loads(str(g["layout_metadata"]))
-    a = _pca2(xyz)
-    spec = EMB.EmbeddingSpec.from_dict({**meta["recipe"], "n_components": 2})
-    Y, _names, rows, X = EMB.embed(nodes, spec, log=print, return_matrix=True)[:4]
-    import hashlib
-    same = hashlib.sha256(np.ascontiguousarray(X).tobytes()).hexdigest() == meta.get("matrix_sha256")
-    print(f"refit matrix identical to the packaged layout's: {same}")
-    b = np.full((len(nodes), 2), np.nan)
-    b[np.asarray(rows)] = np.asarray(Y)[:, :2]
-    return a, b, meta, same
+    rec = meta["recipe"]
+    Y = umap.UMAP(n_components=2, n_neighbors=int(rec["n_neighbors"]), min_dist=float(rec["min_dist"]),
+                  metric="cosine", random_state=0).fit_transform(emb[rows])
+    a = np.full((len(emb), 2), np.nan)
+    a[rows] = Y
+    b = _pca2(np.asarray(g["xyz"], float))
+    return a, b, meta, {"n_neighbors": int(rec["n_neighbors"]), "min_dist": float(rec["min_dist"])}
 
 
 def labels(nodes: pd.DataFrame) -> tuple:
@@ -281,6 +314,62 @@ def network(g, genes: np.ndarray, top: int = 15) -> dict:
                  "shown but never scored.")}}
 
 
+def tier1_views(genes: np.ndarray, views_dir: str) -> tuple:
+    """({view: ExtraView}, {view: weight}, {view: columns}, manifest, per-gene card values) from build_pf_tier1_views."""
+    import pandas as _pd
+    man = json.load(open(os.path.join(views_dir, "manifest.json")))
+    idx = _pd.Index(genes)
+    extras, weights, ncols = {}, {}, {}
+
+    def load(name):
+        X = _pd.read_parquet(os.path.join(views_dir, f"{name}.parquet"))
+        sc_path = os.path.join(views_dir, f"{name}_scale.tsv")
+        sc = _pd.read_csv(sc_path, sep="\t", index_col=0)["scale"].reindex(X.columns).to_numpy(float) \
+            if os.path.exists(sc_path) else None
+        return X.reindex(idx), sc
+
+    # RNA-seq: contrasts against matched controls where a study has a control ("c", the default), and condition
+    # means centred within study for the studies that have none ("b"), so no requantified study is left out
+    C, sc_c = load("rna_c")
+    B, sc_b = load("rna_b")
+    with_c = {c.split("|", 1)[0] for c in C.columns}
+    keep_b = [i for i, c in enumerate(B.columns) if c.split("|", 1)[0] not in with_c]
+    if C.shape[1]:
+        extras["rna_contrasts"] = CA.ExtraView(C.to_numpy(np.float32), scale=sc_c, fill=True)
+        ncols["rna_contrasts"] = C.shape[1]
+    if keep_b:
+        extras["rna_centred"] = CA.ExtraView(B.iloc[:, keep_b].to_numpy(np.float32), scale=sc_b[keep_b], fill=True)
+        ncols["rna_centred"] = len(keep_b)
+    for v in ("rna_contrasts", "rna_centred"):
+        if v in extras:
+            weights[v] = CA.E15_WEIGHTS["transcript"]
+    weights["transcript"] = 0.0          # the runs replace the published expression columns (cluster_all default)
+    for name in ("arrays", "tables"):
+        if os.path.exists(os.path.join(views_dir, f"{name}.parquet")):
+            X, sc = load(name)
+            extras[name] = CA.ExtraView(X.to_numpy(np.float32), scale=sc, fill=True)
+            weights[name] = CA.NEW_VIEW_WEIGHT
+            ncols[name] = X.shape[1]
+    M = _pd.read_parquet(os.path.join(views_dir, "ms.parquet")).reindex(idx)
+    # protein amounts keep their E15 weight (0): shown on the gene card, not clustered. Named apart from the table's
+    # own protein_abundance view so neither replaces the other.
+    extras["ms_abundance"] = CA.ExtraView(M.to_numpy(np.float32), fill=True)
+    weights["ms_abundance"] = CA.E15_WEIGHTS["protein_abundance"]
+    ncols["ms_abundance"] = M.shape[1]
+
+    # gene-card values: in how many studies / projects a gene was measured or expressed
+    cond = _pd.read_parquet(os.path.join(views_dir, "rna_conditions.parquet")).reindex(idx)
+    study = _pd.Series([c.split("|", 1)[0] for c in cond.columns], index=cond.columns)
+    on = (cond >= np.log2(2.0)).T.groupby(study).any().T          # condition mean TPM >= 1 in any condition
+    seen = cond.notna().T.groupby(study).any().T
+    A, _ = load("arrays")
+    a_study = _pd.Series([c.split("|", 1)[0] for c in A.columns], index=A.columns)
+    card = {"rns": on.sum(axis=1).where(seen.any(axis=1)), "rnn": seen.sum(axis=1),
+            "rnt": cond.max(axis=1), "msp": M.notna().sum(axis=1), "msa": M.mean(axis=1),
+            "arn": A.notna().T.groupby(a_study).any().T.sum(axis=1)}
+    return extras, weights, ncols, man, card
+
+
 #: Columns a label is read from: kept out of the clustering so a label is never its own input.
 LABEL_SOURCES = ("lopit_pf_svm_score", "pb_transferred_growth_rate", "pb_transfer_confidence",
                  "pb_transferred_liver_log2fc", "n_tm")
@@ -304,6 +393,9 @@ def cluster_names(cl: np.ndarray, values: dict) -> dict:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", required=True)
+    ap.add_argument("--views", default=VIEWS, help="build_pf_tier1_views.py output folder")
+    ap.add_argument("--consensus", type=int, default=100,
+                    help="seeds of the consensus (cluster_all default 5; item 101: 5 seeds are unstable)")
     a = ap.parse_args(argv)
     sealed = os.path.join(a.out, "sealed")
     for d in (sealed, os.path.join(sealed, "clusterings")):
@@ -319,20 +411,27 @@ def main(argv=None) -> int:
     rows, values = labels(nodes)
     json.dump({"genes": len(genes), "labels": rows}, open(os.path.join(sealed, "labels.json"), "w"),
               separators=(",", ":"))
+    extras, weights, ncols, man, card = tier1_views(genes, a.views)
+    when = man.get("store_read", "?")
+    sp = man.get("store_progress", {})
+    version = (f"tier-1 store read {when} ({sp.get('done')} of {sp.get('queued')} queued tier-1 datasets processed)")
     index, default_cl, emb = [], None, None
     data_note = None
     for res, is_default in ((0.005, True), (0.0025, False), (0.01, False)):
-        r = CA.cluster_all(nodes, extras={}, expression=(), labels={}, shuffles=0, exclude=LABEL_SOURCES,
-                           method="leiden_cpm", resolution=res)
+        r = CA.cluster_all(nodes, extras=extras, weights=weights, expression=(), labels={}, shuffles=0,
+                           exclude=LABEL_SOURCES, method="leiden_cpm", resolution=res, consensus=a.consensus,
+                           log=lambda m: print("  " + m, flush=True))
         cl = np.asarray(r.partition, int).copy()
         # only proteins get calls: a non-coding gene (no protein length) is clustered but given no cluster here,
         # so the page never infers a signal peptide or a niche for an rRNA
         cl[nodes["length"].isna().to_numpy()] = -1
         used = [v for v in r.views if r.weights.get(v, 0) > 0]
-        cols = sum(len(r.views[v]) for v in used)
+        cols = sum(len(r.views[v]) or ncols.get(v, 0) for v in used)
+        names = {**CA.VIEW_NAMES, "arrays": "microarrays", "tables": "published gene tables"}
         data_note = (f"Data used: {cols} measured columns in {len(used)} kinds of information "
-                     f"({', '.join(CA.VIEW_NAMES.get(v, v) for v in used)}; cluster_all default weights). "
-                     "Other combinations: not yet available for Plasmodium.")
+                     f"({', '.join(names.get(v, v) for v in used)}; cluster_all default weights, the RNA-seq runs "
+                     f"in place of the published expression columns; MS protein amounts at weight 0, on the gene "
+                     f"card). P. falciparum {version}. Other combinations: not yet available for Plasmodium.")
         meta = {"id": "parascape" if is_default else f"all__leiden_cpm__k15__r{res}",
                 "name": "ParaScape clusters" if is_default else f"Leiden (CPM), all information, resolution {res}",
                 "input": "ParaScape" if is_default else "all", "algorithm": "ParaScape" if is_default else "leiden_cpm",
@@ -340,8 +439,8 @@ def main(argv=None) -> int:
                 "algorithm_name": "ParaScape" if is_default else "Leiden (CPM)",
                 "setting": f"ParaScape default: Leiden CPM, 15 neighbours, resolution {res}" if is_default
                 else f"15 neighbours, resolution {res}",
-                "settings": "cluster_all defaults (5-seed consensus), all P. falciparum information; "
-                            "non-coding genes are left out of the clusters, so nothing is inferred for them",
+                "settings": f"cluster_all defaults except a {a.consensus}-seed consensus (default 5), all P. falciparum "
+                            "information; non-coding genes are left out of the clusters, so nothing is inferred for them",
                 "default": is_default, "data_note": data_note,
                 "labels_among_inputs": ["stage (derived from the expression columns that are clustered)"]}
         index.append(BSI.write_clustering(sealed, cl, cluster_names(cl, values), meta, values, rows, check=True))
@@ -350,6 +449,10 @@ def main(argv=None) -> int:
             default_cl = cl
             emb = np.zeros((len(genes), r.embedding.shape[1]))
             emb[np.asarray(r.rows)] = r.embedding
+            emb_rows = np.asarray(r.rows)
+            print(json.dumps({"weights": {v: w for v, w in r.weights.items() if w > 0},
+                              "settings": {k: r.settings.get(k) for k in ("genes_clustered", "whitened_components")}},
+                             default=str), flush=True)
     json.dump(index, open(os.path.join(sealed, "clusterings", "index.json"), "w"), separators=(",", ":"))
 
     # most similar integrated profiles
@@ -365,7 +468,7 @@ def main(argv=None) -> int:
         shutil.copyfile(os.path.join(ROOT, "parascape", "web", f), os.path.join(sealed, f))
 
     # gene table
-    m1, m2, lmeta, same = maps(nodes, g)
+    m1, m2, lmeta, rec1 = maps_new(emb, emb_rows, g)
     cols = {"ids": genes.tolist(), "n": [], "p": [], "x": [], "y": [], "x2": [], "y2": [], "k": []}
     for key, _kind in FIELDS.values():
         cols[key] = []
@@ -376,8 +479,9 @@ def main(argv=None) -> int:
         pr = ident["product"].get(gid)
         pr = pr if isinstance(pr, str) else getattr(r, "product")
         cols["p"].append(pr if isinstance(pr, str) else None)
-        cols["x"].append(round(float(m1[i, 0]), 3))
-        cols["y"].append(round(float(m1[i, 1]), 3))
+        ok1 = np.isfinite(m1[i]).all()
+        cols["x"].append(round(float(m1[i, 0]), 3) if ok1 else None)
+        cols["y"].append(round(float(m1[i, 1]), 3) if ok1 else None)
         ok = np.isfinite(m2[i]).all()
         cols["x2"].append(round(float(m2[i, 0]), 3) if ok else None)
         cols["y2"].append(round(float(m2[i, 1]), 3) if ok else None)
@@ -389,20 +493,27 @@ def main(argv=None) -> int:
             if key == "ipr" and v:
                 v = ";".join(dict.fromkeys(x.strip() for x in v.split(";") if x.strip()))
             cols[key].append(v)
+    # tier-1 gene-card values
+    for key, kind in CARD_T1_KIND.items():
+        v = card[key].to_numpy()
+        cols[key] = [_clean(x, kind) for x in v]
     rec = lmeta["recipe"]
     out = {"cols": cols, "meta": {
-        "genes": len(genes), "on_map": len(genes), "on_map2": int(np.isfinite(m2).all(axis=1).sum()),
+        "genes": len(genes), "on_map": int(np.isfinite(m1).all(axis=1).sum()),
+        "on_map2": int(np.isfinite(m2).all(axis=1).sum()),
         "clusters": int(len(np.unique(default_cl[default_cl >= 0]))),
-        "map": "pf_graph.npz packaged layout (UMAP, 3 components, balanced-display), first two principal axes",
-        "map2": "the same recipe refitted with 2 components" + ("" if same else " (matrix rebuilt; differs from the packaged one)"),
-        "map_name": f"ParaScape map: packaged 3-D UMAP ({rec['n_neighbors']} neighbours), seen on its two main axes",
-        "map2_name": f"UMAP refitted in 2-D, same recipe ({rec['n_neighbors']} neighbours, min. distance {rec['min_dist']})",
-        "map_desc": (f"ParaScape map: the packaged 3-D UMAP of {len(lmeta['features'])} measurements (recipe "
-                     f"balanced-display, {rec['n_neighbors']} neighbours, minimum distance {rec['min_dist']}, robust "
-                     "scaling, missing values at the median), seen on its two main axes"),
-        "map2_desc": f"UMAP refitted in two dimensions with the same recipe and {rec['n_neighbors']} neighbours",
-        "card": CARD, "export_tier": {str(k): v for k, v in EXPORT_TIER.items()},
-        "fields": {k: c for c, (k, _kind) in FIELDS.items()}}}
+        "data_version": version, "views": ncols, "weights": {v: w for v, w in weights.items()},
+        "map": "2-D UMAP of the whitened cluster_all profile (cosine), the clusters' own input",
+        "map2": "pf_graph.npz packaged layout of 2026-11-18 (published table columns only), first two principal axes",
+        "map_name": f"ParaScape map: UMAP of all information ({rec1['n_neighbors']} neighbours)",
+        "map2_name": "Table map of 2026-11-18 (published columns only)",
+        "map_desc": (f"ParaScape map: a 2-D UMAP ({rec1['n_neighbors']} neighbours, minimum distance "
+                     f"{rec1['min_dist']}, cosine) of the same whitened profile the clusters are made from: the "
+                     f"2026-11-18 table columns plus the {version}"),
+        "map2_desc": (f"The packaged 3-D UMAP of the 2026-11-18 table ({len(lmeta['features'])} published measurements, "
+                      f"{rec['n_neighbors']} neighbours) seen on its two main axes, kept for comparison"),
+        "card": CARD + [CARD_T1(version)], "export_tier": {str(k): v for k, v in EXPORT_TIER.items()},
+        "fields": {**{k: c for c, (k, _kind) in FIELDS.items()}, **CARD_T1_FIELD}}}
     # gzipped and under sealed/, like the clusterings (the T. gondii page ships these two plain)
     with gzip.open(os.path.join(sealed, "nodes.json.gz"), "wt") as fh:
         json.dump(out, fh, separators=(",", ":"))

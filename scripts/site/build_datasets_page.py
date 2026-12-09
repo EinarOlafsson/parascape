@@ -215,6 +215,63 @@ def chromatin_and_rip(pm):
     return out
 
 
+PF_STORE = "/nas_mnt/carruthers/Einar/parascape_omics_plasmodium"
+PF_DISCOVERY = "/media/carruthers/mnt2/parascape/plasmodium/discovery/datasets.tsv"
+
+
+def pf_tier1(data, pm):
+    """P. falciparum studies processed in the Plasmodium tier-1 store (instruction 109), added to the rna,
+    proteomics and chromatin sections. Titles and PMIDs from the discovery table (the repository records it read),
+    then NCBI's link to PubMed; an RNA study already listed (the earlier P. falciparum batch quantified in the
+    Toxoplasma store) is updated, not repeated."""
+    import glob
+    disc = {}
+    for r in csv.DictReader(open(PF_DISCOVERY), delimiter="\t"):
+        for k in [r["accession"]] + [x for x in r.get("other_ids", "").split(";") if x]:
+            disc.setdefault(k, r)
+
+    def pmids(*accs):
+        for a in accs:
+            r = disc.get(a)
+            if r and r.get("pmid"):
+                return [p.strip() for p in r["pmid"].replace(",", ";").split(";") if p.strip()]
+        for a in accs:
+            got = pm.lookup(a) if a else []
+            if got:
+                return got
+        return []
+
+    runs = collections.Counter()
+    for f in glob.glob(os.path.join(PF_STORE, "rnaseq", "*", "*", "done.json")):
+        d = json.load(open(f))
+        if d.get("species") == "P. falciparum":
+            runs[d["study"]] += 1
+    have = {r.get("bioproject") or r["accession"]: r for r in data["rna"]}
+    for prj, n in sorted(runs.items()):
+        r = disc.get(prj, {})
+        gse = next((x for x in r.get("other_ids", "").split(";") if x.startswith("GSE")), None)
+        row = have.get(prj)
+        if row is not None:
+            row["runs"] = max(int(row.get("runs") or 0), n)
+            continue
+        data["rna"].append({"accession": gse or prj, "bioproject": prj, "data_url": links(gse or prj),
+                            "title": r.get("title", ""), "runs": n, "organism": "P. falciparum", "assay": "RNA-Seq",
+                            "pmids": pmids(prj, gse)})
+    for f in sorted(glob.glob(os.path.join(PF_STORE, "prepared_ms_uniform", "*", "done.json"))):
+        d = json.load(open(f))
+        if "/Pf3D7/" not in str(d.get("fasta", "")):
+            continue
+        acc = d.get("project") or os.path.basename(os.path.dirname(f))
+        r = disc.get(acc, {})
+        data["proteomics"].append({"accession": acc, "data_url": links(acc), "title": r.get("title", ""),
+                                   "organism": "Plasmodium falciparum", "status": "re-searched", "pmids": pmids(acc)})
+    for f in sorted(glob.glob(os.path.join(PF_STORE, "chromatin", "PRJ*", "done.json"))):
+        acc = os.path.basename(os.path.dirname(f))
+        data["chromatin"].append({"accession": acc, "data_url": links(acc), "assay": "ATAC-seq / ChIP-seq",
+                                  "organism": "P. falciparum", "pmids": pmids(acc)})
+    pm.save()
+
+
 RESOLVED = os.path.join(ROOT, "data", "dataset_publications_resolved.tsv")
 
 
@@ -280,6 +337,9 @@ def main(argv=None) -> int:
     data["rna"] = rna(cat, pm); pm.save(); print("rna studies", len(data["rna"]), flush=True)
     data["chromatin"] = chromatin_and_rip(pm); pm.save(); print("chromatin+rip", len(data["chromatin"]), flush=True)
     data["proteomics"] = proteomics(); print("proteomics", len(data["proteomics"]), flush=True)
+    pf_tier1(data, pm)
+    print("with P. falciparum tier 1: rna", len(data["rna"]), "proteomics", len(data["proteomics"]),
+          "chromatin", len(data["chromatin"]), flush=True)
     apply_resolved(data)
     n_pm = sum(1 for sec in data.values() for r in sec if r.get("pmids"))
     n = sum(len(sec) for sec in data.values())
