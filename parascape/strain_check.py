@@ -880,11 +880,13 @@ def call_snp(pnl: Panel, read: np.ndarray, row: np.ndarray) -> dict:
     called = covered & (share >= 0.8)
     deep = total >= 4
     second = np.sort(counts, 1)[:, -2]
-    het = deep & (second >= 0.2 * total)
+    het = deep & (second >= MIXED_SITE_MINOR * total)
+    minor = (second[het] / np.maximum(total[het], 1)) if het.any() else np.zeros(0)
     out = {'panel': pnl.path.name, 'sites_in_panel': int(len(total)), 'sites_covered': int(covered.sum()),
            'informative_sites': int(called.sum()), 'allele_reads': int(total.sum()),
            'two_allele_sites': int(het.sum()), 'deep_sites': int(deep.sum()),
-           'two_allele_fraction': round(float(het.sum() / max(1, deep.sum())), 4)}
+           'two_allele_fraction': round(float(het.sum() / max(1, deep.sum())), 4),
+           'minor_share_median': round(float(np.median(minor)), 4) if len(minor) else None}
     sa = d['site_alleles']
     dist = {}
     for si, s in enumerate(strains):
@@ -1343,6 +1345,8 @@ def _check_reads(fastq_paths, organism, run_dir, row, out, max_reads) -> dict:
         res['drug_alleles'] = {'status': 'not checked', 'evidence': 'pf_drug panel not built'}
     else:
         res['drug_alleles'] = {'status': 'not applicable'}
+    res['mixed_infection'] = (mixed_infection(res['strain'], sname) if sname and sname in panels
+                              else {'call': 'not applicable', 'evidence': f'no strain panel for {organism}'})
     res['library_facts'] = library_facts(run_dir, row, scan)
     res['mapping'] = mapping_rates(run_dir)
     sts = [res['species'].get('status'), res['strain'].get('status')]
@@ -1571,6 +1575,44 @@ def call_variants(pnl: Panel, read: np.ndarray, row: np.ndarray) -> dict:
     return out
 
 
+# ------------------------------------------------------------------------------------------------ mixed infection
+#: Two-allele sites are the signal of more than one parasite in a sample. A site counts only with enough reads to
+#: see a minority allele, and the whole call needs enough such sites (sequencing error alone gives a small, flat
+#: background; a real second strain gives many sites at a similar minority share).
+MIXED_MIN_DEEP_SITES = 50
+MIXED_SITE_MINOR = 0.2
+MIXED_FRACTION = 0.2
+
+
+def mixed_infection(call: dict, panel_name: str = '') -> dict:
+    """How many parasites the sample holds, from the two-allele sites of the strain panel. Returns the share of
+    deep sites with two alleles, the median minority share (how even the mixture is: ~0.5 = two equal parasites,
+    0.1 = one dominant), the best-fitting pair of sequenced strains, and for P. falciparum a complexity-of-infection
+    estimate (1 = single, 2+ = multiple; the minority share says how uneven)."""
+    deep, two = call.get('deep_sites', 0) or 0, call.get('two_allele_sites', 0) or 0
+    frac = call.get('two_allele_fraction', 0) or 0
+    out = {'deep_sites': deep, 'two_allele_sites': two, 'two_allele_fraction': frac,
+           'minor_allele_share_median': call.get('minor_share_median'),
+           'best_pair': call.get('best_pair'), 'best_pair_explains': call.get('best_pair_explains'),
+           'panel': panel_name,
+           'rule': f'mixed: >= {MIXED_FRACTION:.0%} of >= {MIXED_MIN_DEEP_SITES} sites with >= '
+                   f'{MIXED_SITE_MINOR:.0%} minority reads'}
+    if deep < MIXED_MIN_DEEP_SITES:
+        out.update(call='undetermined', n_parasites=None,
+                   evidence=f'{deep} sites with enough reads (< {MIXED_MIN_DEEP_SITES})')
+        return out
+    if frac >= MIXED_FRACTION:
+        out.update(call='mixed', n_parasites='2 or more',
+                   evidence=f'{frac:.0%} of {deep} deep sites carry two alleles'
+                            + (f'; {call["best_pair"][0]} + {call["best_pair"][1]} explain '
+                               f'{call.get("best_pair_explains", 0):.0%} of the called sites'
+                               if call.get('best_pair') else ''))
+    else:
+        out.update(call='single', n_parasites=1,
+                   evidence=f'only {frac:.1%} of {deep} deep sites carry two alleles (sequencing-error level)')
+    return out
+
+
 # ------------------------------------------------------------------------------------------------ library facts
 #: salmon's library-type codes: I/O/M = inward / outward / matching mates, S/U = stranded / unstranded, F/R = the
 #: first read comes from the forward / reverse strand.
@@ -1795,6 +1837,12 @@ def add_confidence(res: dict) -> dict:
         llr = d1 * n * math.log(d1 / d2) + (n - d1 * n) * math.log((1 - d1) / (1 - d2)) if d2 > d1 else 0.0
         ms['confidence'] = round(1 / (1 + math.exp(-min(llr, 50))), 3)
         ms['confidence_basis'] = 'evidence only (no labelled mycoplasma strains): likelihood ratio closest vs runner-up'
+    mi = res.get('mixed_infection') or {}
+    if mi.get('call') in ('mixed', 'single'):
+        deep, two = mi.get('deep_sites') or 0, mi.get('two_allele_sites') or 0
+        ev = (_share_at_least(two, deep, MIXED_FRACTION) if mi['call'] == 'mixed'
+              else 1 - _share_at_least(two, deep, MIXED_FRACTION))
+        mi['confidence'], mi['confidence_basis'] = _cap(ev, 'mixed_infection', cal)
     da = res.get('drug_alleles') or {}
     for label, c in (da.get('calls') or {}).items():
         n = c['wild_type_reads'] + c['mutant_reads']
@@ -1978,6 +2026,9 @@ def summary(res: dict) -> dict:
         'mycoplasma_rpm': my.get('reads_per_million', ''), 'mycoplasma_top': my.get('top_species') or '',
         'mycoplasma_status': my.get('status', ''),
         'library': '/'.join(str(v) for v in (res.get('library') or {}).values()),
+        'mixed_infection': (res.get('mixed_infection') or {}).get('call', ''),
+        'mixed_infection_evidence': (res.get('mixed_infection') or {}).get('evidence', ''),
+        'minor_allele_share': (res.get('mixed_infection') or {}).get('minor_allele_share_median', ''),
         'library_layout_from_data': (res.get('library_facts') or {}).get('layout_from_data', ''),
         'strandedness': (res.get('library_facts') or {}).get('strandedness', {}).get('call', ''),
         'library_status': (res.get('library_facts') or {}).get('status', ''),
@@ -2294,6 +2345,11 @@ def table() -> list:
                     res['mycoplasma'].update(status=st_, reads_per_million=rpm_, top_species=top_)
                     if top_ and (dd['species'].get(top_) or {}).get('strain'):
                         res['mycoplasma']['strain'] = dd['species'][top_]['strain']
+                if not res.get('mixed_infection'):
+                    st_ = res.get('strain') or {}
+                    res['mixed_infection'] = (
+                        mixed_infection(st_, st_.get('panel', '')) if st_.get('deep_sites') is not None else
+                        {'call': 'not applicable', 'evidence': st_.get('evidence', 'no strain panel')})
                 if not res.get('library_facts') and res.get('status') != 'error':
                     # computed from what is kept (salmon lib_format_counts, fastp), so older checks get it too
                     res['library_facts'] = library_facts(f.parent, res.get('label_row') or res.get('library') or {},

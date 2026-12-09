@@ -259,3 +259,24 @@ def test_library_facts_catch_a_wrong_layout_and_read_strandedness(tmp_path):
     assert 'submitted as PAIRED' in facts['evidence'] and 'single-end' in facts['evidence']
     assert facts['strandedness']['call'] == 'stranded (reverse)'
     assert any('duplication' in f for f in facts['flags'])
+
+
+def test_mixed_infection_separates_one_parasite_from_two(toy_panel, tmp_path):
+    """Reads of one strain -> single; an even mixture of two -> mixed, with the pair named and the minority share
+    near one half."""
+    genomes, pnl, _m = toy_panel
+    single = sc.call_snp(pnl, *sc.scan_reads([str(_fastq(tmp_path / 'a.fq.gz', _reads(genomes['B'], 8000)))],
+                                             {'toy': pnl})['hits']['toy'])
+    assert sc.mixed_infection(single)['call'] == 'single'
+    mix = sc.call_snp(pnl, *sc.scan_reads([str(_fastq(tmp_path / 'b.fq.gz', _reads(genomes['B'], 6000) +
+                                                      _reads(genomes['C'], 6000)))], {'toy': pnl})['hits']['toy'])
+    got = sc.mixed_infection(mix)
+    assert got['call'] == 'mixed' and got['n_parasites'] == '2 or more'
+    assert set(got['best_pair']) == {'B', 'C'} and 0.25 <= got['minor_allele_share_median'] <= 0.6
+
+
+def test_mixed_infection_is_undetermined_without_enough_covered_sites(toy_panel, tmp_path):
+    _genomes, pnl, _m = toy_panel
+    thin = sc.call_snp(pnl, *sc.scan_reads([str(_fastq(tmp_path / 'c.fq.gz', _reads(_genomes['B'], 60)))],
+                                           {'toy': pnl})['hits']['toy'])
+    assert sc.mixed_infection(thin)['call'] == 'undetermined'
