@@ -64,6 +64,7 @@ STAGE_INDUCED = 2.0
 
 
 def log(msg: str) -> None:
+    """Print a message with the current time."""
     print(time.strftime('%H:%M:%S'), msg, flush=True)
 
 
@@ -443,6 +444,7 @@ def gene_names() -> dict:
 
 # ------------------------------------------------------------------------------------------------ identity
 def spearman(a: np.ndarray, b: np.ndarray) -> float:
+    """Spearman rank correlation of two equal-length arrays (0.0 when either is constant)."""
     ra, rb = a.argsort().argsort().astype(float), b.argsort().argsort().astype(float)
     ra -= ra.mean(); rb -= rb.mean()
     d = float(np.sqrt((ra ** 2).sum() * (rb ** 2).sum()))
@@ -593,6 +595,7 @@ def add_confidence(res: dict) -> dict:
 
 
 def summary(res: dict) -> dict:
+    """Flatten one run's calls into a single table row."""
     st, sx, ko, idn, ct = (res.get(k) or {} for k in ('stage', 'host_sex', 'knockout', 'identity',
                                                       'host_cell_type'))
     return {'run': res['run'], 'study': res['study'], 'source': res['source'],
@@ -633,6 +636,7 @@ def _write_tsv(path: Path, rows: list) -> None:
 
 
 def run_all(only: str | None = None, out: Path = RESULTS) -> list:
+    """Work out the sample facts for every run of every study and write the table."""
     plan, markers, names = _plan_rows(), _stage_markers(), gene_names()
     rows = []
     for store in (STORE, PF_STORE):
@@ -652,6 +656,7 @@ def run_all(only: str | None = None, out: Path = RESULTS) -> list:
 
 
 def progress_line(rows: list | None = None) -> str:
+    """One line counting the runs done and the main calls made so far."""
     if rows is None:
         if not RESULTS.exists():
             return 'Sample facts: 0 runs'
@@ -667,6 +672,7 @@ def progress_line(rows: list | None = None) -> str:
 
 
 def main(argv=None) -> int:
+    """Command line: run the sample facts or print progress."""
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = p.add_subparsers(dest='cmd', required=True)
     r = sub.add_parser('run')

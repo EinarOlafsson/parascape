@@ -195,6 +195,7 @@ HOST_FASTA = [REFS / 'ME49_host' / 'Homo_sapiens.GRCh38.cdna.all.fa.gz',
 
 
 def log(msg: str) -> None:
+    """Print a message with the current time."""
     print(time.strftime('%H:%M:%S'), msg, flush=True)
 
 
@@ -240,6 +241,7 @@ def _sha256(path: Path) -> str:
 
 
 def genome_path(name: str, acc: str, local: str | None, folder: str) -> Path:
+    """The genome FASTA for a strain: the local copy if present, otherwise the downloaded one."""
     if local:
         p = REFS / local
         if p.is_dir():
@@ -391,6 +393,7 @@ def fetch_myco_strains() -> dict:
 
 
 def build_myco_strains() -> None:
+    """Build the SNP panel of each Mycoplasma species from its reference and strain assemblies."""
     src = _load_sources()
     for sp, folder in MYCO_STRAIN_SPECIES.items():
         ref = _source_file(f'mycoplasma:{sp}')
@@ -485,6 +488,7 @@ def fasta_chunks(paths, size: int = 4_000_000, keep=None):
 
 
 def in_sorted(values: np.ndarray, table: np.ndarray) -> np.ndarray:
+    """Boolean mask of which values occur in the sorted table."""
     if not len(table) or not len(values):
         return np.zeros(len(values), bool)
     i = np.searchsorted(table, values)
@@ -586,6 +590,7 @@ _PANELS: dict = {}
 
 
 def panel(name: str) -> Panel | None:
+    """The named strain panel, reloaded if it was rebuilt, or None if not built yet."""
     p = PANEL_DIR / f'{name}.npz'
     if not p.exists():
         return None                                   # not built yet: looked for again on the next check
@@ -783,6 +788,7 @@ def _source_file(key: str) -> Path | None:
 
 
 def build(which: list[str]) -> None:
+    """Build the requested strain panels."""
     PANEL_DIR.mkdir(parents=True, exist_ok=True)
     src = _load_sources()
     if 'toxo' in which:
@@ -1089,6 +1095,7 @@ def _toxo_type(strain: str) -> str:
 
 
 def strain_status(call: dict, label: dict, organism: str) -> tuple[str, str]:
+    """Compare the strain call with the labelled strain: (status, explanation)."""
     if not call or call.get('call') == 'undetermined':
         return 'undetermined', (call or {}).get('reason', 'no strain panel')
     if organism == 'toxoplasma':
@@ -1146,6 +1153,7 @@ MYCO_MIN_BINS = 20
 
 
 def myco_status(m: dict, reads: int) -> tuple[str, float, str | None]:
+    """Mycoplasma status from supported reads per million: (status, reads per million, top species)."""
     sp = m.get('species_placement') or {}
     real = {k: v for k, v in m.get('reads', {}).items()
             if not sp or sp.get(k, {}).get('bins', 0) >= MYCO_MIN_BINS or sp.get(k, {}).get('non_rrna_reads', 0) >= 20}
@@ -2850,6 +2858,7 @@ def table() -> list:
 
 
 def progress_line(rows: list | None = None) -> str:
+    """One line counting the runs checked, mismatches and mycoplasma so far."""
     if rows is None:
         if not RESULTS.exists():
             return 'Strain check: 0 checked, 0 mismatches, 0 mycoplasma'
@@ -2865,6 +2874,7 @@ def progress_line(rows: list | None = None) -> str:
 
 # ------------------------------------------------------------------------------------------------ CLI
 def main(argv=None) -> int:
+    """Command line: fetch, build and run the strain checks."""
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = p.add_subparsers(dest='cmd', required=True)
     f = sub.add_parser('fetch')

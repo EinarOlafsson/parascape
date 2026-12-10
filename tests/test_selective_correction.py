@@ -19,7 +19,7 @@ from parascape import distinguishing as DG
 DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(DG.__file__))),
                     "parascape", "data")
 RECORD = os.path.join(DATA, "selective_correction.json")
-LEVELS = os.path.join(DATA, "selective_correction_family_levels.csv")
+LEVELS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "selective_correction_family_levels.csv")
 
 
 @pytest.fixture(scope="module")

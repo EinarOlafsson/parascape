@@ -67,6 +67,7 @@ def load_clusterings(directory) -> tuple[list[dict], np.ndarray]:
 
 
 def label_key(name: str) -> str:
+    """A label name reduced to lowercase letters, digits and underscores."""
     return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
 
 
@@ -349,6 +350,7 @@ def run_label(C: np.ndarray, label: dict, out_dir: Path, eligible: np.ndarray, *
 
 
 def main(argv=None) -> int:
+    """Command line: build the co-clustering matrices for every clustering and label set."""
     import argparse
     import time
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])

@@ -302,6 +302,7 @@ def read_quickgo(path: str, accession_to_gene: Mapping[str, str], non_iea_only: 
 
 # --------------------------------------------------------------------------------------------- writing
 def sidecar(which: str, sources: list, method: str, counts: Mapping, extra: Mapping | None = None) -> dict:
+    """The metadata record written beside a label table: its name, kind of evidence, sources, method and counts."""
     return {"name": EVIDENCE_NAME if which == "evidence" else ORTHOLOGY_NAME,
             "evidence": "observed" if which == "evidence" else "copied by orthology",
             "sources": sources, "method": method, "counts": dict(counts),

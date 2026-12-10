@@ -2,38 +2,15 @@
 
 [![ParaScape: introduction and practical guide in 40 slides](https://raw.githubusercontent.com/EinarOlafsson/parascape/main/docs/deck/slides/slide_01.jpg)](https://einarolafsson.github.io/parascape/deck/)
 
-[← Back](https://github.com/EinarOlafsson/parascape/blob/main/docs/deck/pages/40.md) ·
-[Next →](https://github.com/EinarOlafsson/parascape/blob/main/docs/deck/pages/02.md) ·
-[Open slide viewer](https://einarolafsson.github.io/parascape/deck/) ·
-[PDF](https://github.com/EinarOlafsson/parascape/blob/main/docs/deck/parascape_deck.pdf) ·
-[PowerPoint](https://raw.githubusercontent.com/EinarOlafsson/parascape/main/docs/deck/parascape_deck.pptx) ·
-[Home page](https://einarolafsson.github.io/projects/parascape/)
+[← Back](https://github.com/EinarOlafsson/parascape/blob/main/docs/deck/pages/40.md) · [Next →](https://github.com/EinarOlafsson/parascape/blob/main/docs/deck/pages/02.md) · [Open slide viewer](https://einarolafsson.github.io/parascape/deck/) ·
+[PDF](https://github.com/EinarOlafsson/parascape/blob/main/docs/deck/parascape_deck.pdf) · [PowerPoint](https://raw.githubusercontent.com/EinarOlafsson/parascape/main/docs/deck/parascape_deck.pptx) · [Home page](https://einarolafsson.github.io/projects/parascape/)
 
-[![ParaScape website](https://img.shields.io/badge/Website-ParaScape-0A7BBB)](https://einarolafsson.github.io/projects/parascape/)
-[![Linux, macOS and Windows](https://img.shields.io/badge/Linux%20OSX%20Win-lightgrey?logo=linux&logoColor=white)](#install)
-[![Python 3.12 or newer](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](#install)
-[![Qt interface](https://img.shields.io/badge/GUI-Qt-41CD52?logo=qt&logoColor=white)](https://einarolafsson.github.io/parascape/guide.html)
-[![Tests on main](https://img.shields.io/github/actions/workflow/status/EinarOlafsson/parascape/checks.yml?branch=main&event=push&label=Tests&logo=pytest&logoColor=white)](https://github.com/EinarOlafsson/parascape/actions/workflows/checks.yml?query=branch%3Amain)
-[![GitHub issues](https://img.shields.io/github/issues/EinarOlafsson/parascape?label=Issues&logo=github)](https://github.com/EinarOlafsson/parascape/issues)
-[![PyPI version](https://img.shields.io/pypi/v/parascape?label=PyPI&logo=pypi&logoColor=white)](https://pypi.org/project/parascape/)
-[![PyPI downloads](https://img.shields.io/pepy/dt/parascape?label=downloads&logo=pypi&logoColor=white)](https://pepy.tech/projects/parascape)
-[![API documentation](https://img.shields.io/github/actions/workflow/status/EinarOlafsson/parascape/docs.yml?branch=main&event=push&label=API&logo=readthedocs&logoColor=white)](https://einarolafsson.github.io/parascape/API.html)
-[![User guide](https://img.shields.io/badge/Guide-4A9EFF?logo=bookstack&logoColor=white)](https://einarolafsson.github.io/parascape/guide.html)
-[![Cite ParaScape](https://img.shields.io/badge/Cite-8A2BE2)](https://github.com/EinarOlafsson/parascape/blob/main/CITATION.cff)
-[![MIT license](https://img.shields.io/badge/License-MIT-3DA639?logo=opensourceinitiative&logoColor=white)](https://github.com/EinarOlafsson/parascape/blob/main/LICENSE)
-[![spaCR](https://img.shields.io/badge/spaCR-7B61A8)](https://github.com/EinarOlafsson/spacr)
+[![ParaScape website](https://img.shields.io/badge/Website-ParaScape-0A7BBB)](https://einarolafsson.github.io/projects/parascape/) [![Linux, macOS and Windows](https://img.shields.io/badge/Linux%20OSX%20Win-lightgrey?logo=linux&logoColor=white)](#install) [![Python 3.12 or newer](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](#install) [![Qt interface](https://img.shields.io/badge/GUI-Qt-41CD52?logo=qt&logoColor=white)](https://einarolafsson.github.io/parascape/guide.html) [![Tests on main](https://img.shields.io/github/actions/workflow/status/EinarOlafsson/parascape/checks.yml?branch=main&event=push&label=Tests&logo=pytest&logoColor=white)](https://github.com/EinarOlafsson/parascape/actions/workflows/checks.yml?query=branch%3Amain)
+[![GitHub issues](https://img.shields.io/github/issues/EinarOlafsson/parascape?label=Issues&logo=github)](https://github.com/EinarOlafsson/parascape/issues) [![PyPI version](https://img.shields.io/pypi/v/parascape?label=PyPI&logo=pypi&logoColor=white)](https://pypi.org/project/parascape/) [![PyPI downloads](https://img.shields.io/pepy/dt/parascape?label=downloads&logo=pypi&logoColor=white)](https://pepy.tech/projects/parascape) [![API documentation](https://img.shields.io/github/actions/workflow/status/EinarOlafsson/parascape/docs.yml?branch=main&event=push&label=API&logo=readthedocs&logoColor=white)](https://einarolafsson.github.io/parascape/API.html) [![User guide](https://img.shields.io/badge/Guide-4A9EFF?logo=bookstack&logoColor=white)](https://einarolafsson.github.io/parascape/guide.html)
+[![Cite ParaScape](https://img.shields.io/badge/Cite-8A2BE2)](https://github.com/EinarOlafsson/parascape/blob/main/CITATION.cff) [![MIT license](https://img.shields.io/badge/License-MIT-3DA639?logo=opensourceinitiative&logoColor=white)](https://github.com/EinarOlafsson/parascape/blob/main/LICENSE) [![spaCR](https://img.shields.io/badge/spaCR-7B61A8)](https://github.com/EinarOlafsson/spacr)
 [![ParaScape PyPI download ranking over the previous 30 complete days](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fsql-clickhouse.clickhouse.com%2F%3Fuser%3Ddemo%26param_package_name%3Dparascape%26param_days%3D30%26query%3DWITH%2B%2528%2BSELECT%2Bsum%2528count%2529%2BFROM%2Bpypi.pypi_downloads_per_day%2BWHERE%2Bproject%2B%253D%2B%257Bpackage_name%253AString%257D%2BAND%2Bdate%2B%253E%253D%2BtoDate%2528now%2528%2527UTC%2527%2529%2529%2B-%2B%257Bdays%253AUInt16%257D%2BAND%2Bdate%2B%253C%2BtoDate%2528now%2528%2527UTC%2527%2529%2529%2B%2529%2BAS%2Bdownloads%2BSELECT%2Bdownloads%2BAS%2Bpackage_downloads%252C%2BcountIf%2528n%2B%253E%253D%2Bdownloads%2529%2BAS%2Brank%252C%2Bcount%2528%2529%2BAS%2Btotal_packages%252C%2B100.0%2B%252A%2Brank%2B%252F%2BnullIf%2528total_packages%252C%2B0%2529%2BAS%2Bpercentile%252C%2Bif%2528%2Btotal_packages%2B%253D%2B0%2BOR%2Bdownloads%2B%253D%2B0%252C%2B%2527no%2Bdata%2527%252C%2Bconcat%2528%2B%2527top%2B%2527%252C%2BtoString%2528ceil%25281000.0%2B%252A%2Brank%2B%252F%2BnullIf%2528total_packages%252C%2B0%2529%2529%2B%252F%2B10%2529%252C%2B%2527%2525%2527%2B%2529%2B%2529%2BAS%2Bmessage%2BFROM%2B%2528%2BSELECT%2Bproject%252C%2Bsum%2528count%2529%2BAS%2Bn%2BFROM%2Bpypi.pypi_downloads_per_day%2BWHERE%2Bdate%2B%253E%253D%2BtoDate%2528now%2528%2527UTC%2527%2529%2529%2B-%2B%257Bdays%253AUInt16%257D%2BAND%2Bdate%2B%253C%2BtoDate%2528now%2528%2527UTC%2527%2529%2529%2BGROUP%2BBY%2Bproject%2B%2529%2BFORMAT%2BJSON&query=%24.data%5B0%5D.message&label=Rank&logo=pypi&logoColor=white&color=brightgreen&cacheSeconds=86400)](https://clickpy.clickhouse.com/dashboard/parascape)
 
-ParaScape brings the published evidence about one parasite gene into a single place and
-predicts what has not been measured, with a stated uncertainty on every prediction. It holds
-expression, fitness screens, localisation, protein features, interactions and literature
-annotation for 8,140 *Toxoplasma gondii* and 5,720 *Plasmodium falciparum* genes, viewed one
-organism at a time. Starting from a gene, a gene list or your own screen table, it produces
-source-linked evidence for each gene, embeddings and clusterings you choose the inputs for,
-held-out predictions with calibrated confidence, and ranked candidate lists for follow-up.
-Every prediction is graded against known answers it was not allowed to see, and a prediction
-that does not clear the bar ranks genes rather than writing anything down. Runs as a desktop
-application, or headlessly for the command-line pipelines.
+ParaScape brings the published evidence about one parasite gene into a single place and predicts what has not been measured, with a stated uncertainty on every prediction. It holds expression, fitness screens, localisation, protein features, interactions and literature annotation for 8,140 *Toxoplasma gondii* and 5,720 *Plasmodium falciparum* genes, viewed one organism at a time. Starting from a gene, a gene list or your own screen table, it produces source-linked evidence for each gene, embeddings and clusterings you choose the inputs for, held-out predictions with calibrated confidence, and ranked candidate lists for follow-up. Every prediction is graded against known answers it was not allowed to see, and a prediction that does not clear the bar ranks genes rather than writing anything down. Runs as a desktop application, or headlessly for the command-line pipelines.
 
 [User guide](https://github.com/EinarOlafsson/parascape/blob/main/docs/guide.md) ·
 [Python API](https://github.com/EinarOlafsson/parascape/blob/main/docs/API.md) ·
@@ -62,24 +39,16 @@ when requested and cached.
 | `plasmodium network` | the *P. falciparum* network page |
 | a gene ID or name | that gene's network page, centred on the gene |
 
-The **network page** is the same page as on the ParaScape website. It has a Network view (every gene on a
-map with its links) and a Clusters view (the clusters of a clustering, tested for a label). It also has the
-gene card, the View panel with Data quality settings, and help for the control under the pointer.
+The **network page** is the same page as on the ParaScape website. It has a Network view (every gene on a map with its links) and a Clusters view (the clusters of a clustering, tested for a label). It also has the gene card, the View panel with Data quality settings, and help for the control under the pointer.
 
-The network pages are **password protected**, as on the website, and each organism has its own password.
-The first time you open an organism's network, the app asks for its password. A wrong password is refused
-and the app asks again. With the right one, the page data are unlocked into your user cache, so you are
-not asked again until the next data release. If the system keyring is available, you can also choose to
-remember the password there.
+The network pages are **password protected**, as on the website, and each organism has its own password. The first time you open an organism's network, the app asks for its password. A wrong password is refused and the app asks again. With the right one, the page data are unlocked into your user cache, so you are not asked again until the next data release. If the system keyring is available, you can also choose to remember the password there.
 
 The **dataset dot** at the end of the Navigator field opens the datasets behind the networks, for either
 organism. It shows an overview, a QC summary of the per-sample read checks, and one tab per kind of data.
 
 **What the app adds to the website** is under View ▸ *Compute on this computer*:
 
-- choose which kinds of data go into the clustering;
-- include or leave out each study, and leave out whatever Data quality flags;
-- pick the clustering method, the map method and their settings.
+- choose which kinds of data go into the clustering; - include or leave out each study, and leave out whatever Data quality flags; - pick the clustering method, the map method and their settings.
 
 The result opens in the page like the precomputed clusterings. Under *Saved analyses* you can save it as a
 `.parascape.json.gz` file and reopen it later.
@@ -107,20 +76,9 @@ on the CPU, and the 3D display still uses OpenGL. Optional extras install separa
 
 ## Strategies
 
-The **strategies** tab lists 39 named ways of turning the combined data into a claim — from
-holding a category out and searching for the map that finds it, to calling genes with a stated
-error rate (conformal prediction), to learning how far to trust each kind of evidence (stacking).
-Each carries a self-test that hides known information, asks for it back, and compares the answer
-against the same procedure on shuffled data; each reports a **scorecard** of the standard metrics
-for its kind of task, in a fixed order, so strategies doing the same thing compare number by
-number. The **start here** tab asks what you have instead, one question at a time, and ends at
-the three to six strategies worth running, ranked by their grade on that organism with their
-settings filled in.
+The **strategies** tab lists 39 named ways of turning the combined data into a claim — from holding a category out and searching for the map that finds it, to calling genes with a stated error rate (conformal prediction), to learning how far to trust each kind of evidence (stacking). Each carries a self-test that hides known information, asks for it back, and compares the answer against the same procedure on shuffled data; each reports a **scorecard** of the standard metrics for its kind of task, in a fixed order, so strategies doing the same thing compare number by number. The **start here** tab asks what you have instead, one question at a time, and ends at the three to six strategies worth running, ranked by their grade on that organism with their settings filled in.
 
-Every column is annotated with the **kind of knowledge** it carries, so predicting a label
-excludes all evidence of that same kind. Without it an embedding built from "all the data" and
-scored against held-out localisation is circular, and the circularity is in the input selection
-rather than the model, where nobody sees it.
+Every column is annotated with the **kind of knowledge** it carries, so predicting a label excludes all evidence of that same kind. Without it an embedding built from "all the data" and scored against held-out localisation is circular, and the circularity is in the input selection rather than the model, where nobody sees it.
 
 <!-- calibration:start -->
 
@@ -211,7 +169,7 @@ and its limitations.
 
 ```bash
 pip install -e ".[dev,docs]"
-QT_QPA_PLATFORM=offscreen pytest tests/test_app_smoke.py tests/test_docstrings.py -q
+QT_QPA_PLATFORM=offscreen pytest tests/test_docstrings.py tests/test_readme.py -q
 python scripts/build_docs.py
 ```
 

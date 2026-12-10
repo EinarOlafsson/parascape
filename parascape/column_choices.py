@@ -31,6 +31,7 @@ KEYS = tuple(DEFAULTS)
 
 
 def ms_root() -> str:
+    """The folder of bundled measurement tables inside the package."""
     return os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", MG.TABLE_DIR)
 
 
