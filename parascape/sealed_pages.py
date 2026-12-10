@@ -11,7 +11,7 @@ with bytes ``body`` and digest ``sum = sha256(body)`` of the page ``name``::
 
     key = HMAC-SHA256(password, "sealed-asset-key\\0" + name + "\\0" + sum)
     iv  = HMAC-SHA256(password, "sealed-asset-iv\\0"  + name + "\\0" + sum)[:12]
-    sealed = AES-256-GCM(key, iv, body) + tag,  stored as sha256(sealed)[:16].bin
+    sealed = AES-256-GCM(key, iv, body) + tag,  stored as sha256(key + iv)[:16].bin
 
 **The index.** On the website the keys travel inside the page HTML, which StatiCrypt encrypts with the password.
 Here they travel in ``sealed/<name>/index.bin``: a JSON list {relative path: file, key, iv, sha256, size}
@@ -64,12 +64,69 @@ def _index_key(password: str, name: str) -> bytes:
                                INDEX_ROUNDS)
 
 
+def file_name(key: bytes, iv: bytes) -> str:
+    """The stored name of a sealed file: derived from its key, so the index can be built from digests alone
+    (without the file bytes) and the name says nothing about the content."""
+    return hashlib.sha256(key + iv).hexdigest()[:16] + ".bin"
+
+
 def seal_bytes(body: bytes, password: str, name: str) -> tuple:
-    """(sealed bytes, file name, key hex, iv hex, sha256 hex) of one file, as `build.mjs` sealOne."""
+    """(sealed bytes, file name, key hex, iv hex, sha256 hex) of one file; key and IV as `build.mjs` sealOne."""
     digest = hashlib.sha256(body).digest()
     key, iv = _file_key(password, name, digest)
     enc = _aes()(key).encrypt(iv, body, None)
-    return enc, hashlib.sha256(enc).hexdigest()[:16] + ".bin", key.hex(), iv.hex(), digest.hex()
+    return enc, file_name(key, iv), key.hex(), iv.hex(), digest.hex()
+
+
+def index_entries(name: str, digests: dict, password: str) -> dict:
+    """{relative path: {file, key, iv, sha256, size}} from {relative path: (sha256 hex, size)}: what the index
+    holds, computed from the digests only (`.github/workflows/seal-app-index.yml` in site-src does the same
+    with the password secrets, so no data and no password meet on one machine)."""
+    out = {}
+    for rel in sorted(digests):
+        digest, size = digests[rel]
+        key, iv = _file_key(password, name, bytes.fromhex(digest))
+        out[rel] = {"file": file_name(key, iv), "key": key.hex(), "iv": iv.hex(), "sha256": digest, "size": int(size)}
+    return out
+
+
+def index_plain(name: str, entries: dict) -> bytes:
+    """The index bytes before encryption (canonical JSON)."""
+    return json.dumps({"format": 1, "page": name, "files": entries}, sort_keys=True).encode()
+
+
+def index_blob(plain: bytes, password: str, name: str) -> bytes:
+    """index.bin: IV + AES-256-GCM of the index under the PBKDF2 key of the password (deterministic IV)."""
+    k = _index_key(password, name)
+    iv = hmac.new(k, b"index-iv\0" + hashlib.sha256(plain).digest(), hashlib.sha256).digest()[:12]
+    return iv + _aes()(k).encrypt(iv, plain, None)
+
+
+def seal_with_entries(files: dict, dest: str, name: str, entries: dict, blob: bytes) -> dict:
+    """Seal `files` ({relative path: source file}) with keys already derived (`index_entries`, e.g. delivered
+    by the site-src workflow) and place the matching `blob` as index.bin. Every file's digest and size must
+    match its entry and every entry must have its file; returns {"files", "bytes"}."""
+    if set(files) != set(entries):
+        raise ValueError(f"{name}: files and index differ ({len(set(files) ^ set(entries))} paths)")
+    out_dir = os.path.join(dest, "sealed", name)
+    os.makedirs(out_dir, exist_ok=True)
+    total = 0
+    for rel in sorted(files):
+        with open(files[rel], "rb") as fh:
+            body = fh.read()
+        e = entries[rel]
+        if hashlib.sha256(body).hexdigest() != e["sha256"] or len(body) != e["size"]:
+            raise ValueError(f"{name}/{rel}: the file changed since its digest was taken")
+        key, iv = bytes.fromhex(e["key"]), bytes.fromhex(e["iv"])
+        if file_name(key, iv) != e["file"]:
+            raise ValueError(f"{name}/{rel}: entry file name does not match its key")
+        enc = _aes()(key).encrypt(iv, body, None)
+        with open(os.path.join(out_dir, e["file"]), "wb") as fh:
+            fh.write(enc)
+        total += len(enc)
+    with open(os.path.join(out_dir, "index.bin"), "wb") as fh:
+        fh.write(blob)
+    return {"files": len(entries), "bytes": total + len(blob)}
 
 
 def seal_page(files: dict, dest: str, password: str, name: str) -> dict:
@@ -78,24 +135,13 @@ def seal_page(files: dict, dest: str, password: str, name: str) -> dict:
     Deterministic: the same files and password give the same bytes (the release archive is reproducible)."""
     if len(password or "") < MIN_PASSWORD:
         raise ValueError(f"the password of {name} is missing or shorter than {MIN_PASSWORD} characters")
-    out_dir = os.path.join(dest, "sealed", name)
-    os.makedirs(out_dir, exist_ok=True)
-    index, total = {}, 0
-    for rel in sorted(files):
-        with open(files[rel], "rb") as fh:
+    digests = {}
+    for rel, f in files.items():
+        with open(f, "rb") as fh:
             body = fh.read()
-        enc, fname, key, iv, digest = seal_bytes(body, password, name)
-        with open(os.path.join(out_dir, fname), "wb") as fh:
-            fh.write(enc)
-        index[rel] = {"file": fname, "key": key, "iv": iv, "sha256": digest, "size": len(body)}
-        total += len(enc)
-    plain = json.dumps({"format": 1, "page": name, "files": index}, sort_keys=True).encode()
-    iv = hmac.new(_index_key(password, name), b"index-iv\0" + hashlib.sha256(plain).digest(),
-                  hashlib.sha256).digest()[:12]
-    blob = iv + _aes()(_index_key(password, name)).encrypt(iv, plain, None)
-    with open(os.path.join(out_dir, "index.bin"), "wb") as fh:
-        fh.write(blob)
-    return {"files": len(index), "bytes": total + len(blob)}
+        digests[rel] = (hashlib.sha256(body).hexdigest(), len(body))
+    entries = index_entries(name, digests, password)
+    return seal_with_entries(files, dest, name, entries, index_blob(index_plain(name, entries), password, name))
 
 
 def is_sealed(root: str, name: str) -> bool:

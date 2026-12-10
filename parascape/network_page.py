@@ -196,7 +196,26 @@ LIVE_FILES = ("manifest.json", "genes.parquet", "columns.parquet", "blocks.npz",
               "rna_all_genes.npz", "choice_columns.parquet", "choice_columns.npz")
 
 
-def stage(dest: str, site: str | None = None, live: dict | None = None, passwords: dict | None = None) -> dict:
+def page_data_files(site: str, organism: str, live: str | None) -> dict:
+    """{relative path in the sealed index: source file} of everything of an organism page that is DATA (sealed
+    in a release): the page folder except its template, and its live-compute export as
+    ``live_inputs/<org>/<file>``. Hidden files are skipped."""
+    folder = os.path.join(site, "protected", ORGANISMS[organism][0])
+    data = {}
+    if os.path.isdir(folder):
+        for f in sorted(_walk(folder)):
+            r = os.path.relpath(f, folder)
+            if r != "index.html" and not any(part.startswith(".") for part in r.split(os.sep)):
+                data[r.replace(os.sep, "/")] = f
+    if live:
+        for f in LIVE_FILES:
+            if os.path.isfile(os.path.join(live, f)):
+                data[f"live_inputs/{organism}/{f}"] = os.path.join(live, f)
+    return data
+
+
+def stage(dest: str, site: str | None = None, live: dict | None = None, passwords: dict | None = None,
+          sealed_with: dict | None = None) -> dict:
     """Copy everything the app pages need into `dest`, laid out as :func:`find_root` looks for it, so the app
     does not depend on a checkout of the website source. The data release ships `dest` as
     ``<data>/network_page``.
@@ -207,7 +226,9 @@ def stage(dest: str, site: str | None = None, live: dict | None = None, password
     organism (`live`: {organism: folder}, default :func:`live_inputs_dir`, as ``live_inputs/<org>/``) -- is
     sealed with that organism's password when `passwords` ({organism: password}) is given
     (`parascape.sealed_pages`, ``sealed/<page>/``), and copied readable otherwise (a local, private copy).
-    An organism without a password in `passwords` is refused rather than shipped readable.
+    An organism without a password in `passwords` is refused rather than shipped readable. `sealed_with`
+    ({organism: (index entries, index.bin bytes)}) seals with keys derived elsewhere instead
+    (`sealed_pages.seal_with_entries`; the site-src workflow that holds the passwords).
     Hidden files are skipped. Returns {"files", "bytes", "pages", "live", "sealed"}."""
     import shutil
     from . import sealed_pages as SP
@@ -243,18 +264,19 @@ def stage(dest: str, site: str | None = None, live: dict | None = None, password
         folder = os.path.join(site, "protected", name)
         if not os.path.isdir(folder):
             continue
-        data = {}
-        for f, r in visible(folder):
-            if r == "index.html":
-                copy(f, os.path.join("protected", name, "index.html"))      # page code
-            else:
-                data[r] = f
-        lfolder = live.get(org)
-        if lfolder:
-            names = [f for f in LIVE_FILES if os.path.isfile(os.path.join(lfolder, f))]
-            data.update({f"live_inputs/{org}/{f}": os.path.join(lfolder, f) for f in names})
-            out["live"][org] = names
-        if passwords is not None:
+        if os.path.isfile(os.path.join(folder, "index.html")):
+            copy(os.path.join(folder, "index.html"), os.path.join("protected", name, "index.html"))  # page code
+        data = page_data_files(site, org, live.get(org))
+        out["live"][org] = [r.rsplit("/", 1)[1] for r in data if r.startswith("live_inputs/")]
+        if sealed_with is not None:
+            if org not in sealed_with:
+                raise ValueError(f"no delivered keys for the {ORGANISMS[org][1]}; refusing to ship it readable")
+            entries, blob = sealed_with[org]
+            res = SP.seal_with_entries(data, dest, name, entries, blob)
+            out["files"] += res["files"] + 1
+            out["bytes"] += res["bytes"]
+            out["sealed"][org] = res["files"]
+        elif passwords is not None:
             if not passwords.get(org):
                 raise ValueError(f"no password to seal the {ORGANISMS[org][1]} with; refusing to ship it readable")
             res = SP.seal_page(data, dest, passwords[org], name)

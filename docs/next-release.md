@@ -28,16 +28,23 @@ staged `network_page/`:
 
 The descriptor was written beside the archive, not to `parascape/data_manifest.json`.
 
+## Sealed with the real passwords (10 December 2026)
+
+The page passwords exist only as GitHub Actions secrets of site-src, and Einar could not type them here. So
+the workstation sent only (path, sha256, size) per file and a throwaway X25519 public key to the workflow
+`seal-app-index.yml` in site-src. The workflow derived the file keys and `index.bin` (`tools/seal_app_index.py`,
+byte-identical to `parascape.sealed_pages`), self-checked its index with the secrets, and returned the keys
+encrypted to that key. The files were sealed here into an empty `network_page/`, and every sealed file
+was checked to decrypt to its digest. The run, its artifact and the digest branch were deleted, and the
+private key was shredded. The workflow stays in site-src for the next release.
+
 ## Left for the cut
 
-1. Restage `network_page/` sealed with the REAL page passwords, then rebuild. The dry run was sealed with
-   dummy test passwords, because the real ones are the website build secrets and are not on the workstation.
-   Run `PARASCAPE_NETWORK_PASSWORD=... PARASCAPE_PF_PASSWORD=... python scripts/stage_network_page.py --dest
-   STAGE/network_page` into an empty folder, then `scripts/build_data_release.py`. Recommit
-   `parascape/data_manifest.json` from that build, since the one committed now describes the dummy-sealed
-   archive.
-2. Upload the archive to Hugging Face (`releases/0.0.16.0/`) and to the GitHub release `v0.0.16.0`.
-3. Fast-forward `main` to nightly and push (this publishes to PyPI).
+1. Upload `build-0.0.16.0/parascape-data-0.0.16.0.tar.gz` to Hugging Face (`releases/0.0.16.0/`) and to the
+   GitHub release `v0.0.16.0`.
+2. Fast-forward `main` to nightly and push (this publishes to PyPI).
+3. With Einar's permission, delete the readable and dummy-sealed copies on mnt1 (`*-readable-UNSHIPPABLE`,
+   `*-dummy-sealed`). They must never be uploaded.
 
 ## Next release
 

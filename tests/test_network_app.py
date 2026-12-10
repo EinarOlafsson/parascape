@@ -375,7 +375,7 @@ def test_a_sealed_file_uses_the_website_derivation():
     k = hmac.new(TG_PW.encode(), b"sealed-asset-key\\0parascape-network\\0" + sum_, hashlib.sha256).digest()
     i = hmac.new(TG_PW.encode(), b"sealed-asset-iv\\0parascape-network\\0" + sum_, hashlib.sha256).digest()[:12]
     assert (key, iv, digest) == (k.hex(), i.hex(), sum_.hex())
-    assert fname == hashlib.sha256(enc).hexdigest()[:16] + ".bin" and body not in enc
+    assert fname == hashlib.sha256(k + i).hexdigest()[:16] + ".bin" and body not in enc
     assert AESGCM(k).decrypt(i, enc, None) == body
 
 
@@ -390,6 +390,28 @@ def sealed(site, tmp_path_factory):
     dest = tmp / "network_page"
     out = NP.stage(str(dest), str(root), {"tg": str(live), "pf": str(live)}, {"tg": TG_PW, "pf": PF_PW})
     return root, live, dest, out, marker
+
+
+def test_an_index_from_digests_alone_matches_sealing_with_the_password(sealed, tmp_path):
+    """The site-src workflow builds the index from digests (it never sees the data); sealing locally with the
+    entries it delivers gives exactly the tree sealing with the password gives."""
+    import hashlib
+    from parascape import sealed_pages as SP
+    root, live, dest, _out, _m = sealed
+    name = NP.ORGANISMS["pf"][0]
+    files = {f"live_inputs/pf/{f}": str(live / f) for f in ("manifest.json", "genes.parquet")}
+    digests = {r: (hashlib.sha256(open(f, "rb").read()).hexdigest(), os.path.getsize(f)) for r, f in files.items()}
+    entries = SP.index_entries(name, digests, PF_PW)
+    blob = SP.index_blob(SP.index_plain(name, entries), PF_PW, name)
+    SP.seal_with_entries(files, str(tmp_path / "a"), name, entries, blob)
+    SP.seal_page(files, str(tmp_path / "b"), PF_PW, name)
+    for f in os.listdir(tmp_path / "b" / "sealed" / name):
+        assert (tmp_path / "a" / "sealed" / name / f).read_bytes() == (tmp_path / "b" / "sealed" / name / f).read_bytes()
+    assert SP.read_index(str(tmp_path / "a"), name, PF_PW)["files"] == entries
+    bad = dict(entries)
+    bad["live_inputs/pf/genes.parquet"] = dict(bad["live_inputs/pf/genes.parquet"], sha256="0" * 64)
+    with pytest.raises(ValueError):
+        SP.seal_with_entries(files, str(tmp_path / "c"), name, bad, blob)
 
 
 def test_the_release_tree_holds_no_readable_page_data(sealed):
