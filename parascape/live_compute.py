@@ -129,9 +129,12 @@ SITE_VIEWS = (("transcript", "RNA-seq"), ("translation", "ribosome profiling"), 
               ("protein_abundance", "protein abundance"), ("fitness", "CRISPR fitness"),
               ("interaction", "interaction partners"), ("sequence", "sequence"),
               ("structure_computed", "predicted structure"), ("conservation", "conservation"))
-SITE_GROUPS = {"transcript": ("transcript", "rna_centred", "rna_contrasts", "rna_samples", "rna_conditions"),
+#: P. falciparum export views (`scripts/plasmodium/export_pf_live_inputs.py`): microarrays and published gene tables
+#: are RNA levels, the uniform MS amounts protein abundance.
+SITE_GROUPS = {"transcript": ("transcript", "rna_centred", "rna_contrasts", "rna_samples", "rna_conditions",
+               "arrays", "tables"),
                "translation": ("translation",), "chromatin": ("chromatin",),
-               "protein_abundance": ("protein_abundance", "modification"),
+               "protein_abundance": ("protein_abundance", "modification", "ms_abundance"),
                "fitness": ("fitness", "phenotype", "host_response"), "interaction": ("interaction",),
                "sequence": ("sequence", "esm", "secondary_structure", "domain"),
                "structure_computed": ("structure_computed", "structure_measured", "3di"),
@@ -413,6 +416,7 @@ def validate(spec: dict, inputs: LiveInputs) -> dict:
 
 
 def CC_choose(choice: dict) -> dict:
+    """The validated non-default MS / chromatin column choice of a spec (`column_choices.choose`)."""
     from . import column_choices as CC
     return CC.choose(choice)
 

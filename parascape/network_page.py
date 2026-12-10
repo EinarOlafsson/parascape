@@ -36,8 +36,10 @@ ORGANISMS = {
 }
 #: the workstation checkout of the website source, the last place looked for the page files
 WORKSTATION_SITE = "/media/carruthers/mnt3/claude/site-src"
-#: the live-compute inputs (`scripts/site/export_live_inputs.py`) of an organism on the workstation
-WORKSTATION_LIVE = {"tg": "/media/carruthers/mnt2/parascape/live_inputs"}
+#: the live-compute inputs of an organism on the workstation (T. gondii `scripts/site/export_live_inputs.py`,
+#: P. falciparum `scripts/plasmodium/export_pf_live_inputs.py`)
+WORKSTATION_LIVE = {"tg": "/media/carruthers/mnt2/parascape/live_inputs",
+                    "pf": "/media/carruthers/mnt2/parascape/live_inputs_pf"}
 #: placeholders the website build fills that mean nothing in the app (language menus, the asset version)
 _EMPTY_VARS = {"LANG_HEAD": "", "LANG_MENU": "", "LANG_FOOT": "", "SPACR_LANGS": "", "ASSET_VERSION": "app"}
 
@@ -71,8 +73,8 @@ def find_root() -> str | None:
 def live_inputs_dir(organism: str, root: str | None = None) -> str | None:
     """The live-compute export of an organism (`live_compute.load_inputs`), or None when there is none.
 
-    Looked for in ``$PARASCAPE_LIVE_INPUTS_<ORG>``, ``<root>/live_inputs/<org>`` and, for T. gondii, the
-    workstation export."""
+    Looked for in ``$PARASCAPE_LIVE_INPUTS_<ORG>``, ``<root>/live_inputs/<org>`` (the installed data: see
+    :func:`stage`) and the workstation export."""
     cands = [os.environ.get(f"PARASCAPE_LIVE_INPUTS_{organism.upper()}", "")]
     if root:
         cands.append(os.path.join(root, "live_inputs", organism))
@@ -186,6 +188,65 @@ def page_gene_ids(p: Page) -> list:
             with opener(f, "rt", encoding="utf-8") as fh:
                 return list(json.load(fh)["cols"]["ids"])
     raise FileNotFoundError(f"{p.name} has no gene table (assets/nodes.json or assets/sealed/nodes.json.gz)")
+
+
+# ============================================================================================ packaging
+#: the live-compute files copied for an organism (`live_compute.INPUT_FILES` and the optional ones)
+LIVE_FILES = ("manifest.json", "genes.parquet", "columns.parquet", "blocks.npz", "gene_counts.parquet",
+              "rna_all_genes.npz", "choice_columns.parquet", "choice_columns.npz")
+
+
+def stage(dest: str, site: str | None = None, live: dict | None = None) -> dict:
+    """Copy everything the app pages need into `dest`, laid out as :func:`find_root` looks for it, so the app
+    does not depend on a checkout of the website source. The data release ships `dest` as
+    ``<data>/network_page``.
+
+    Copied: each organism page (``protected/<page>/``: template, org.json, assets), the site partials and
+    assets (``src/_partials``, ``src/assets``), the API module list (``data/parascape_api_modules.json``) and,
+    under ``live_inputs/<org>/``, the live-compute export of each organism (`live`: {organism: folder}, default
+    :func:`live_inputs_dir`). Hidden files are skipped. Returns {"files", "bytes", "pages", "live"}."""
+    import shutil
+    site = site or find_root()
+    if not site or not is_root(site):
+        raise FileNotFoundError(f"no page files in {site!r}")
+    if os.path.exists(dest) and os.listdir(dest):
+        raise FileExistsError(f"{dest} is not empty")
+    os.makedirs(dest, exist_ok=True)
+    out = {"files": 0, "bytes": 0, "pages": [], "live": {}}
+
+    def copy(src, rel):
+        target = os.path.join(dest, rel)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copyfile(src, target)
+        out["files"] += 1
+        out["bytes"] += os.path.getsize(target)
+
+    def tree(rel):
+        base = os.path.join(site, rel)
+        for f in sorted(_walk(base)):
+            r = os.path.relpath(f, base)
+            if any(part.startswith(".") for part in r.split(os.sep)):
+                continue
+            copy(f, os.path.join(rel, r))
+
+    for org, (name, _title, _species) in ORGANISMS.items():
+        if os.path.isdir(os.path.join(site, "protected", name)):
+            tree(os.path.join("protected", name))
+            out["pages"].append(org)
+    tree(os.path.join("src", "_partials"))
+    tree(os.path.join("src", "assets"))
+    api = os.path.join(site, "data", "parascape_api_modules.json")
+    if os.path.isfile(api):
+        copy(api, os.path.join("data", "parascape_api_modules.json"))
+    live = live if live is not None else {o: live_inputs_dir(o) for o in ORGANISMS}
+    for org, folder in live.items():
+        if not folder:
+            continue
+        names = [f for f in LIVE_FILES if os.path.isfile(os.path.join(folder, f))]
+        for f in names:
+            copy(os.path.join(folder, f), os.path.join("live_inputs", org, f))
+        out["live"][org] = names
+    return out
 
 
 # ============================================================================================ server

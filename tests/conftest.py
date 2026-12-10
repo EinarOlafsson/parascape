@@ -85,6 +85,10 @@ import pytest  # noqa: E402
 def _one_qt_application():
     from PySide6 import QtWidgets
     if QtWidgets.QApplication.instance() is None:
+        # Offscreen there is no GL display: Chromium's in-process GPU thread then aborts the whole run (qFatal
+        # in QtWebEngineCore) the next time an event loop spins after a page view was shown. Software only.
+        if os.environ.get("QT_QPA_PLATFORM", "") == "offscreen":
+            os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu")
         # What `parascape.network_app.main` does, and it must precede the application: QtWebEngine needs a
         # shared GL context group.
         QtCore.QCoreApplication.setAttribute(QtCore.Qt.ApplicationAttribute.AA_ShareOpenGLContexts)

@@ -113,6 +113,11 @@ def test_paper_partition_reproduced():
         pytest.skip(f"the paper partition is not here ({PAPER_GENES})")
     from sklearn.metrics import adjusted_rand_score
     inputs = LC.load_inputs(EXPORT)
+    if inputs.manifest.get("matches_paper") is False:
+        # Einar 2026-12-05 "Export current data": the app computes on today's data; the export then says
+        # where it differs from the frozen paper result, and only an export that matches it can reproduce it
+        pytest.skip(f"the export is of current data, not the paper data (differs in "
+                    f"{', '.join(inputs.manifest.get('differs_from_paper') or [])})")
     spec = {**LC.PAPER_SPEC, "map_method": "none", "map_params": {}, "knn": 0}
     spec.pop("map_feature_step")
     r = LC.compute(spec, inputs)

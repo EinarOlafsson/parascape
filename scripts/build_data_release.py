@@ -112,6 +112,12 @@ def build(source: Path, output: Path, descriptor: Path):
     # and verification metadata belongs in the core download.
     files.extend(p for p in (source / 'workbook_cells').rglob('*.json') if p.is_file()
                  and not any(part.startswith('.') for part in p.relative_to(source / 'workbook_cells').parts))
+    # The app pages (instruction 130): the network page of each organism, the site files it reads and the
+    # live-compute inputs, staged by `parascape.network_page.stage` (scripts/stage_network_page.py). Shipped loose:
+    # the app serves them from disk as they are.
+    if (source / 'network_page').is_dir():
+        files.extend(p for p in (source / 'network_page').rglob('*') if p.is_file()
+                     and not any(part.startswith('.') for part in p.relative_to(source / 'network_page').parts))
     if not files or not (source / 'nodes.parquet').is_file():
         raise ValueError('Cannot publish an empty data release')
     output.mkdir(parents=True, exist_ok=True)

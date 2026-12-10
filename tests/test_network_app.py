@@ -105,6 +105,7 @@ def test_server_serves_pages_and_files_and_nothing_else(site):
 
 def test_live_inputs_are_found_by_environment(site, monkeypatch):
     root, live = site
+    monkeypatch.setattr(NP, "WORKSTATION_LIVE", {})          # this machine may hold a real export
     monkeypatch.setenv("PARASCAPE_LIVE_INPUTS_PF", str(live))
     assert NP.live_inputs_dir("pf", str(root)) == str(live)
     monkeypatch.delenv("PARASCAPE_LIVE_INPUTS_PF")
@@ -217,6 +218,14 @@ def test_navigator_finds_the_two_networks():
         assert cards and cards[0].kind == "module" and cards[0].key == key
 
 
+def test_the_bridge_client_script_is_served_without_any_web_view_first():
+    """The page connects its bridge with Qt's qwebchannel.js; it must be there even when nothing imported
+    QtWebEngine before the window (an empty script left every page saying "QWebChannel is not defined")."""
+    pytest.importorskip("PySide6.QtWebChannel")
+    from parascape import network_app as A
+    assert b"QWebChannel" in A.qwebchannel_js()
+
+
 def test_organism_of_a_gene():
     from parascape.network_app import organism_of
     assert organism_of("PF3D7_1133400") == "pf" and organism_of("TGME49_225160") == "tg"
@@ -255,3 +264,95 @@ def test_the_real_window_opens_the_navigator_dot_and_a_network(site, monkeypatch
         assert w.genes("kinase") and w.open_network("pf", "PF3D7_1").organism == "pf"
     finally:
         w.close()
+
+
+# ============================================================================ save dialog, start settings, packaging
+def test_a_typed_name_gets_the_analysis_suffix_once():
+    from parascape.network_bridge import with_suffix
+    for typed in ("a/mine", "a/mine.parascape", "a/mine.parascape.json", "a/mine" + SA.SUFFIX):
+        assert with_suffix(typed) == "a/mine" + SA.SUFFIX
+
+
+def _drive_dialog(name: str | None):
+    """Answer the next analysis file dialog: type `name` and accept, or cancel when None."""
+    from PySide6 import QtCore, QtWidgets
+
+    def answer():
+        # the modal dialog itself: walking topLevelWidgets() would wrap QtWebEngine's own widgets, which
+        # crashes PySide (Shiboken findDerivedType) once a page view has existed in the process
+        dlg = QtWidgets.QApplication.activeModalWidget()
+        if dlg is None or dlg.objectName() != "ParaScapeAnalysisDialog":
+            QtCore.QTimer.singleShot(50, answer)
+            return
+        if name is None:
+            dlg.reject()
+        else:
+            dlg.setDirectory(os.path.dirname(name))
+            edit = dlg.findChild(QtWidgets.QLineEdit, "fileNameEdit")
+            edit.setText(os.path.basename(name))         # typed, as a user would
+            dlg.accept()
+    QtCore.QTimer.singleShot(50, answer)
+
+
+def test_save_as_and_open_go_through_the_dialog(site, tmp_path, monkeypatch):
+    """Save as... asks where (Qt's own dialog), completes the suffix, makes that folder the analyses folder;
+    a cancelled dialog changes nothing; Open a file... reads what was chosen."""
+    from PySide6 import QtWidgets
+    from parascape import network_bridge as NB
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    root, live = site
+    store = {}
+    monkeypatch.setattr(NB, "_settings", lambda: type("S", (), {"value": lambda s, k, d="": store.get(k, d),
+                                                                "setValue": lambda s, k, v: store.__setitem__(k, v)})())
+    monkeypatch.setattr(NB.SA, "default_folder", lambda: str(tmp_path / "default"))
+    b = NB.NetworkBridge(NP.page("tg", str(root)), str(live))
+    got = {}
+    b.finished.connect(lambda job, js: got.setdefault("rec", json.loads(js)))
+    req = {"spec": {"algorithm": "leiden", "k": 10, "resolution": 0.5, "consensus": 1, "map_method": "none", "knn": 0},
+           "name": "dialog"}
+    json.loads(b.compute(json.dumps(req)))
+    assert b.wait(300) and "rec" in got
+    rid = got["rec"]["id"]
+    _drive_dialog(None)
+    assert json.loads(b.saveAs(rid, "dialog")) == {"cancelled": True}
+    chosen = tmp_path / "elsewhere"
+    chosen.mkdir()
+    _drive_dialog(str(chosen / "mine.parascape"))
+    saved = json.loads(b.saveAs(rid, "dialog"))
+    assert saved["path"] == str(chosen / ("mine" + SA.SUFFIX)) and os.path.isfile(saved["path"])
+    assert NB.analyses_folder() == str(chosen)
+    assert [a["name"] for a in json.loads(b.list())] == ["dialog"]
+    _drive_dialog(saved["path"])
+    opened = json.loads(b.openFile())
+    assert opened["clustering"]["cl"] == got["rec"]["clustering"]["cl"]
+
+
+def test_the_page_starts_from_the_settings_of_its_own_export(site, tmp_path):
+    from parascape import network_bridge as NB
+    root, live = site
+    d = tmp_path / "pf_live"
+    import shutil
+    shutil.copytree(live, d)
+    man = json.loads((d / "manifest.json").read_text())
+    man["paper_spec"] = {"consensus": 10, "map_feature_step": "a_whitened424", "unknown": 1}
+    (d / "manifest.json").write_text(json.dumps(man))
+    info = json.loads(NB.NetworkBridge(NP.page("pf", str(root)), str(d)).info())
+    assert info["paper"]["consensus"] == 10 and info["paper"]["map_feature_step"] == "a_whitened424"
+    assert "unknown" not in info["paper"] and info["paper"]["algorithm"] == LC.PAPER_SPEC["algorithm"]
+    assert json.loads(NB.NetworkBridge(NP.page("tg", str(root)), str(live)).info())["paper"] == LC.PAPER_SPEC
+
+
+def test_stage_packs_the_pages_and_both_exports_for_the_release(site, tmp_path):
+    """The data release ships <data>/network_page; staged, it is a page root the app finds and serves, with
+    each organism export where `live_inputs_dir` looks."""
+    root, live = site
+    (root / "protected" / NP.ORGANISMS["tg"][0] / "assets" / ".hidden").write_text("x")
+    dest = tmp_path / "stage" / "network_page"
+    out = NP.stage(str(dest), str(root), {"tg": str(live), "pf": str(live)})
+    assert sorted(out["pages"]) == ["pf", "tg"] and set(out["live"]) == {"pf", "tg"}
+    assert NP.is_root(str(dest)) and not (dest / "protected" / NP.ORGANISMS["tg"][0] / "assets" / ".hidden").exists()
+    for org in ("tg", "pf"):
+        assert NP.live_inputs_dir(org, str(dest)) == str(dest / "live_inputs" / org)
+    assert "{{" not in NP.render(NP.page("pf", str(dest)))
+    with pytest.raises(FileExistsError):
+        NP.stage(str(dest), str(root), {})

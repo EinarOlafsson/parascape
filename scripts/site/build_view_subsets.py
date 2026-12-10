@@ -36,9 +36,10 @@ RESOLUTIONS = (0.0025, 0.005, 0.01)
 VIEWS = ("transcript", "translation", "chromatin", "protein_abundance", "fitness", "interaction", "sequence",
          "structure_computed", "conservation")
 #: site view -> the benchmark blocks it stands for
-GROUPS = {"transcript": ("transcript", "rna_centred", "rna_contrasts", "rna_samples", "rna_conditions"),
+GROUPS = {"transcript": ("transcript", "rna_centred", "rna_contrasts", "rna_samples", "rna_conditions",
+          "arrays", "tables"),
           "translation": ("translation",), "chromatin": ("chromatin",),
-          "protein_abundance": ("protein_abundance", "modification"),
+          "protein_abundance": ("protein_abundance", "modification", "ms_abundance"),
           "fitness": ("fitness", "phenotype", "host_response"), "interaction": ("interaction",),
           "sequence": ("sequence", "esm", "secondary_structure", "domain"),
           "structure_computed": ("structure_computed", "structure_measured", "3di"),

@@ -46,7 +46,10 @@ def _webengine():
 
 
 def qwebchannel_js() -> bytes:
-    """The QWebChannel client script Qt ships, for the page server."""
+    """The QWebChannel client script Qt ships, for the page server. Its resource is registered by the
+    QtWebChannel module, so that is imported first (without it the file reads empty and the page bridge
+    never connects: "QWebChannel is not defined")."""
+    _webengine()
     f = QtCore.QFile(":/qtwebchannel/qwebchannel.js")
     if not f.open(QtCore.QIODevice.OpenModeFlag.ReadOnly):
         return b""
@@ -444,6 +447,13 @@ def main() -> None:
     _webengine()
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
     app.setApplicationName("parascape")
+    # First launch of an installed app: the page files and the live-compute inputs come with the versioned
+    # data release (<data>/network_page, `scripts/stage_network_page.py`); offer the download before anything
+    # else. A source checkout on the workstation finds the website source instead and needs no download.
+    if NP.find_root() is None:
+        from .data_download_dialog import ensure_data
+        if not ensure_data():
+            return
     if NP.find_root() is None:
         QtWidgets.QMessageBox.critical(None, "ParaScape", "The network page files were not found. Set "
                                        "PARASCAPE_NETWORK_PAGE to the folder that holds them.")

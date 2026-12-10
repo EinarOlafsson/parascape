@@ -68,6 +68,63 @@ def test_member_checksum_and_cancellation_preserve_destination(tmp_path):
         D.install_archive(asset, target, descriptor, cancelled=lambda: True)
 
 
+def test_missing_data_offers_download_and_cancel_without_opening_window(qtbot, monkeypatch):
+    from parascape import data_download_dialog as G
+    monkeypatch.setattr(D, 'status', lambda: {'ready': False, 'version': 'test', 'download_bytes': 1024, 'directory': '/cache/data'})
+    monkeypatch.setattr(G.DataDownloadDialog, 'exec', lambda self: G.QtWidgets.QDialog.DialogCode.Rejected)
+    assert not G.ensure_data()
+    dialog = G.DataDownloadDialog();qtbot.addWidget(dialog)
+    assert dialog.start.text() == 'Download data'
+    assert 'Hugging Face' in dialog.findChildren(G.QtWidgets.QLabel)[0].text()
+
+
+def test_present_data_does_not_offer_download(monkeypatch):
+    from parascape import data_download_dialog as G
+    monkeypatch.setattr(D, 'status', lambda: {'ready': True})
+    monkeypatch.setattr(G, 'DataDownloadDialog', lambda: pytest.fail('unexpected popup'))
+    assert G.ensure_data()
+
+
+def test_dialog_success_and_retry_are_responsive(qtbot, monkeypatch):
+    from parascape import data_download_dialog as G
+    monkeypatch.setattr(D, 'status', lambda: {'ready': False, 'version': 'test', 'download_bytes': 1024, 'directory': '/cache/data'})
+    attempts = []
+
+    def fetch(**kwargs):
+        attempts.append(1)
+        kwargs['progress']('Downloading data', 1, 2)
+        if len(attempts) == 1:
+            raise OSError('network unavailable')
+
+    monkeypatch.setattr(D, 'download', fetch)
+    dialog = G.DataDownloadDialog();qtbot.addWidget(dialog)
+    dialog._start()
+    qtbot.waitUntil(lambda: dialog.start.isEnabled(), timeout=5000)
+    assert dialog.start.text() == 'Retry download'
+    assert 'network unavailable' in dialog.message.text()
+    dialog._start()
+    qtbot.waitUntil(lambda: dialog.result() == G.QtWidgets.QDialog.DialogCode.Accepted, timeout=5000)
+
+
+def test_dialog_cancels_worker_before_closing(qtbot, monkeypatch):
+    import time
+    from parascape import data_download_dialog as G
+    monkeypatch.setattr(D, 'status', lambda: {'ready': False, 'version': 'test', 'download_bytes': 1024, 'directory': '/cache/data'})
+
+    def fetch(**kwargs):
+        while not kwargs['cancelled']():
+            time.sleep(.01)
+        raise InterruptedError('cancelled')
+
+    monkeypatch.setattr(D, 'download', fetch)
+    dialog = G.DataDownloadDialog();qtbot.addWidget(dialog)
+    dialog._start()
+    qtbot.waitUntil(dialog.worker.isRunning, timeout=5000)
+    dialog.reject();dialog.reject()
+    qtbot.waitUntil(lambda: not dialog.worker.isRunning(), timeout=5000)
+    assert dialog.result() == G.QtWidgets.QDialog.DialogCode.Rejected
+
+
 def test_missing_package_data_resolves_to_writable_versioned_cache(tmp_path, monkeypatch):
     monkeypatch.delenv(paths.ENV_CACHE, raising=False)
     monkeypatch.setenv(paths.ENV_STATE, str(tmp_path))
@@ -121,6 +178,42 @@ def test_hashing_reports_progress(tmp_path):
     assert seen, 'hashing 898 MB in silence is what looked like a hang'
     assert seen[-1][1] == seen[-1][2] == blob.stat().st_size
     assert all(p for p, _, _ in seen), 'every report names its phase'
+
+
+def test_the_dialog_does_not_offer_a_retry_that_cannot_work(qtbot, monkeypatch):
+    """The confusing half: the refusal appeared in a small label under a button saying
+    "Retry download", so the only available action was one that could never succeed."""
+    from parascape import data_download_dialog as G
+    monkeypatch.setattr(D, 'status', lambda: {'ready': False, 'version': 'test',
+                                              'download_bytes': 1024, 'directory': '/cache/data'})
+    monkeypatch.setattr(QtWidgets.QMessageBox, 'warning', staticmethod(lambda *a, **k: None))
+
+    def refuse(**kwargs):
+        raise D.DataLocationError('/repo/parascape/data already holds files that ParaScape '
+                                  'did not install. Point PARASCAPE_CACHE at an empty folder.')
+
+    monkeypatch.setattr(D, 'download', refuse)
+    dialog = G.DataDownloadDialog()
+    qtbot.addWidget(dialog)
+    dialog._start()
+    qtbot.waitUntil(lambda: dialog.start.text() != 'Download data', timeout=5000)
+    assert not dialog.start.isEnabled(), 'a non-retryable failure must not offer a retry'
+    assert dialog.start.text() == 'Cannot download here'
+    assert 'PARASCAPE_CACHE' in dialog.message.text()
+
+
+def test_an_ordinary_network_failure_still_offers_a_retry(qtbot, monkeypatch):
+    """The distinction has to cut both ways, or a transient failure becomes a dead end."""
+    from parascape import data_download_dialog as G
+    monkeypatch.setattr(D, 'status', lambda: {'ready': False, 'version': 'test',
+                                              'download_bytes': 1024, 'directory': '/cache/data'})
+
+    monkeypatch.setattr(D, 'download', lambda **k: (_ for _ in ()).throw(OSError('network unavailable')))
+    dialog = G.DataDownloadDialog()
+    qtbot.addWidget(dialog)
+    dialog._start()
+    qtbot.waitUntil(lambda: dialog.start.isEnabled(), timeout=5000)
+    assert dialog.start.text() == 'Retry download'
 
 
 # ------------------------------------------------- the data moved to Hugging Face (2026-11-13)
@@ -239,3 +332,9 @@ def test_an_early_end_is_a_failure_rather_than_a_truncated_install(tmp_path, mon
         D._fetch(descriptor['url'], tmp_path / 'part', descriptor)
 
 
+def test_the_download_dialog_names_the_host_it_will_use(qtbot, monkeypatch):
+    from parascape import data_download_dialog as G
+    monkeypatch.setattr(D, 'status', lambda: {'ready': False, 'version': 'test', 'host': 'Hugging Face',
+                                              'download_bytes': 1024, 'directory': '/cache/data'})
+    dialog = G.DataDownloadDialog();qtbot.addWidget(dialog)
+    assert 'Hugging Face' in dialog.findChildren(G.QtWidgets.QLabel)[0].text()

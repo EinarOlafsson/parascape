@@ -10,7 +10,7 @@ the app and calls it from its View panel ("Compute on this computer"). Every val
                               (`saved_analyses.build_spec`); ``progress(job, text)`` as it goes, then
                               ``finished(job, analysis)`` or ``failed(job, message)``
   cancel(job)                 stops a run between its steps
-  save(id, name), saveAs(id, name)   write a computed or opened analysis (saveAs asks where)
+  save(id, name), saveAs(id, name)   write a computed or opened analysis (saveAs asks where, :meth:`ask_path`)
   list(), openPath(path), openFile()  the saved analyses of this organism; open one
   showFolder()                opens the analyses folder in the file manager
 
@@ -42,6 +42,15 @@ def analyses_folder() -> str:
     """The folder analyses are saved in: the one last chosen, else `saved_analyses.default_folder`."""
     value = _settings().value(FOLDER_KEY, "") or ""
     return str(value) or SA.default_folder()
+
+
+def with_suffix(path: str) -> str:
+    """`path` ending in the analysis suffix, with a partly typed suffix ("x.parascape", "x.parascape.json")
+    completed rather than doubled."""
+    for part in (".parascape.json", ".parascape"):
+        if path.endswith(part):
+            return path[: -len(part)] + SA.SUFFIX
+    return path if path.endswith(SA.SUFFIX) else path + SA.SUFFIX
 
 
 class _Relay(QtCore.QObject):
@@ -94,6 +103,44 @@ class NetworkBridge(QtCore.QObject):
                 "The precomputed clusterings and maps above work as on the website.")
 
     # ------------------------------------------------------------------ slots
+    @staticmethod
+    def paper_spec(inp) -> dict:
+        """The settings the page starts from: the export's own (the P. falciparum page clustering differs from
+        the T. gondii paper one), else `live_compute.PAPER_SPEC`."""
+        spec = dict(LC.PAPER_SPEC)
+        spec.update({k: v for k, v in (inp.manifest.get("paper_spec") or {}).items() if k in spec})
+        return spec
+
+    # ------------------------------------------------------------------ file dialogs
+    def ask_path(self, save: bool, start: str) -> str:
+        """A file chosen in Qt's own file dialog ("" when cancelled).
+
+        Qt's dialog, not the platform one: it behaves the same on every system, it runs inside the page's call
+        (a platform dialog can hang a QtWebEngine call on Linux portals) and checks can drive it. Saving: the
+        name gets the analysis suffix, and a file that exists under the FULL name is confirmed before it is
+        replaced (the dialog only checked the name as typed)."""
+        dlg = QtWidgets.QFileDialog(self._dialog_parent, "Save the analysis" if save else "Open an analysis",
+                                    os.path.dirname(start) if save else start, f"ParaScape analyses (*{SA.SUFFIX})")
+        dlg.setObjectName("ParaScapeAnalysisDialog")
+        dlg.setOption(QtWidgets.QFileDialog.Option.DontUseNativeDialog, True)
+        if save:
+            dlg.setAcceptMode(QtWidgets.QFileDialog.AcceptMode.AcceptSave)
+            dlg.selectFile(os.path.basename(start))
+        else:
+            dlg.setFileMode(QtWidgets.QFileDialog.FileMode.ExistingFile)
+        if dlg.exec() != QtWidgets.QDialog.DialogCode.Accepted or not dlg.selectedFiles():
+            return ""
+        path = dlg.selectedFiles()[0]
+        if not save:
+            return path
+        full = with_suffix(path)
+        if full != path and os.path.exists(full):
+            ok = QtWidgets.QMessageBox.question(
+                self._dialog_parent, "Replace the file?", f"{os.path.basename(full)} already exists. Replace it?")
+            if ok != QtWidgets.QMessageBox.StandardButton.Yes:
+                return ""
+        return full
+
     @QtCore.Slot(result=str)
     def info(self) -> str:
         """What can be computed here, as JSON (see the module docstring)."""
@@ -113,7 +160,7 @@ class NetworkBridge(QtCore.QObject):
             "default_ticks": LC.default_site_views(inp.views),
             "map_params": {m: {k: [t if isinstance(t, str) else t.__name__, lo, hi, d] for k, (t, lo, hi, d) in p.items()}
                            for m, p in LC.MAP_PARAMS.items()},
-            "graph_defaults": LC.GRAPH_DEFAULTS, "hdbscan_defaults": LC.HDBSCAN_DEFAULTS, "paper": LC.PAPER_SPEC,
+            "graph_defaults": LC.GRAPH_DEFAULTS, "hdbscan_defaults": LC.HDBSCAN_DEFAULTS, "paper": self.paper_spec(inp),
             "thresholds": ({k: v for k, v in inp.gene_thresholds().items() if k in LC.GENE_THRESHOLD_KEYS}
                            if inp.gene_stats is not None else None),
             "studies": [{"study": r.study, "name": r.study_name, "accession": r.accession or "",
@@ -205,9 +252,8 @@ class NetworkBridge(QtCore.QObject):
         """Save where the user chooses; that folder becomes the analyses folder."""
         try:
             rec = self._rec(analysis_id, name)
-            start = os.path.join(analyses_folder(), SA._slug(rec["name"]) + SA.SUFFIX)
-            path, _f = QtWidgets.QFileDialog.getSaveFileName(self._dialog_parent, "Save the analysis", start,
-                                                             f"ParaScape analyses (*{SA.SUFFIX})")
+            start = rec.get("path") or os.path.join(analyses_folder(), SA._slug(rec["name"]) + SA.SUFFIX)
+            path = self.ask_path(True, start)
             if not path:
                 return json.dumps({"cancelled": True})
             path = SA.save(rec, path=path)
@@ -235,8 +281,7 @@ class NetworkBridge(QtCore.QObject):
     @QtCore.Slot(result=str)
     def openFile(self) -> str:                                              # noqa: N802
         """Ask for a saved analysis and open it."""
-        path, _f = QtWidgets.QFileDialog.getOpenFileName(self._dialog_parent, "Open an analysis", analyses_folder(),
-                                                         f"ParaScape analyses (*{SA.SUFFIX})")
+        path = self.ask_path(False, analyses_folder())
         if not path:
             return json.dumps({"cancelled": True})
         return self.openPath(path)
