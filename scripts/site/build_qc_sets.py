@@ -5,7 +5,13 @@ minimum drops out by the usual rule, `expression_views.qc`).
 
 Same recipe as the page default (cluster figure v14, `scripts/infer_bench/v14_compute.py`):
   clustering   `infer_benchmark.BenchmarkContext(exclude_runs=...).run(0, read=True)` = `cluster_all.cluster_all`
-               with the chosen strategy (Leiden-CPM 0.005, k 15, whitened, consensus of 5 seeds, seed 0)
+               with the chosen strategy (Leiden-CPM 0.005, k 15, whitened, seed 0) but a consensus of
+               TG_CONSENSUS (500) seeds, as the paper clustering since 2026-12-10 (p1208c500; 5 seeds agree
+               between re-runs at ARI 0.74 only, so the 5-seed grid of 2026-12-08 mostly showed seed noise).
+               The '' set is then the 500-seed all-samples baseline: it is shipped (qc_sets/none), every alias
+               of '' points at it, and `ari_vs_all_samples` compares each set with it (`ari_vs_default` is
+               against the 5-seed page default clustering, for reference). `--consensus 5` reproduces the
+               page default exactly (the input check).
   map          `cluster_search.profile_inputs` of the weighted blocks -> d_top50 -> `cluster_search.embed_map`
                UMAP (n_neighbors 30, min_dist 0.1), the map `cluster_search.choose_map` chose (nodes x / y)
   names        as v14: `cluster_search.cluster_names` (E24 labels), else `cluster_evidence.cluster_theme_name`
@@ -56,6 +62,8 @@ E24 = "/media/carruthers/mnt2/parascape/infer_bench/E24_v14_2026_12_02/run"
 DEFAULT_FILES = ("clusterings/parascape.json.gz", "maps/d_top50__UMAP__n_neighbors30_min_dist0.1.json.gz")
 MAP = ("d_top50", "UMAP", {"n_neighbors": 30, "min_dist": 0.1})
 IDENTITY = os.path.join(ROOT, "parascape", "data", "toxodb_identity.tsv")
+#: seeds of the T. gondii consensus (2026-12-10: 500 as the paper clustering p1208c500; the page default is 5)
+TG_CONSENSUS = 500
 
 
 def log(m):
@@ -167,7 +175,7 @@ def default_partition(ids) -> np.ndarray:
     return g.reindex(ids).fillna(-1).astype(int).to_numpy()
 
 
-def stage_one(out: str, organism: str, k: str) -> dict:
+def stage_one(out: str, organism: str, k: str, consensus: int = TG_CONSENSUS) -> dict:
     from sklearn.metrics import adjusted_rand_score
     from parascape import cluster_search as CS
     from parascape.infer_benchmark import BenchmarkContext
@@ -178,7 +186,12 @@ def stage_one(out: str, organism: str, k: str) -> dict:
     log(f"key '{k}': {len(gone)} runs to exclude")
     t0 = time.time()
     ctx = BenchmarkContext(log, exclude_runs=gone)
-    res = ctx.run(0, read=True)
+    _ca = ctx.CA.cluster_all
+    ctx.CA.cluster_all = lambda *a_, **k_: _ca(*a_, **{**k_, "consensus": consensus})
+    try:
+        res = ctx.run(0, read=True)
+    finally:
+        ctx.CA.cluster_all = _ca
     ids = [str(g) for g in ctx.ids]
     part = np.asarray(res.partition)
     log(f"clustered {int((part >= 0).sum())} genes in {int(part.max() + 1)} clusters ({time.time() - t0:.0f} s)")
@@ -197,8 +210,10 @@ def stage_one(out: str, organism: str, k: str) -> dict:
     os.makedirs(d, exist_ok=True)
     meta = {"id": f"qc-{sl}", "name": "ParaScape clusters" + (f", QC exclusions: {k}" if k else ""),
             "input": "ParaScape", "algorithm": "ParaScape", "input_name": "ParaScape", "algorithm_name": "ParaScape",
-            "setting": "paper settings, flagged RNA-seq runs excluded" if k else "paper settings",
-            "settings": "the paper clustering recipe (cluster figure v14) with the RNA-seq runs carrying the "
+            "setting": f"paper settings, {consensus}-seed consensus"
+                       + (", flagged RNA-seq runs excluded" if k else ""),
+            "settings": f"the paper clustering recipe (cluster figure v14, {consensus}-seed consensus) with the "
+                        "RNA-seq runs carrying the "
                         f"active Data quality flags left out ({k or 'none'})", "default": False, "qc_key": k}
     with gzip.open(os.path.join(d, "clustering.json.gz"), "wt") as fh:
         json.dump({"meta": meta, "cl": part.tolist(), "names": names}, fh, separators=(",", ":"))
@@ -213,7 +228,7 @@ def stage_one(out: str, organism: str, k: str) -> dict:
     passing = set(ctx.R.loc[ctx.R["pass"], "study"])
     all_studies = set(study_of.values())
     sizes = pd.Series(part[part >= 0]).value_counts()
-    st = {"key": k, "runs_excluded": len(gone),
+    st = {"key": k, "consensus": consensus, "runs_excluded": len(gone),
           "studies_touched": len({study_of[r] for r in gone if r in study_of}),
           "studies_fully_excluded": len({s for s in all_studies
                                          if all(r in set(gone) for r, ss in study_of.items() if ss == s)}),
@@ -227,11 +242,23 @@ def stage_one(out: str, organism: str, k: str) -> dict:
     return st
 
 
+def _ari_files(base_part: np.ndarray, path: str) -> float:
+    """ARI of a set's clustering against the all-samples set over the genes both cluster."""
+    from sklearn.metrics import adjusted_rand_score
+    p = np.asarray(json.load(gzip.open(path, "rt"))["cl"])
+    both = (base_part >= 0) & (p >= 0)
+    return round(float(adjusted_rand_score(base_part[both], p[both])), 4)
+
+
 def stage_index(out: str, organism: str, include_none: bool) -> dict:
     plan = json.load(open(os.path.join(out, "plan.json")))
     base = None
     if os.path.exists(os.path.join(out, "none", "stats.json")):
         base = json.load(open(os.path.join(out, "none", "stats.json")))
+    base_part = None
+    if organism == "tg" and os.path.exists(os.path.join(out, "none", "clustering.json.gz")):
+        base_part = np.asarray(json.load(gzip.open(os.path.join(out, "none", "clustering.json.gz"), "rt"))["cl"])
+        include_none = include_none or (base or {}).get("consensus", 5) != 5
     flags = {r: set(f) for r, f in plan["flags"].items()}
     by_study = {}
     for r, st_ in plan["study_of"].items():
@@ -245,7 +272,10 @@ def stage_index(out: str, organism: str, include_none: bool) -> dict:
         if k == "" and not include_none:
             continue                              # the page default is this set
         st = json.load(open(sp))
-        if c == "":                               # changes nothing the clustering reads: the page default files
+        if c == "" and organism == "tg" and st.get("consensus", 5) != 5:
+            # the 500-seed all-samples set differs from the 5-seed page default: ship it, aliases point at it
+            files = {"clustering": "qc_sets/none/clustering.json.gz", "map": "qc_sets/none/map.json.gz"}
+        elif c == "":                               # changes nothing the clustering reads: the page default files
             files = ({"clustering": DEFAULT_FILES[0], "map": DEFAULT_FILES[1]} if organism == "tg" else
                      # the Pf page keeps its default map in nodes.json only: the recomputed '' set is shipped
                      {"clustering": "qc_sets/none/clustering.json.gz", "map": "qc_sets/none/map.json.gz"})
@@ -259,15 +289,19 @@ def stage_index(out: str, organism: str, include_none: bool) -> dict:
              "rna_runs_passing": st["rna_runs_passing"], "rna_studies_passing": st["rna_studies_passing"],
              "genes_clustered": st["genes_clustered"], "clusters": st["clusters"],
              "ari_vs_default": st["ari_vs_default"]}
+        if organism == "tg" and base_part is not None:
+            e["ari_vs_all_samples"] = _ari_files(base_part, os.path.join(out, Q.slug(c), "clustering.json.gz"))
         if c != k:
             e["alias_of"] = c
         sets[k] = e
     idx = {"lowconf_threshold": plan["lowconf_threshold"], "built": datetime.date.today().isoformat(),
            "organism": organism, "names": list(Q.NAMES), "descriptions": Q.DESCRIPTION,
            "rna_runs": plan["runs"], "rna_studies": plan["studies"], "flag_counts": plan["flag_counts"],
-           "recipe": PF_RECIPE if organism == "pf" else "cluster figure v14 default (Leiden-CPM 0.005, k 15, whitened, consensus 5, seed 0; map UMAP "
+           "recipe": PF_RECIPE if organism == "pf" else "cluster figure v14 default (Leiden-CPM 0.005, k 15, whitened, "
+                     f"consensus {(base or {}).get('consensus', 5)}, seed 0; map UMAP "
                      "30 neighbours, min. distance 0.1 on the first 50 PCs), flagged RNA-seq runs left out of the "
                      "RNA views; other data types unchanged",
+           "consensus": None if base is None else base.get("consensus", 5),
            "baseline_check": None if base is None else {"ari_vs_default": base["ari_vs_default"]},
            "not_built": missing, "sets": sets}
     json.dump(idx, open(os.path.join(out, "index.json"), "w"), separators=(",", ":"))
@@ -433,6 +467,8 @@ def main(argv=None) -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--key", default=None)
     ap.add_argument("--include-none", action="store_true", help="also list the '' set (the page default)")
+    ap.add_argument("--consensus", type=int, default=TG_CONSENSUS,
+                    help="T. gondii consensus seeds (one stage; 5 = the page default, the input check)")
     a = ap.parse_args(argv)
     os.makedirs(a.out, exist_ok=True)
     if a.stage == "plan":
@@ -440,7 +476,10 @@ def main(argv=None) -> int:
     elif a.stage == "one":
         if a.key is None:
             raise SystemExit("one needs --key")
-        (stage_one if a.organism == "tg" else pf_one)(a.out, a.organism, a.key)
+        if a.organism == "tg":
+            stage_one(a.out, a.organism, a.key, a.consensus)
+        else:
+            pf_one(a.out, a.organism, a.key)
     else:
         stage_index(a.out, a.organism, a.include_none)
     return 0
