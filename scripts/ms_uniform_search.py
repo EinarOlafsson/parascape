@@ -13,14 +13,18 @@ and DIA projects are refused here and left for their own settings.
 from __future__ import annotations
 
 import argparse
+import faulthandler
 import gzip
 import hashlib
 import json
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 import time
+import urllib.parse
 import urllib.request
 
 import os
@@ -34,6 +38,151 @@ EXTRA = NAS / 'processing_audit/pride_ms_uniform_extra_files.json'
 FASTA = Path('/nas_mnt/carruthers/Einar/parascape_omics/references/ms_fasta/parascape_ms_ME49_human_mouse_contaminants.fasta')
 SCRATCH = Path(os.environ.get('PARASCAPE_MS_SCRATCH', str(NAS / 'ms_raw_scratch')))
 OUT = NAS / 'prepared_ms_uniform'
+#: The queue's state folder (status.json, failures.jsonl, held.json); the same variable as ms_uniform_queue.py.
+STATE = Path(os.environ.get('PARASCAPE_MS_STATE', str(Path.home() / '.local/state/parascape-ms-uniform')))
+
+
+# --- In-worker stall watchdog (2026-12-10, Einar approved) -------------------------------------------------------
+# Seven projects were held as "hung": the worker sat in futex_wait with no child, no CPU and no I/O for hours.
+# Root cause (journal 2026-12-09/10): nothing was deadlocked. The main thread waits on the download futures
+# (futex) while the download threads sleep between retries; the retry waits grew to 600 s and 1200 s, so a
+# file that can never be fetched cost 37 min of total silence, two files at a time, file after file
+# (MSV000100157: all 290 URLs contain a space, curl exits 3 at once on every attempt; PXD050091 was killed at
+# 16:14 inside the 1200 s wait it began at 15:57). status.json changes only between projects, so the autoheal
+# rule (status > 90 min old, no I/O over a 15 min tick) could not tell a wait from a hang.
+# Now: retry waits stay below the stall limit, URLs are percent-encoded, a malformed URL is not retried, and
+# this heartbeat thread watches real work (main-thread CPU and disk I/O; CPU, rchar/wchar of every child, which
+# includes socket reads) plus explicit progress events (each download attempt, conversion, search). Progress
+# touches status.json so the autoheal backstop sees a live worker; no progress for STALL_LIMIT_S logs the
+# stage, dumps every thread's stack, kills the children and exits STALL_EXIT, which the queue records as a
+# failure and retries on a later pass. After STALL_CAP such exits the project holds itself in held.json.
+STALL_LIMIT_S = int(os.environ.get('PARASCAPE_MS_STALL_S', '900'))
+HEARTBEAT_S = int(os.environ.get('PARASCAPE_MS_HEARTBEAT_S', '60'))
+STALL_EXIT = 75
+STALL_CAP = 3
+_PROGRESS = {'t': time.time(), 'stage': 'start'}
+_PROGRESS_LOCK = threading.Lock()
+
+
+def progress(stage: str | None = None) -> None:
+    """Record that work moved on (and, optionally, the stage it is now in)."""
+    with _PROGRESS_LOCK:
+        _PROGRESS['t'] = time.time()
+        if stage:
+            _PROGRESS['stage'] = stage
+
+
+def _descendants(root: int) -> list[int]:
+    children: dict[int, list[int]] = {}
+    for entry in os.scandir('/proc'):
+        if not entry.name.isdigit():
+            continue
+        try:
+            with open(f'/proc/{entry.name}/stat') as fh:
+                ppid = int(fh.read().rsplit(')', 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+        children.setdefault(ppid, []).append(int(entry.name))
+    found, todo = [], [root]
+    while todo:
+        kids = children.get(todo.pop(), [])
+        found += kids; todo += kids
+    return found
+
+
+def _cpu_ticks(stat_path: str) -> int:
+    with open(stat_path) as fh:
+        fields = fh.read().rsplit(')', 1)[1].split()
+    return int(fields[11]) + int(fields[12])           # utime + stime
+
+
+def _activity() -> tuple:
+    """A fingerprint of real work. The heartbeat's own /proc reads are left out: for this process only the main
+    thread's CPU and block I/O count; for children CPU plus rchar/wchar (socket and pipe traffic included)."""
+    me = os.getpid()
+    snap = []
+    try:
+        snap.append(_cpu_ticks(f'/proc/{me}/task/{me}/stat'))
+        with open(f'/proc/{me}/io') as fh:
+            snap.append(sum(int(l.split()[1]) for l in fh if l.startswith(('read_bytes', 'write_bytes'))))
+    except (OSError, ValueError):
+        pass
+    for pid in sorted(_descendants(me)):
+        try:
+            cpu = _cpu_ticks(f'/proc/{pid}/stat')
+            with open(f'/proc/{pid}/io') as fh:
+                io = sum(int(l.split()[1]) for l in fh if l.startswith(('rchar', 'wchar')))
+        except (OSError, ValueError, IndexError):
+            continue
+        snap.append((pid, cpu, io))
+    return tuple(snap)
+
+
+def _kill_children() -> None:
+    pids = _descendants(os.getpid())
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        for pid in pids:
+            try:
+                os.kill(pid, sig)
+            except ProcessLookupError:
+                pass
+        if sig == signal.SIGTERM:
+            time.sleep(5)
+            pids = _descendants(os.getpid())
+
+
+def _heartbeat(project: str) -> None:
+    last = _activity()
+    while True:
+        time.sleep(HEARTBEAT_S)
+        now = _activity()
+        if now != last:
+            progress()
+            last = now
+        with _PROGRESS_LOCK:
+            idle, stage = time.time() - _PROGRESS['t'], _PROGRESS['stage']
+        if idle < HEARTBEAT_S + 1:
+            try:                                       # let the autoheal backstop see a live worker
+                os.utime(STATE / 'status.json')
+            except OSError:
+                pass
+        if idle >= STALL_LIMIT_S:
+            print(f'WATCHDOG: {project}: no progress for {int(idle)} s in stage "{stage}"; '
+                  f'killing children and exiting {STALL_EXIT}. Thread stacks follow.', flush=True)
+            faulthandler.dump_traceback(file=sys.stdout, all_threads=True)
+            sys.stdout.flush()
+            _kill_children()
+            os._exit(STALL_EXIT)
+
+
+def start_watchdog(project: str) -> threading.Thread:
+    progress('start')
+    thread = threading.Thread(target=_heartbeat, args=(project,), name='stall-watchdog', daemon=True)
+    thread.start()
+    return thread
+
+
+def stall_exits(project: str) -> int:
+    """Watchdog exits of this project recorded by the queue (failures.jsonl, code STALL_EXIT)."""
+    log = STATE / 'failures.jsonl'
+    if not log.exists():
+        return 0
+    count = 0
+    for line in log.read_text().splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        count += row.get('project') == project and row.get('code') == STALL_EXIT
+    return count
+
+
+def hold(project: str, reason: str) -> None:
+    held_path = STATE / 'held.json'
+    held = json.loads(held_path.read_text()) if held_path.exists() else {}
+    held[project] = reason
+    tmp = held_path.with_suffix('.json.tmp')
+    tmp.write_text(json.dumps(held, indent=1)); tmp.replace(held_path)
 
 
 def sha256(path: Path) -> str:
@@ -55,7 +204,15 @@ def raw_files(project: str) -> list[dict]:
 #: Waits before each retry of a download. PRIDE refuses a connection outright when it has had enough, and a
 #: refusal that is retried in 30 s simply comes back; two projects were lost that way on 2026-11-04. The last
 #: attempts use a single plain connection, which is slow but is what the server is most willing to serve.
-RETRY_WAITS = (30, 120, 300, 600, 1200)
+#: 2026-12-10: capped at 600 s (was ... 600, 1200). A wait is silence, and a wait longer than the stall limit
+#: looked exactly like a hang to the autoheal rule; every wait stays below STALL_LIMIT_S.
+RETRY_WAITS = (30, 120, 300, 600, 600)
+
+
+def safe_url(url: str) -> str:
+    """Percent-encode characters a URL may not carry raw. All 290 MSV000100157 paths contain a space
+    ('MMV dataset/'); curl refuses those at once (exit 3) and every file was retried for 37 min in vain."""
+    return urllib.parse.quote(url, safe=":/?#[]@!$&'()*+,;=%~")
 
 
 def ftp_form(url: str) -> str:
@@ -92,6 +249,7 @@ def _probe(url: str, nbytes: int = 8 << 20, timeout: int = 40) -> float:
 def fastest_transport(url: str) -> str:
     """Measure FTP and HTTPS on one file and keep the faster for the project. PRIDE FTP gave 9.2 MB/s on
     2026-11-05 and 0.45 MB/s the next day; neither transport is reliably the better one."""
+    url = safe_url(url)
     https = url if url.startswith('http') else url.replace('ftp://', 'https://', 1)
     speeds = {'ftp': _probe(ftp_form(url)), 'https': _probe(https)}
     TRANSPORT['choice'] = max(speeds, key=speeds.get) if any(speeds.values()) else 'ftp'
@@ -132,6 +290,7 @@ def _urllib_copy(source: str, part: Path, deadline: float) -> None:
 
 def fetch(url: str, dest: Path, size: int) -> None:
     part = dest.with_suffix(dest.suffix + '.part')
+    url = safe_url(url)
     ftp = ftp_form(url) if TRANSPORT['choice'] == 'ftp' else url
     deadline = download_deadline(size)
     failures = 0
@@ -146,6 +305,7 @@ def fetch(url: str, dest: Path, size: int) -> None:
             if flip and ftp != url:
                 source = url if source == ftp else ftp
             started_at = time.time()
+            progress(f'download {dest.name} attempt {failures + 1}')
             if source.startswith('ftp://massive-ftp.ucsd.edu/'):
                 # MassIVE serves FTP only over TLS ("421 TLS is required") and aria2c has no FTPS. curl does, but
                 # MassIVE's certificate chain does not verify here, so -k (Einar 2026-11-29: allow unverified TLS
@@ -174,6 +334,7 @@ def fetch(url: str, dest: Path, size: int) -> None:
             # EVERY failed attempt counts (deadline, socket timeout, non-zero exit, wrong size, anything else)
             # toward one cap per file, with a bounded total time; then the file is given up (instruction 104).
             failures += 1
+            progress(f'download {dest.name} failed attempt {failures}')
             reason = (f'deadline {int(deadline)} s' if isinstance(error, subprocess.TimeoutExpired)
                       else f'{type(error).__name__}: {error}')
             print(f'download attempt {failures}/{MAX_FILE_ATTEMPTS} failed: {dest.name} via {source[:40]}: {reason}',
@@ -183,7 +344,10 @@ def fetch(url: str, dest: Path, size: int) -> None:
             if not isinstance(error, (subprocess.CalledProcessError, subprocess.TimeoutExpired)):
                 part.unlink(missing_ok=True)    # a wrong size or truncated plain download cannot be trusted
             left = budget - (time.time() - began)
-            if failures >= MAX_FILE_ATTEMPTS or left <= 0 or attempt == len(RETRY_WAITS):
+            # curl exit 3 is a malformed URL: the same command can never succeed, so it is not retried.
+            hopeless = (isinstance(error, subprocess.CalledProcessError) and error.returncode == 3
+                        and str(error.cmd[0]).endswith('curl'))
+            if hopeless or failures >= MAX_FILE_ATTEMPTS or left <= 0 or attempt == len(RETRY_WAITS):
                 raise DownloadTimeout(f'download failed after {failures} attempts ({reason})')
             time.sleep(min(RETRY_WAITS[attempt], max(left, 0)))
 
@@ -277,6 +441,7 @@ def bruker(d_folder: Path, spectra: Path, record: dict, keep_zip: Path | None = 
 
 def convert(source: Path, spectra: Path, record: dict) -> dict:
     """Centroided mzML.gz for one Thermo RAW (deleted afterwards), or an author mzML kept as deposited."""
+    progress(f'convert {source.name}')
     if file_kind(source.name) == 'raw':
         # Plain mzML + gzip (-f 1 -g): with an indexed mzML (-f 2) and -g, ThermoRawFileParser 2.0.0.dev reopens an
         # uncompressed file to write the index and fails; an index has no use inside a gzip stream anyway.
@@ -339,6 +504,11 @@ def main():
     out = OUT / project
     if (out / 'done.json').exists() or (out / 'unsupported.json').exists():
         print(json.dumps(dict(project=project, status='already handled'))); return
+    if stall_exits(project) >= STALL_CAP:
+        hold(project, f'{time.strftime("%Y-%m-%d %H:%M")}: stopped by the stall watchdog {STALL_CAP} times '
+                      f'(exit {STALL_EXIT}, no progress for {STALL_LIMIT_S} s); held, needs a look before a retry.')
+        print(json.dumps(dict(project=project, status=f'held after {STALL_CAP} watchdog exits')), flush=True); return
+    start_watchdog(project)
     files = raw_files(project)
     if not files:
         raise ValueError(f'{project}: no RAW files in the PRIDE plan')
@@ -363,22 +533,29 @@ def main():
     if usable:
         fastest_transport(usable[0]['url'])
     from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
+    progress('download')
     with ThreadPoolExecutor(max_workers=FILES_AT_ONCE) as pool:
         # .result() re-raises the first failure, exactly as the one-at-a-time loop did.
         jobs = [(f, pool.submit(fetch, f['url'], scratch / f['filename'], int(f.get('declared_bytes') or 0)))
                 for f in usable]
         failed = []
         bound = (len(RETRY_WAITS) + 1) * download_deadline(max(int(f.get('declared_bytes') or 0) for f in usable)) + sum(RETRY_WAITS) + 600
-        for f, job in jobs:
-            try:
-                job.result(timeout=bound)
-            except (DownloadTimeout, FutureTimeout) as error:        # one stalled file must not sink the project
-                unsupported.append(dict(file=f['filename'], bytes=int(f.get('declared_bytes') or 0),
-                                        reason=f'download failed: {error}'))
-                (scratch / (f['filename'] + '.part')).unlink(missing_ok=True)
-                failed.append(f)
+        try:
+            for f, job in jobs:
+                try:
+                    job.result(timeout=bound)
+                except (DownloadTimeout, FutureTimeout) as error:    # one stalled file must not sink the project
+                    unsupported.append(dict(file=f['filename'], bytes=int(f.get('declared_bytes') or 0),
+                                            reason=f'download failed: {error}'))
+                    (scratch / (f['filename'] + '.part')).unlink(missing_ok=True)
+                    failed.append(f)
+        except BaseException:
+            # Leaving the with-block waits for every queued download; on an unexpected error drop the queued ones.
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
     usable = [f for f in usable if f not in failed]
     for f in usable:
+        progress(f'process {f["filename"]}')
         source = scratch / f['filename']
         base = dict(source=f['filename'], url=f['url'], source_bytes=source.stat().st_size, source_sha256=sha256(source))
         if file_kind(f['filename']) == 'bruker':
@@ -450,6 +627,7 @@ def main():
             return sum(f.stat().st_size for f in path.rglob('*') if f.is_file())
         largest = max((_run_bytes(p) for p in mzmls), default=0)
         batch = '1' if largest > 400e6 else '4'
+        progress(f'search {analyser} ({len(mzmls)} runs)')
         subprocess.run([str(BIN / 'sage'), '--batch-size', batch, str(target / 'config.json')], check=True,
                        env={'RAYON_NUM_THREADS': str(args.threads), 'PATH': '/usr/bin:/bin'})
         outputs = {p.name: dict(bytes=p.stat().st_size, sha256=sha256(p)) for p in target.iterdir() if p.is_file()}
