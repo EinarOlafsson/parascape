@@ -1,46 +1,44 @@
-# 0.43.0 release completion
+# Release 0.0.16.0 (cut planned 11 December 2026)
 
-Release: 0.43.0. Scientific benchmarks, UI checks, documentation, packaging and
-the complete regression suite passed before the version bump.
+Einar, 10 December 2026: release 0.0.16.0 is the new app (instruction 130: the ParaScape network page as
+software) and the data as it stands now. What changed is in the [changelog](../CHANGELOG.md).
 
-- [x] Fixed-class evaluation, unsupported-node abstention, and consistent confidence labels.
-- [x] Shared embedding recipes, strict inference, executed-method provenance, and cache identity.
-- [x] Observation records with source, condition, uncertainty, missingness and review status.
-- [x] Local AF3 model inventory, exact gene mapping, fragment handling, structure features and viewer access.
-- [x] Frozen protein sequence embeddings, with reusable caches and model provenance.
-- [x] Group-aware prediction benchmark: feature/PCA/UMAP neighbours, linear/boosted models, multi-view factors and weighted networks.
-- [x] Classification, regression, multi-label support, calibration and explicit abstention.
-- [x] Structured literature assertions with review and source evidence (API).
-- [x] Candidate explanations and budget prioritization with stated assumptions/costs (API heuristic).
-- [x] Explore gene / Predict trait / Compare screen workflows and spaCR-compatible imports.
-- [x] Forty substantially varied monochrome SVG logo proposals and comparison galleries.
-- [x] Forty-slide introduction and practical guide with spaCR-style GitHub navigation, viewer, PDF and editable PowerPoint.
-- [x] Reproducible real-data benchmarks, controls, limitations and [release report](benchmark-0.43.md).
-- [x] Full relevant regression, documentation, wheel and installed-app verification.
-- [x] Publish 0.43.0 and verify the uploaded package and deployed documentation.
+## Ready on nightly
 
-The source AF3 directories are inputs, not working directories. Index models and
-extract features without altering the shared structure files.
+- [x] Version 0.0.16.0 (`python scripts/release.py bump 0.0.16.0`; `release.py check` passes).
+- [x] Local compute for both organisms: the *P. falciparum* export (`scripts/plasmodium/export_pf_live_inputs.py`)
+  rebuilds the page profile exactly (checks `rows` and `embedding` in its manifest).
+- [x] The page files and both exports ship in the data release under `network_page/`
+  (`scripts/stage_network_page.py`, then `scripts/build_data_release.py`), so an installed app does not need
+  the website source. The first launch offers the data download again (it was removed with the old window).
+- [x] Save as… uses Qt's own file dialog, completes the file suffix and asks before replacing a file.
+- [x] Changelog written.
 
-Execution interruptions are recorded in [the task blocker log](task-blockers.md).
-An interface restriction was reported on 23 September; its exact triggering task
-was not identified. Continue independent software work and retain incomplete
-research tasks explicitly in this checklist.
+## The data release, built as a dry run
 
-Release acceptance: the complete local suite passed (3,554 tests, nine skips);
-subsequent UI and deck checks passed. The final pre-release [GitHub test run](https://github.com/EinarOlafsson/parascape/actions/runs/35912996485)
-and [documentation build](https://github.com/EinarOlafsson/parascape/actions/runs/35912996668) passed.
-The deck was checked in desktop/mobile browsers and rendered from both PDF and PowerPoint.
+Built from the 0.0.15.0 stage with the repository data files that changed since 0.0.15.0 laid over it, the
+current RNA-seq snapshots (*T. gondii* `app_snapshots/20261210T142035Z-2779`, *P. falciparum*
+`app_snapshots_pf/20261205T054641Z-147`), `rnaseq/gene_expression_n.*` rebuilt on that snapshot, and the
+staged `network_page/`:
 
-Published on 23 September 2026: [PyPI 0.43.0](https://pypi.org/project/parascape/0.43.0/)
-and [GitHub release](https://github.com/EinarOlafsson/parascape/releases/tag/v0.43.0),
-from commit `1162ebddddd7b95c4dc9f745e767601a2c47b29e`. The public wheel installed
-from PyPI, passed dependency checks and rendered both organism maps with working
-guided evidence. Its README metadata matches the repository exactly; distribution
-checksums match the GitHub release assets. The [deployed 40-slide viewer](https://einarolafsson.github.io/parascape/deck/)
-passed navigation, keyboard, mobile swipe, transcript and image-loading checks.
-Public PDF and PowerPoint downloads match the committed files byte for byte.
+    /media/carruthers/mnt1/parascape_data/stage-0.0.16.0      the source folder
+    /media/carruthers/mnt1/parascape_data/build-0.0.16.0      the archive and its descriptor
 
-Release automation: [full regression on the release commit](https://github.com/EinarOlafsson/parascape/actions/runs/35915144296),
-[build and publication](https://github.com/EinarOlafsson/parascape/actions/runs/35915144281),
-and [documentation deployment](https://github.com/EinarOlafsson/parascape/actions/runs/35915144196).
+The descriptor was written beside the archive, not to `parascape/data_manifest.json`.
+
+## Left for the cut
+
+1. Decide whether the network page data and the live-compute exports may be public. The website keeps the
+   network pages behind a password, and the *T. gondii* export has been private data on Hugging Face (the
+   compute Space). Shipping `network_page/` in the public data release makes both public. Without it, an
+   installed app has no page to show.
+2. Copy `build-0.0.16.0/data_manifest.json` to `parascape/data_manifest.json` and commit it.
+3. Upload the archive to Hugging Face (`releases/0.0.16.0/`) and to the GitHub release `v0.0.16.0`.
+4. Fast-forward `main` to nightly and push (this publishes to PyPI).
+5. Bring the README "Where to start in the app" section up to date: it still describes the old home screen.
+
+## Next release
+
+- The remaining *T. gondii* RNA-seq runs (22 of 2,801 planned) and the held proteomics projects.
+- Features from the old app re-added one at a time on top of the network page.
+- The animated Navigator background, once it no longer crashes beside the web page.

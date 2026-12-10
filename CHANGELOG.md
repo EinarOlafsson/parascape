@@ -1,5 +1,64 @@
 # Changelog
 
+## 0.0.16.0 — 2026-12-11
+
+**The app is now the ParaScape network page, as software.** Everything else in the old window has been taken
+out for now and will come back feature by feature. The old app is kept whole in git under the tag
+`pre-network-app-2026-12-08`; any part of it can be restored from there.
+
+### The new app
+
+- **Open it with `parascape`.** The window starts at the Navigator (unchanged). Type "toxoplasma network" or
+  "plasmodium network" to open that organism's network page, or type a gene to open its network focused on
+  that gene. The dot at the end of the search field opens the dataset panel: an overview, the QC summary, and
+  one tab per kind of data (RNA-seq, proteomics, arrays and so on), for either organism.
+- **The network page is the same page as on the website**: the network and clusters views, the gene card,
+  the View panel with Data quality, and the help. It is one implementation shared with the website, so the
+  two cannot drift apart.
+- **What the app adds: computing on your own computer.** Under View, "Compute on this computer" lets you
+  choose which kinds of data go in, include or leave out each study, leave out what Data quality flags, and
+  pick the clustering method, the map method and their settings. The result opens in the page like the
+  precomputed clusterings and maps. This now works for both *T. gondii* and *P. falciparum*.
+- **Saving your analyses.** "Saved analyses" saves a result (settings, data choices and result) as a
+  `.parascape.json.gz` file in `Documents/ParaScape analyses`, or anywhere you choose with "Save as…".
+  Saved files are listed and can be reopened later, also in a newer version of the page.
+- **Installed data.** The page files and the local-compute inputs of both organisms are part of the data
+  download (`network_page/` in the data release), so an installed app no longer needs a copy of the website
+  source. The first launch offers the data download as before.
+
+### Removed (restore from `pre-network-app-2026-12-08`)
+
+- The old main window and its 51 interface modules: the module shells, landing page, home tiles and module
+  tree, the docks and panels, the 3-D map, the menus, the UMAP gallery and the UI capture scripts, with the
+  tests that only exercised them. The analysis code they called (clustering, inference, data loaders, the
+  command-line tools) is still here.
+- The animated background behind the Navigator is switched off: it crashed beside the web page (a PySide
+  problem with QtWebEngine). It comes back once that is fixed.
+
+### Data in this release
+
+- **RNA-seq, *T. gondii*:** 2,779 verified runs in 187 studies (2,801 planned; the 22 still being processed
+  go into the next release). 0.0.15.0 had 2,582 runs in 178 studies.
+- **RNA-seq, *P. falciparum*:** 147 runs in 20 studies, now shipped beside the *T. gondii* runs
+  (`rnaseq_pf/`).
+- **Proteomics:** the uniform re-search of public mass-spectrometry projects has finished 192 of 229 project
+  folders; the ones still running or held go into the next release.
+- **The network pages** carry the data as of 8 December 2026: *T. gondii* 8,140 genes; *P. falciparum* 5,720
+  genes with RNA-seq (13 studies past QC), 150 microarray studies, 4 published gene tables and protein
+  amounts from 37 MS projects.
+- **Sample quality checks** (read-based: strain, species, host, mycoplasma, viruses, library facts) are
+  shown per sample in the dataset panel. *T. gondii*: 6,303 samples listed, 17 with a mycoplasma flag and 97
+  whose library facts conflict with the archive record; most older runs are marked "not checked" because
+  their reads were deleted before the checks existed. *P. falciparum*: 1,242 samples, 34 with a mycoplasma
+  flag. A flag never removes data; the Data quality setting decides what is left out.
+- The node table and graphs are unchanged from 0.0.15.0.
+
+### Next release
+
+- The remaining *T. gondii* RNA-seq runs and the held proteomics projects.
+- Re-adding features from the old app, one at a time, on top of the network page.
+- The animated Navigator background, once it no longer crashes beside the web page.
+
 ## 0.0.15.0 — 2026-11-29
 
 ### Added
