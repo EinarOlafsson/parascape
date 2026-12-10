@@ -857,6 +857,26 @@ def _decoys_for(data, gene, exclude):
     return SF.matched_decoys(cov, gene, pool, exclude=sorted(exclude), n=SF.LOCAL_DECOYS)
 
 
+_WORDS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+          "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty")
+
+
+def words(n: int) -> str:
+    """A count as the legend writes it (a word up to twenty, digits above)."""
+    return _WORDS[n] if 0 <= n < len(_WORDS) else f"{n:,}"
+
+
+def seeds_without_region(D) -> list:
+    """The questions whose seeds share no short region with each other: no seed-seed pair of the positive control
+    (`local_seed_control`) beats its matched proteins (q < 0.05), or no pair could be tested."""
+    out = []
+    for name, q in D.items():
+        P = q.get("local_seed_control")
+        if P is None or not len(P) or not (P["q"].notna() & (P["q"] < 0.05)).any():
+            out.append(name)
+    return out
+
+
 def local_findings(D):
     """What the local reading found, counted the way the legend states it."""
     parts = [q[k] for q in D.values() for k in ("local_pairs", "local_seed_control") if k in q]
@@ -896,13 +916,15 @@ def legend_md(D, nums, version, local_dir):
     kept = nums.get("candidates kept after correcting across the paper", {})
     total = sum(sum(v.values()) for v in L["pairs tested"].values())
     above = sum(x or 0 for v in L["per question"].values() for x in v.values())
+    nq = len(L["per question"])                     # the questions drawn (2026-12-10: twelve, was written "ten")
+    n_kept = sum(1 for v in kept.values() if v)
     lines = [f"# Seed-set figure ({version})", "",
              "**FINAL.** Every number comes from `parascape.seed_sets` (who else belongs to a "
              "question), `parascape.seed_set_features` (what the members share) and the stage-3 "
              "run of `seed_set_features.local_similarity` (whether they share a short region).", "",
              "## The figure", "",
-             "**Known genes, their neighbourhood, and what the neighbours share with them.** Ten "
-             "curated questions were each given a handful of genes with published experimental "
+             "**Known genes, their neighbourhood, and what the neighbours share with them.** "
+             f"{words(nq).capitalize()} curated questions were each given a handful of genes with published experimental "
              "support (the seeds); ParaScape ranked the rest of the genome against them. Four "
              "questions are shown.", ""]
     for i, name in enumerate(MAIN):
@@ -959,7 +981,7 @@ def legend_md(D, nums, version, local_dir):
               "matched proteins after Benjamini-Hochberg correction is ringed in black. (F) per "
               "question and reading, how many pairs beat their matched proteins (colour) out of how "
               "many could be tested (circle area).", "",
-              f"Across all ten questions {above} of {total} testable pairs beat their matched "
+              f"Across all {words(nq)} questions {above} of {total} testable pairs beat their matched "
               "proteins.", "", findings_sentence(D), "",
               "Statistics: the score of a local alignment between unrelated sequences is "
               "extreme-value distributed, so the matched proteins are summarised by a Gumbel fit "
@@ -969,14 +991,14 @@ def legend_md(D, nums, version, local_dir):
               "control (supplementary figure E) and the matched proteins are the null the P value "
               "is read against.", "",
               "**Correcting across the whole paper.** The false discovery rate audit corrects "
-             "every family of tests in the paper together. Under that correction four questions "
-             "keep candidates -- "
+             f"every family of tests in the paper together. Under that correction {words(n_kept)} "
+             f"question{'s' if n_kept != 1 else ''} keep{'s' if n_kept == 1 else ''} candidates -- "
              + ", ".join(f"{TITLE.get(k, k)} {v}" for k, v in sorted(kept.items()) if v)
-             + " -- and six keep none: "
+             + f" -- and {words(len(kept) - n_kept)} keep none: "
              + ", ".join(TITLE.get(k, k) for k, v in sorted(kept.items()) if not v)
              + ". The chaperone-like question itself also falls (shuffled-seed P = 0.0498 on its "
              "own, q = 0.055 corrected), as host endoplasmic reticulum recruitment already did. "
-             "All ten questions are shown and the ones that keep nothing are marked, in the panel "
+             f"All {words(nq)} questions are shown and the ones that keep nothing are marked, in the panel "
              "titles and in the grey names under panel F; the numbers are read from the audit "
              "(`fdr_audit`), never recomputed here.", "",
              "Abbreviations: 3Di, Foldseek's twenty-letter structural alphabet; TM-score, "
@@ -1055,10 +1077,12 @@ def findings_sentence(D):
         lines.append(f"The strongest unexplained pair is {b['candidate']} against {b['seed']} "
                      f"({b['set']}, {b['role']}, {b['reading']}): {b['aligned length']} residues, "
                      f"q = {b['q']:.2g}.")
+    silent = seeds_without_region(D)
     lines.append("For most questions the reading found nothing: no candidate shares a short "
                  "structural region with a seed beyond what proteins matched to it share, and for "
-                 "six of the ten questions that is true of the seeds themselves, so the reading has "
-                 "no power there rather than the neighbours having no such region.")
+                 f"{words(len(silent))} of the {words(len(D))} questions that is true of the seeds "
+                 "themselves, so the reading has no power there rather than the neighbours having no "
+                 "such region.")
     return " ".join(lines)
 
 
