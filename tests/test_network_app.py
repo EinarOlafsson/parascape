@@ -356,3 +356,156 @@ def test_stage_packs_the_pages_and_both_exports_for_the_release(site, tmp_path):
     assert "{{" not in NP.render(NP.page("pf", str(dest)))
     with pytest.raises(FileExistsError):
         NP.stage(str(dest), str(root), {})
+
+
+# ============================================================================ sealed pages (the public data release)
+TG_PW, PF_PW = "localtest-tg-password-0001", "localtest-pf-password-0002"     # dummies, as the site build tests
+
+
+def test_a_sealed_file_uses_the_website_derivation():
+    """Key, IV and file name exactly as site-src tools/build.mjs sealOne (AES-256-GCM, keys from the password
+    and the file digest), and the sealed bytes open with them."""
+    import hashlib
+    import hmac
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from parascape import sealed_pages as SP
+    body = b"TGME49_000001 secret cluster"
+    enc, fname, key, iv, digest = SP.seal_bytes(body, TG_PW, "parascape-network")
+    sum_ = hashlib.sha256(body).digest()
+    k = hmac.new(TG_PW.encode(), b"sealed-asset-key\\0parascape-network\\0" + sum_, hashlib.sha256).digest()
+    i = hmac.new(TG_PW.encode(), b"sealed-asset-iv\\0parascape-network\\0" + sum_, hashlib.sha256).digest()[:12]
+    assert (key, iv, digest) == (k.hex(), i.hex(), sum_.hex())
+    assert fname == hashlib.sha256(enc).hexdigest()[:16] + ".bin" and body not in enc
+    assert AESGCM(k).decrypt(i, enc, None) == body
+
+
+@pytest.fixture(scope="module")
+def sealed(site, tmp_path_factory):
+    """The page tree as the release ships it: code readable, data and exports sealed per organism."""
+    root, live = site
+    tmp = tmp_path_factory.mktemp("sealed")
+    marker = "UNIQUEDATAMARKER-7f3a"
+    (root / "protected" / NP.ORGANISMS["tg"][0] / "assets" / "sealed" / "secret.json").write_text(
+        json.dumps({"cluster": marker}))
+    dest = tmp / "network_page"
+    out = NP.stage(str(dest), str(root), {"tg": str(live), "pf": str(live)}, {"tg": TG_PW, "pf": PF_PW})
+    return root, live, dest, out, marker
+
+
+def test_the_release_tree_holds_no_readable_page_data(sealed):
+    from parascape import sealed_pages as SP
+    root, live, dest, out, marker = sealed
+    assert set(out["sealed"]) == {"tg", "pf"}
+    shipped = [p for p in dest.rglob("*") if p.is_file()]
+    for p in shipped:
+        rel = p.relative_to(dest).as_posix()
+        assert rel.startswith(("src/", "data/", "sealed/")) or rel.endswith("/index.html"), rel
+        assert marker.encode() not in p.read_bytes()
+    assert not (dest / "live_inputs").exists()
+    for org in ("tg", "pf"):
+        assert SP.is_sealed(str(dest), NP.ORGANISMS[org][0])
+        assert NP.live_inputs_dir(org, str(dest)) is None or not str(NP.live_inputs_dir(org, str(dest))).startswith(str(dest))
+    with pytest.raises(ValueError):                               # no password: refused, never shipped readable
+        NP.stage(str(dest.parent / "again"), str(root), {"tg": str(live)}, {"tg": TG_PW})
+
+
+def test_unsealing_needs_the_organism_password_and_restores_every_file(sealed, tmp_path):
+    from parascape import sealed_pages as SP
+    root, live, dest, _out, marker = sealed
+    name = NP.ORGANISMS["tg"][0]
+    cache = tmp_path / "cache"
+    for wrong in ("", PF_PW, TG_PW + "x"):
+        with pytest.raises(SP.WrongPassword):
+            SP.unseal(str(dest), name, wrong, str(cache))
+    assert not (cache / "protected" / name / "org.json").exists()
+    SP.unseal(str(dest), name, TG_PW, str(cache))
+    assert SP.is_unsealed(str(dest), name, str(cache))
+    assert marker in (cache / "protected" / name / "assets" / "sealed" / "secret.json").read_text()
+    assert (cache / "protected" / name / "org.json").read_bytes() == (root / "protected" / name / "org.json").read_bytes()
+    assert (cache / "live_inputs" / "tg" / "blocks.npz").read_bytes() == (live / "blocks.npz").read_bytes()
+    assert "{{" not in NP.render(NP.page("tg", str(cache)))
+
+
+def test_the_server_serves_a_sealed_page_only_once_unlocked(sealed, tmp_path):
+    from parascape import sealed_pages as SP
+    _root, _live, dest, _out, _m = sealed
+    srv = NP.PageServer(str(dest), b"", cache=str(tmp_path / "cache"))
+    try:
+        assert srv.pages == {} and srv.locked("tg") and srv.locked("pf")
+        with pytest.raises(SP.WrongPassword):
+            srv.unlock("pf", TG_PW)
+        srv.unlock("pf", PF_PW)
+        assert set(srv.pages) == {"pf"} and srv.locked("tg")
+        body = urllib.request.urlopen(srv.url("pf"), timeout=10).read()
+        assert b"window.PS_APP" in body
+        assert NP.live_inputs_dir("pf", srv.root) == str(tmp_path / "cache" / "live_inputs" / "pf")
+    finally:
+        srv.close()
+    again = NP.PageServer(str(dest), b"", cache=str(tmp_path / "cache"))      # next session: no password again
+    try:
+        assert set(again.pages) == {"pf"}
+    finally:
+        again.close()
+
+
+def test_the_window_asks_for_the_password_refuses_a_wrong_one_and_opens(sealed, tmp_path, monkeypatch):
+    """The REAL window on the sealed tree: opening a network asks for the organism password (a wrong one is
+    refused with a plain message and asked again; cancel leaves it closed), the right one opens the page with
+    local compute; the dataset dot asks for a sealed organism as well."""
+    pytest.importorskip("PySide6.QtWebEngineWidgets")
+    from PySide6 import QtCore, QtWidgets
+    from parascape import network_app as A
+    from parascape import sealed_pages as SP
+    _root, _live, dest, _out, _m = sealed
+    for env in SP.PASSWORD_ENV.values():
+        monkeypatch.delenv(env, raising=False)
+    monkeypatch.setattr(A, "_keyring", lambda: None)
+    w = A.NetworkWindow(str(dest), animate=False, port=0, cache=str(tmp_path / "cache"))
+    seen = []
+
+    def answer(texts):
+        def go():
+            dlg = QtWidgets.QApplication.activeModalWidget()
+            if dlg is None or dlg.objectName() != "NetworkPasswordDialog":
+                QtCore.QTimer.singleShot(30, go)
+                return
+            msg = dlg.findChild(QtWidgets.QLabel, "NetworkPasswordMessage")
+            seen.append(msg.text() if msg.isVisible() else "")
+            t = texts.pop(0)
+            if t is None:
+                dlg.reject()
+            else:
+                dlg.field.setText(t)
+                dlg.accept()
+                if texts:
+                    QtCore.QTimer.singleShot(30, go)
+        QtCore.QTimer.singleShot(30, go)
+    try:
+        w.show()
+        answer([None])
+        assert w.open_network("tg") is None and w.server.locked("tg")
+        answer(["wrong-password-but-long-enough", TG_PW])
+        view = w.open_network("tg")
+        assert view is not None and view.organism == "tg"
+        assert seen == ["", "", "That password is not right. Try again."]
+        assert json.loads(view.bridge.info())["available"]
+        assert w.open_network("tg") is view                                  # asked once
+        answer([PF_PW])
+        panel = w.open_datasets("pf")
+        assert panel.organism == "pf" and not w.server.locked("pf")
+    finally:
+        w.close()
+
+
+def test_the_website_password_variable_opens_a_page_without_asking(sealed, tmp_path, monkeypatch):
+    pytest.importorskip("PySide6.QtWebEngineWidgets")
+    from parascape import network_app as A
+    _root, _live, dest, _out, _m = sealed
+    monkeypatch.setattr(A, "_keyring", lambda: None)
+    monkeypatch.setenv("PARASCAPE_PF_PASSWORD", PF_PW)
+    w = A.NetworkWindow(str(dest), animate=False, port=0, cache=str(tmp_path / "cache"))
+    monkeypatch.setattr(w, "ask_password", lambda *a: pytest.fail("asked although the variable holds it"))
+    try:
+        assert w.open_network("pf").organism == "pf"
+    finally:
+        w.close()

@@ -22,9 +22,13 @@ out for now and will come back feature by feature. The old app is kept whole in 
 - **Saving your analyses.** "Saved analyses" saves a result (settings, data choices and result) as a
   `.parascape.json.gz` file in `Documents/ParaScape analyses`, or anywhere you choose with "Save as…".
   Saved files are listed and can be reopened later, also in a newer version of the page.
-- **Installed data.** The page files and the local-compute inputs of both organisms are part of the data
-  download (`network_page/` in the data release), so an installed app no longer needs a copy of the website
-  source. The first launch offers the data download as before.
+- **Password protected, as on the website.** The page data and the local-compute inputs of both organisms
+  are part of the data download (`network_page/` in the data release), so an installed app no longer needs
+  a copy of the website source. They ship encrypted (AES-256-GCM, sealed the way the website seals its page
+  files); only the page code is readable. Opening an organism's network asks for that organism's password
+  (the same as on the website). A wrong one is refused and asked again. The right one unlocks the data into
+  the user cache, once per release, and can be remembered in the system keyring when one is available. The
+  first launch offers the data download as before.
 
 ### Removed (restore from `pre-network-app-2026-12-08`)
 

@@ -191,9 +191,10 @@ class NetworkView(QtWidgets.QWidget):
 class DatasetPanel(QtWidgets.QDialog):
     """The dataset panel of the website page (the dot right of its search field), for either organism."""
 
-    def __init__(self, server: NP.PageServer, organism: str = "tg", parent=None):
+    def __init__(self, server: NP.PageServer, organism: str = "tg", parent=None, unlock=None):
         super().__init__(parent)
         self.setObjectName("DatasetPanel")
+        self._unlock = unlock
         pal = TH.palette_for("dark")
         self.setStyleSheet(f"QDialog#DatasetPanel {{ background-color: {pal['bg']}; }}"
                            f"QDialog#DatasetPanel QPushButton, QDialog#DatasetPanel QToolButton {{ color: {pal['fg']}; "
@@ -207,7 +208,7 @@ class DatasetPanel(QtWidgets.QDialog):
         col.setContentsMargins(8, 8, 8, 8)
         top = QtWidgets.QHBoxLayout()
         self.switch = QtWidgets.QButtonGroup(self)
-        for org in server.pages:
+        for org in [o for o in NP.ORGANISMS if o in server.pages or server.locked(o)]:
             b = QtWidgets.QPushButton(NP.ORGANISMS[org][2])
             b.setCheckable(True)
             b.setToolTip(f"The datasets behind the {NP.ORGANISMS[org][1]}.")
@@ -225,10 +226,14 @@ class DatasetPanel(QtWidgets.QDialog):
         self.web = None
         self._col = col
         self.switch.buttonClicked.connect(lambda b: self.show_organism(b.property("organism")))
-        self.show_organism(organism if organism in server.pages else next(iter(server.pages)))
+        self.show_organism(organism)
 
     def show_organism(self, organism: str) -> None:
-        """Show the panel of one organism."""
+        """Show the panel of one organism (asking for its password first when its page is sealed)."""
+        if organism not in self.server.pages and not (self._unlock and self._unlock(organism)):
+            organism = getattr(self, "organism", None) or next(iter(self.server.pages), None)
+            if organism is None:
+                return
         self.organism = organism
         for b in self.switch.buttons():
             b.setChecked(b.property("organism") == organism)
@@ -285,6 +290,50 @@ class DatasetDot(QtWidgets.QToolButton):
         p.drawEllipse(c, 5.0, 5.0)
 
 
+def _keyring():
+    """The OS keyring when the `keyring` package is importable (it is optional; nothing is installed)."""
+    try:
+        import keyring
+        return keyring
+    except Exception:
+        return None
+
+
+#: keyring service the organism passwords are remembered under (username = organism)
+KEYRING_SERVICE = "parascape-network"
+
+
+class PasswordDialog(QtWidgets.QDialog):
+    """Asks for the password of one organism network page (the same one as on the website)."""
+
+    def __init__(self, organism: str, message: str = "", parent=None):
+        super().__init__(parent)
+        self.setObjectName("NetworkPasswordDialog")
+        title = NP.ORGANISMS[organism][1]
+        self.setWindowTitle(f"{title}: password")
+        col = QtWidgets.QVBoxLayout(self)
+        col.addWidget(QtWidgets.QLabel(f"The {title} is password protected, as on the website.\n"
+                                       "Enter its password to open it on this computer."))
+        self.field = QtWidgets.QLineEdit()
+        self.field.setObjectName("NetworkPassword")
+        self.field.setEchoMode(QtWidgets.QLineEdit.EchoMode.Password)
+        self.field.setPlaceholderText("Password")
+        col.addWidget(self.field)
+        self.message = QtWidgets.QLabel(message)
+        self.message.setObjectName("NetworkPasswordMessage")
+        self.message.setWordWrap(True)
+        self.message.setVisible(bool(message))
+        col.addWidget(self.message)
+        self.remember = QtWidgets.QCheckBox("Remember on this computer (system keyring)")
+        self.remember.setVisible(_keyring() is not None)
+        col.addWidget(self.remember)
+        buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok
+                                             | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        col.addWidget(buttons)
+
+
 class NetworkWindow(QtWidgets.QMainWindow):
     """The app: the Navigator over the animated field, and the network views it opens."""
 
@@ -295,11 +344,12 @@ class NetworkWindow(QtWidgets.QMainWindow):
     #: watchers listen to the Navigator alone.
     ANIMATE = False
 
-    def __init__(self, root: str | None = None, animate: bool | None = None, port: int | None = PREFERRED_PORT):
+    def __init__(self, root: str | None = None, animate: bool | None = None, port: int | None = PREFERRED_PORT,
+                 cache: str | None = None):
         super().__init__()
         self.setWindowTitle("ParaScape")
         self.resize(1500, 950)
-        self.server = start_server(root, port)
+        self.server = start_server(root, port, cache)
         self.views: dict = {}
         self.panel = None
         pal = TH.palette_for("dark")
@@ -369,8 +419,69 @@ class NetworkWindow(QtWidgets.QMainWindow):
         elif kind == "gene":
             self.open_network(organism_of(key), key)
 
+    # ------------------------------------------------------------------ sealed pages
+    def ask_password(self, organism: str, message: str = ""):
+        """(password, remember) typed in the password dialog, or None when cancelled."""
+        dlg = PasswordDialog(organism, message, self)
+        if dlg.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+            return None
+        return dlg.field.text(), dlg.remember.isChecked()
+
+    def unlock(self, organism: str) -> bool:
+        """Open a sealed organism page: its password from the environment variable of the website build or
+        the keyring when either holds the right one, else asked for (again, with a plain message, after a
+        wrong one). The page is unsealed into the user cache once per release. True when it is open."""
+        from . import sealed_pages as SP
+        if organism in self.server.pages:
+            return True
+        if not self.server.locked(organism):
+            return False
+        name = NP.ORGANISMS[organism][0]
+        ring = _keyring()
+        quiet = [os.environ.get(SP.PASSWORD_ENV.get(name, ""), "")]
+        if ring is not None:
+            try:
+                quiet.append(ring.get_password(KEYRING_SERVICE, organism) or "")
+            except Exception:
+                pass
+        for pw in quiet:
+            if pw:
+                try:
+                    self._unseal(organism, pw)
+                    return True
+                except SP.WrongPassword:
+                    continue
+        message = ""
+        while True:
+            answer = self.ask_password(organism, message)
+            if answer is None:
+                return False
+            pw, remember = answer
+            try:
+                self._unseal(organism, pw)
+            except SP.WrongPassword:
+                message = "That password is not right. Try again."
+                continue
+            if remember and ring is not None:
+                try:
+                    ring.set_password(KEYRING_SERVICE, organism, pw)
+                except Exception:
+                    pass
+            return True
+
+    def _unseal(self, organism: str, password: str) -> None:
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.CursorShape.WaitCursor)
+        try:
+            self.server.unlock(organism, password, lambda *_a: QtWidgets.QApplication.processEvents())
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        self._genes = None                                 # the Navigator search now finds its genes too
+
     def open_network(self, organism: str, gene: str = "") -> "NetworkView":
-        """Show the network view of an organism (built on first use), focused on `gene` when given."""
+        """Show the network view of an organism (built on first use), focused on `gene` when given. A sealed
+        page asks for its password first (:meth:`unlock`)."""
+        if organism not in self.server.pages and self.server.locked(organism) and not self.unlock(organism):
+            return None
         if organism not in self.server.pages:
             self.navigator.feedback.setText(f"The {NP.ORGANISMS[organism][1]} page is not installed.")
             return None
@@ -397,8 +508,10 @@ class NetworkWindow(QtWidgets.QMainWindow):
 
     def open_datasets(self, organism: str = "tg") -> DatasetPanel:
         """The dataset panel of the dot."""
+        if organism not in self.server.pages and not self.server.locked(organism):
+            organism = next(iter(self.server.pages), organism)
         if self.panel is None:
-            self.panel = DatasetPanel(self.server, organism, self)
+            self.panel = DatasetPanel(self.server, organism, self, unlock=self.unlock)
         else:
             self.panel.show_organism(organism)
         self.panel.show()
@@ -430,15 +543,15 @@ def organism_of(gene: str) -> str:
     return "tg"
 
 
-def start_server(root: str | None = None, port: int | None = PREFERRED_PORT) -> NP.PageServer:
+def start_server(root: str | None = None, port: int | None = PREFERRED_PORT, cache: str | None = None) -> NP.PageServer:
     """The page server, on `port` when it is free (else any free port)."""
     js = qwebchannel_js()
     if port:
         try:
-            return NP.PageServer(root, js, port=port)
+            return NP.PageServer(root, js, port=port, cache=cache)
         except OSError:
             pass
-    return NP.PageServer(root, js)
+    return NP.PageServer(root, js, cache=cache)
 
 
 def main() -> None:

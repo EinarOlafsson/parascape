@@ -196,23 +196,28 @@ LIVE_FILES = ("manifest.json", "genes.parquet", "columns.parquet", "blocks.npz",
               "rna_all_genes.npz", "choice_columns.parquet", "choice_columns.npz")
 
 
-def stage(dest: str, site: str | None = None, live: dict | None = None) -> dict:
+def stage(dest: str, site: str | None = None, live: dict | None = None, passwords: dict | None = None) -> dict:
     """Copy everything the app pages need into `dest`, laid out as :func:`find_root` looks for it, so the app
     does not depend on a checkout of the website source. The data release ships `dest` as
     ``<data>/network_page``.
 
-    Copied: each organism page (``protected/<page>/``: template, org.json, assets), the site partials and
-    assets (``src/_partials``, ``src/assets``), the API module list (``data/parascape_api_modules.json``) and,
-    under ``live_inputs/<org>/``, the live-compute export of each organism (`live`: {organism: folder}, default
-    :func:`live_inputs_dir`). Hidden files are skipped. Returns {"files", "bytes", "pages", "live"}."""
+    Page code is copied readable: each page template (``protected/<page>/index.html``), the site partials and
+    assets (``src/_partials``, ``src/assets``) and the API module list (``data/parascape_api_modules.json``).
+    Page DATA -- the rest of ``protected/<page>/`` (org.json, assets) and the live-compute export of each
+    organism (`live`: {organism: folder}, default :func:`live_inputs_dir`, as ``live_inputs/<org>/``) -- is
+    sealed with that organism's password when `passwords` ({organism: password}) is given
+    (`parascape.sealed_pages`, ``sealed/<page>/``), and copied readable otherwise (a local, private copy).
+    An organism without a password in `passwords` is refused rather than shipped readable.
+    Hidden files are skipped. Returns {"files", "bytes", "pages", "live", "sealed"}."""
     import shutil
+    from . import sealed_pages as SP
     site = site or find_root()
     if not site or not is_root(site):
         raise FileNotFoundError(f"no page files in {site!r}")
     if os.path.exists(dest) and os.listdir(dest):
         raise FileExistsError(f"{dest} is not empty")
     os.makedirs(dest, exist_ok=True)
-    out = {"files": 0, "bytes": 0, "pages": [], "live": {}}
+    out = {"files": 0, "bytes": 0, "pages": [], "live": {}, "sealed": {}}
 
     def copy(src, rel):
         target = os.path.join(dest, rel)
@@ -221,31 +226,45 @@ def stage(dest: str, site: str | None = None, live: dict | None = None) -> dict:
         out["files"] += 1
         out["bytes"] += os.path.getsize(target)
 
-    def tree(rel):
-        base = os.path.join(site, rel)
+    def visible(base):
         for f in sorted(_walk(base)):
             r = os.path.relpath(f, base)
-            if any(part.startswith(".") for part in r.split(os.sep)):
-                continue
-            copy(f, os.path.join(rel, r))
+            if not any(part.startswith(".") for part in r.split(os.sep)):
+                yield f, r.replace(os.sep, "/")
 
-    for org, (name, _title, _species) in ORGANISMS.items():
-        if os.path.isdir(os.path.join(site, "protected", name)):
-            tree(os.path.join("protected", name))
-            out["pages"].append(org)
-    tree(os.path.join("src", "_partials"))
-    tree(os.path.join("src", "assets"))
+    for rel in (os.path.join("src", "_partials"), os.path.join("src", "assets")):
+        for f, r in visible(os.path.join(site, rel)):
+            copy(f, os.path.join(rel, r))
     api = os.path.join(site, "data", "parascape_api_modules.json")
     if os.path.isfile(api):
         copy(api, os.path.join("data", "parascape_api_modules.json"))
     live = live if live is not None else {o: live_inputs_dir(o) for o in ORGANISMS}
-    for org, folder in live.items():
-        if not folder:
+    for org, (name, _title, _species) in ORGANISMS.items():
+        folder = os.path.join(site, "protected", name)
+        if not os.path.isdir(folder):
             continue
-        names = [f for f in LIVE_FILES if os.path.isfile(os.path.join(folder, f))]
-        for f in names:
-            copy(os.path.join(folder, f), os.path.join("live_inputs", org, f))
-        out["live"][org] = names
+        data = {}
+        for f, r in visible(folder):
+            if r == "index.html":
+                copy(f, os.path.join("protected", name, "index.html"))      # page code
+            else:
+                data[r] = f
+        lfolder = live.get(org)
+        if lfolder:
+            names = [f for f in LIVE_FILES if os.path.isfile(os.path.join(lfolder, f))]
+            data.update({f"live_inputs/{org}/{f}": os.path.join(lfolder, f) for f in names})
+            out["live"][org] = names
+        if passwords is not None:
+            if not passwords.get(org):
+                raise ValueError(f"no password to seal the {ORGANISMS[org][1]} with; refusing to ship it readable")
+            res = SP.seal_page(data, dest, passwords[org], name)
+            out["files"] += res["files"] + 1
+            out["bytes"] += res["bytes"]
+            out["sealed"][org] = res["files"]
+        else:
+            for r, f in data.items():
+                copy(f, r if r.startswith("live_inputs/") else os.path.join("protected", name, r))
+        out["pages"].append(org)
     return out
 
 
@@ -309,15 +328,24 @@ class PageServer:
     """The network pages of every organism on ``http://127.0.0.1:<port>/<organism>``, in a daemon thread.
 
     Read-only and local: files are served only from each page folder (``/d/<organism>/...``) and the site
-    folder (``/assets/...``). ``?panel=datasets`` serves the page as the dataset panel alone."""
+    folder (``/assets/...``). ``?panel=datasets`` serves the page as the dataset panel alone.
 
-    def __init__(self, root: str | None = None, qwebchannel: bytes = b"", port: int = 0):
+    A SEALED root (the installed data release, `parascape.sealed_pages`) is served from its unsealed copy in
+    the user cache (`cache`, default `sealed_pages.cache_root`): an organism unsealed from this release is
+    there at once; any other is :meth:`locked` until :meth:`unlock` is given its password."""
+
+    def __init__(self, root: str | None = None, qwebchannel: bytes = b"", port: int = 0, cache: str | None = None):
+        from . import sealed_pages as SP
         root = root or find_root()
         if not root:
             raise FileNotFoundError("the network page files were not found")
+        self.sealed_root = root if any(SP.is_sealed(root, n) for n, _t, _s in ORGANISMS.values()) else None
+        if self.sealed_root:
+            root = cache or SP.cache_root()
+            SP._copy_code(self.sealed_root, root)
         self.root = root
-        self.pages = {o: page(o, root) for o in ORGANISMS}
-        self.pages = {o: p for o, p in self.pages.items() if p.available()}
+        self.pages: dict = {}
+        self.refresh()
         self._httpd = http.server.ThreadingHTTPServer(("127.0.0.1", int(port)), _Handler)
         self._httpd.daemon_threads = True
         self._httpd.pages = self.pages
@@ -325,6 +353,33 @@ class PageServer:
         self._httpd.qwebchannel = qwebchannel
         self._thread = threading.Thread(target=self._httpd.serve_forever, name="parascape-page-server", daemon=True)
         self._thread.start()
+
+    def refresh(self) -> None:
+        """Re-read which pages can be served (in place: the handler holds the same dict)."""
+        from . import sealed_pages as SP
+        found = {}
+        for o, (name, _t, _s) in ORGANISMS.items():
+            if self.sealed_root and SP.is_sealed(self.sealed_root, name) \
+                    and not SP.is_unsealed(self.sealed_root, name, self.root):
+                continue                                  # sealed, and not unsealed from this release
+            p = page(o, self.root)
+            if p.available():
+                found[o] = p
+        self.pages.clear()
+        self.pages.update(found)
+
+    def locked(self, organism: str) -> bool:
+        """Whether the page of an organism is installed but sealed (it needs its password)."""
+        from . import sealed_pages as SP
+        return bool(self.sealed_root) and organism not in self.pages \
+            and SP.is_sealed(self.sealed_root, ORGANISMS[organism][0])
+
+    def unlock(self, organism: str, password: str, progress=None) -> None:
+        """Unseal an organism page with its password into the cache and serve it (`sealed_pages.WrongPassword`
+        when the password is wrong; nothing is written then)."""
+        from . import sealed_pages as SP
+        SP.unseal(self.sealed_root, ORGANISMS[organism][0], password, self.root, progress)
+        self.refresh()
 
     @property
     def port(self) -> int:

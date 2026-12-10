@@ -54,21 +54,38 @@ when requested and cached.
 
 ## Where to start in the app
 
-The home screen asks what you have, and there are three answers, because the data is a table of
-genes and there are only three ways to point at it.
+`parascape` opens on the **Navigator**: one search field over the app. Type into it and pick a result.
 
-| | You have | It opens on |
-|---|---|---|
-| **Gene** | one gene — a row | its card: structure, every dataset it appears in, its partners, what is predicted for it and how well that prediction grades |
-| **List** | a set of genes — a block of rows | what the set has in common, which mechanism it points to, and a ranking of the genome by resemblance to it |
-| **Label** | a question — a column | the strategies that can answer it, the data each is allowed to use, and the scorecard saying whether the answer may be trusted |
+| You type | It opens |
+|---|---|
+| `toxoplasma network` | the *T. gondii* network page |
+| `plasmodium network` | the *P. falciparum* network page |
+| a gene ID or name | that gene's network page, centred on the gene |
 
-A card whose view does not exist yet, or whose data is absent, is shown greyed **with the reason**
-rather than hidden — twelve of the thirty-three are, today, including the set-level mechanism and
-ranking views above. `Label ▸ Fill` is greyed by computation, not by hand: it opens only when a
-question has cleared its bar, and none has. The search bar reaches all of it — genes, questions,
-strategies, datasets and guide pages ranked together, so the best answer wins whatever kind of
-thing it is.
+The **network page** is the same page as on the ParaScape website. It has a Network view (every gene on a
+map with its links) and a Clusters view (the clusters of a clustering, tested for a label). It also has the
+gene card, the View panel with Data quality settings, and help for the control under the pointer.
+
+The network pages are **password protected**, as on the website, and each organism has its own password.
+The first time you open an organism's network, the app asks for its password. A wrong password is refused
+and the app asks again. With the right one, the page data are unlocked into your user cache, so you are
+not asked again until the next data release. If the system keyring is available, you can also choose to
+remember the password there.
+
+The **dataset dot** at the end of the Navigator field opens the datasets behind the networks, for either
+organism. It shows an overview, a QC summary of the per-sample read checks, and one tab per kind of data.
+
+**What the app adds to the website** is under View ▸ *Compute on this computer*:
+
+- choose which kinds of data go into the clustering;
+- include or leave out each study, and leave out whatever Data quality flags;
+- pick the clustering method, the map method and their settings.
+
+The result opens in the page like the precomputed clusterings. Under *Saved analyses* you can save it as a
+`.parascape.json.gz` file and reopen it later.
+
+The earlier app, with its module tiles, gene and list cards and docks, is kept in git under the tag
+`pre-network-app-2026-12-08`. Its features will come back one at a time.
 
 ## Install
 

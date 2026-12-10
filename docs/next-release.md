@@ -12,7 +12,9 @@ software) and the data as it stands now. What changed is in the [changelog](../C
   (`scripts/stage_network_page.py`, then `scripts/build_data_release.py`), so an installed app does not need
   the website source. The first launch offers the data download again (it was removed with the old window).
 - [x] Save as… uses Qt's own file dialog, completes the file suffix and asks before replacing a file.
-- [x] Changelog written.
+- [x] Page data and both exports sealed per organism with the website passwords; the app asks for the
+  password (`parascape.sealed_pages`).
+- [x] Changelog and README ("Where to start in the app") written for the new app.
 
 ## The data release, built as a dry run
 
@@ -28,14 +30,14 @@ The descriptor was written beside the archive, not to `parascape/data_manifest.j
 
 ## Left for the cut
 
-1. Decide whether the network page data and the live-compute exports may be public. The website keeps the
-   network pages behind a password, and the *T. gondii* export has been private data on Hugging Face (the
-   compute Space). Shipping `network_page/` in the public data release makes both public. Without it, an
-   installed app has no page to show.
-2. Copy `build-0.0.16.0/data_manifest.json` to `parascape/data_manifest.json` and commit it.
-3. Upload the archive to Hugging Face (`releases/0.0.16.0/`) and to the GitHub release `v0.0.16.0`.
-4. Fast-forward `main` to nightly and push (this publishes to PyPI).
-5. Bring the README "Where to start in the app" section up to date: it still describes the old home screen.
+1. Restage `network_page/` sealed with the REAL page passwords, then rebuild. The dry run was sealed with
+   dummy test passwords, because the real ones are the website build secrets and are not on the workstation.
+   Run `PARASCAPE_NETWORK_PASSWORD=... PARASCAPE_PF_PASSWORD=... python scripts/stage_network_page.py --dest
+   STAGE/network_page` into an empty folder, then `scripts/build_data_release.py`. Recommit
+   `parascape/data_manifest.json` from that build, since the one committed now describes the dummy-sealed
+   archive.
+2. Upload the archive to Hugging Face (`releases/0.0.16.0/`) and to the GitHub release `v0.0.16.0`.
+3. Fast-forward `main` to nightly and push (this publishes to PyPI).
 
 ## Next release
 
