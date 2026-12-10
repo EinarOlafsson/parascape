@@ -66,3 +66,16 @@ def test_coordinate_filter_is_opt_in_and_excludes_repeats_or_unknowns(qtbot,tmp_
     panel.unique_coordinates.setChecked(False);assert panel.pack.count()==1
     write_report(audit/'sparse_coordinate_qc',descriptor,unordered=True);panel.refresh();panel.unique_coordinates.setChecked(True)
     assert panel.pack.count()==0
+
+
+def test_report_reads_a_descriptor_from_the_packed_release_folder(tmp_path):
+    # A release ships `sparse_datasets` whole as `sparse_datasets.pack.parquet` (store.PACKED_WHOLE);
+    # 0.0.16.0 lost every coordinate-QC report because the descriptor was opened from disk.
+    import shutil
+    from parascape import store
+    roots,descriptor=fixture_collection(tmp_path);root=tmp_path/'qc';write_report(root,descriptor)
+    expected=Q.report(descriptor,root)
+    folder=descriptor.parent;pack=folder.with_name(folder.name+store.SUFFIX)
+    pack.write_bytes(store.pack_bytes(folder));shutil.rmtree(folder);store.clear_cache()
+    assert not descriptor.exists() and store.exists(descriptor)
+    assert Q.report(descriptor,root)==expected

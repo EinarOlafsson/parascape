@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 import re
 
-from . import data_components as C, paths
+from . import data_components as C, paths, store
 
 
 def data_root() -> Path:
@@ -33,9 +33,10 @@ def report(descriptor, root=None) -> dict | None:
     """Require matching numeric artifacts and internally consistent complete/unknown facts."""
     descriptor = Path(descriptor)
     C._digest(descriptor.stem)
-    if C._hash(descriptor) != descriptor.stem:
+    # A release ships `sparse_datasets` packed (store.PACKED_WHOLE), so the descriptor is read through the store.
+    if descriptor.is_symlink() or store.sha256(descriptor) != descriptor.stem:
         raise ValueError('Sparse descriptor changed before coordinate QC')
-    info = json.loads(descriptor.read_text())
+    info = json.loads(store.read_text(descriptor))
     root = Path(root) if root is not None else data_root()
     if not (root/'current.json').exists():
         return None
