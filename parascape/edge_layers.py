@@ -23,6 +23,7 @@ import os
 from dataclasses import dataclass
 
 import numpy as np
+import pandas as pd
 
 #: The run these weights came from, under `results/`.
 MEASURED_IN = "network_layers_2026_11_18"
@@ -34,6 +35,19 @@ WEIGHT = {
     "comention_ft": 0.3064, "orthogroup": 0.3002, "struct": 0.2103, "domain": 0.2091,
     "coexpression": 0.0963, "structural_hole": 0.0633, "cotranslation": 0.0394,
     "cofitness": 0.0000,
+}
+
+#: Re-measurements of single layers after MEASURED_IN, with their provenance. A layer listed here keeps
+#: its WEIGHT unless the re-measurement changed it, and says so.
+REMEASURED = {
+    "cofitness": (
+        "item 135, 2026-12-11, /media/carruthers/mnt2/parascape/fitness_inference_2026_12_11 "
+        "(`parascape.fitness_inference`, `recover_lift`): the shipped 7-screen layer -0.025 for compartment "
+        "(accuracy 30.2 % against 32.7 % for the commonest compartment), -0.015 for CORUM complexes, -0.042 for "
+        "KEGG pathways; a layer rebuilt from all 25 genome-wide conditions (15,779 edges) -0.034, -0.029 and "
+        "+0.017. Neither recovers a compartment above guessing, and the rebuilt profiles did not beat the 7 "
+        "screens on the rule fixed beforehand (enrichment of CORUM and KEGG pairs in the top 1 % over a "
+        "shuffle of the same genes), so the layer was not rebuilt and its weight stays 0."),
 }
 
 #: Built FROM the compartment labels, so it must never be used to recover a compartment.
@@ -77,6 +91,32 @@ def usable_for(target: str, cache: str) -> list:
     """
     banned = {name for name, built_from in CIRCULAR_FOR.items() if target in built_from}
     return [layer for layer in layers(cache) if layer.name not in banned]
+
+
+def recover_lift(a, b, labels, known, n_genes: int) -> dict:
+    """What one layer is worth for one label: hide each labelled gene's label, vote it back from its labelled
+    neighbours in this layer alone, and report the accuracy minus guessing the commonest label.
+
+    The measurement behind `WEIGHT` (`scripts/build_network_layers.recover`), as a function so a rebuilt
+    layer is scored exactly as the shipped ones were."""
+    from collections import Counter
+    labels = np.asarray(labels, object)
+    known = np.asarray(known, bool)
+    nb = [[] for _ in range(n_genes)]
+    for i, j in zip(a, b):
+        nb[int(i)].append(int(j))
+        nb[int(j)].append(int(i))
+    right = answered = 0
+    for i in np.flatnonzero(known):
+        votes = [labels[j] for j in nb[i] if known[j] and j != i]
+        if votes:
+            answered += 1
+            right += int(Counter(votes).most_common(1)[0][0] == labels[i])
+    baseline = float(pd.Series(labels[known]).value_counts(normalize=True).max()) if known.any() else np.nan
+    acc = right / answered if answered else float("nan")
+    return {"edges": int(len(a)), "reached": int(sum(1 for i in np.flatnonzero(known) if nb[i])),
+            "answered": answered, "right": right, "accuracy": acc, "baseline": baseline,
+            "lift": acc - baseline if answered else float("nan")}
 
 
 def weighted_vote(adjacency: dict, labels, known, gene: int) -> str:

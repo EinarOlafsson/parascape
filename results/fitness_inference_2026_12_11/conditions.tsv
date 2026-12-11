@@ -1,0 +1,84 @@
+condition	dataset	organism	kind	pmid	evidence	measured_in	distance_class	weight	sign	role	n_genes
+fit_hyperlopit_unassigned_invivo_lib1	gse253884_5	Tg	CRISPR_screen	39082802	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	291
+fit_hyperlopit_unassigned_invivo_lib2	gse253884_5	Tg	CRISPR_screen	39082802	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	290
+fit_invitro_hff	crispr_invitro	Tg	CRISPR_screen	27594426	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	7325
+fit_invivo_PE	crispr_invivo_composite	Tg	CRISPR_screen	38977907	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	7460
+fit_invivo_lung	crispr_invivo_composite	Tg	CRISPR_screen	38977907	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	7460
+fit_invivo_liver	crispr_invivo_composite	Tg	CRISPR_screen	38977907	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	7460
+fit_invivo_spleen	crispr_invivo_composite	Tg	CRISPR_screen	38977907	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	7460
+fit_invivo_heart	crispr_invivo_composite	Tg	CRISPR_screen	38977907	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	7460
+fit_invivo_brain	crispr_invivo_composite	Tg	CRISPR_screen	38977907	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	7460
+fit_lipid_rich_p8	crispr_serum_restriction	Tg	CRISPR_screen	41407671	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	7395
+fit_lipid_limited_p8	crispr_serum_restriction	Tg	CRISPR_screen	41407671	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	7395
+fit_lipid_rich_p4p5	crispr_serum_restriction	Tg	CRISPR_screen	41407671	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	7395
+fit_lipid_limited_p4p5	crispr_serum_restriction	Tg	CRISPR_screen	41407671	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	7395
+fit_serum_differential_p8	crispr_serum_restriction	Tg	CRISPR_screen	41407671	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	7395
+fit_serum_differential_p4p5	crispr_serum_restriction	Tg	CRISPR_screen	41407671	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	7395
+fit_complete_medium_2025	crispr_glucose_limitation	Tg	CRISPR_screen		direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	7393
+fit_no_glutamine	crispr_glucose_limitation	Tg	CRISPR_screen		direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	7393
+fit_no_glucose	crispr_glucose_limitation	Tg	CRISPR_screen		direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	7393
+fit_glucose_dependence	crispr_glucose_limitation	Tg	CRISPR_screen		direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	7393
+fit_glucose_dependence_fdr	crispr_glucose_limitation	Tg	CRISPR_screen		direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+fit_density_low	crispr_parasite_density	Tg	CRISPR_screen	42580337	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	7461
+fit_density_high	crispr_parasite_density	Tg	CRISPR_screen	42580337	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	7461
+fit_density_dependence	crispr_parasite_density	Tg	CRISPR_screen	42580337	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	5291
+fit_density_dependence_log10padj	crispr_parasite_density	Tg	CRISPR_screen	42580337	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+fit_density_dim	crispr_parasite_density	Tg	CRISPR_screen	42580337	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+fit_naive_bmdm	crispr_macrophage	Tg	CRISPR_screen	33067458	direct	T. gondii	T. gondii, strain not stated	0.9	-1.0	condition	7402
+fit_ifng	crispr_macrophage	Tg	CRISPR_screen	33067458	direct	T. gondii	T. gondii, strain not stated	0.9	-1.0	condition	7402
+fit_invivo_young2019	crispr_young2019	Tg	CRISPR_screen	31481656	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	115
+crispr_gra17ko_phenotype	gra17_synthlethal	Tg	CRISPR_screen	37498952	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	7553
+crispr_gra17_synthlethal_delta	gra17_synthlethal	Tg	CRISPR_screen	37498952	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	7553
+crispr_gra17_candidate	gra17_synthlethal	Tg	CRISPR_screen	37498952	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+crispr_invivo_platform_lfc	invivo_platform	Tg	CRISPR_screen	31481656	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	168
+crispr_gra12s1_l2fc_invitro	gra12	Tg	CRISPR_screen	40240328	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	236
+crispr_gra12s1_l2fc_invivo	gra12	Tg	CRISPR_screen	40240328	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	236
+crispr_gra12s1_disco	gra12	Tg	CRISPR_screen	40240328	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	236
+crispr_gra12s2_l2fc_invitro	gra12	Tg	CRISPR_screen	40240328	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	232
+crispr_gra12s2_l2fc_invivo	gra12	Tg	CRISPR_screen	40240328	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	232
+crispr_gra12s2_disco	gra12	Tg	CRISPR_screen	40240328	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	232
+hosttx_T2	hosttx_effectors	Tg	CRISPR_screen	37827122	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	252
+hosttx_padj	hosttx_effectors	Tg	CRISPR_screen	37827122	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+hosttx_signature_pc01	hosttx_effectors	Tg	CRISPR_screen	37827122	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+hosttx_signature_pc02	hosttx_effectors	Tg	CRISPR_screen	37827122	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+hosttx_signature_pc03	hosttx_effectors	Tg	CRISPR_screen	37827122	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+hosttx_signature_pc04	hosttx_effectors	Tg	CRISPR_screen	37827122	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+hosttx_signature_pc05	hosttx_effectors	Tg	CRISPR_screen	37827122	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+hosttx_signature_pc06	hosttx_effectors	Tg	CRISPR_screen	37827122	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+hosttx_signature_pc07	hosttx_effectors	Tg	CRISPR_screen	37827122	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+hosttx_signature_pc08	hosttx_effectors	Tg	CRISPR_screen	37827122	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+hosttx_signature_pc09	hosttx_effectors	Tg	CRISPR_screen	37827122	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+hosttx_signature_pc10	hosttx_effectors	Tg	CRISPR_screen	37827122	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+hosttx_signature_pc11	hosttx_effectors	Tg	CRISPR_screen	37827122	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+hosttx_signature_pc12	hosttx_effectors	Tg	CRISPR_screen	37827122	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+hosttx_signature_pc13	hosttx_effectors	Tg	CRISPR_screen	37827122	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+hosttx_signature_pc14	hosttx_effectors	Tg	CRISPR_screen	37827122	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+hosttx_signature_pc15	hosttx_effectors	Tg	CRISPR_screen	37827122	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+hosttx_signature_pc16	hosttx_effectors	Tg	CRISPR_screen	37827122	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+hosttx_signature_pc17	hosttx_effectors	Tg	CRISPR_screen	37827122	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+hosttx_signature_pc18	hosttx_effectors	Tg	CRISPR_screen	37827122	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+hosttx_signature_pc19	hosttx_effectors	Tg	CRISPR_screen	37827122	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+hosttx_signature_pc20	hosttx_effectors	Tg	CRISPR_screen	37827122	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+hosttx_signature_norm	hosttx_effectors	Tg	CRISPR_screen	37827122	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+hosttx_signature_n_de	hosttx_effectors	Tg	CRISPR_screen	37827122	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+oxidative_stress_screen_score	oxidative_stress_screen	Tg	CRISPR_screen	34163449	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	7384
+escrt_recruitment_xgboost	spacr_escrt_screen	Tg	CRISPR_screen		direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	10
+escrt_recruitment_maxvit	spacr_escrt_screen	Tg	CRISPR_screen		direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	6
+screen_egress_phenotype	splitcas9_imaging_screen	Tg	imaging_screen	35538310	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	318
+screen_actin_phenotype	splitcas9_imaging_screen	Tg	imaging_screen	35538310	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	318
+screen_apicoplast_phenotype	splitcas9_imaging_screen	Tg	imaging_screen	35538310	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	318
+screen_replication_phenotype	splitcas9_imaging_screen	Tg	imaging_screen	35538310	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	318
+screen_any_phenotype	splitcas9_imaging_screen	Tg	imaging_screen	35538310	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+screen_scorers_agree	splitcas9_imaging_screen	Tg	imaging_screen	35538310	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	statistic (not a condition)	0
+crispr_reporter_strain_p8_log2	second_background_fitness	Tg	CRISPR_screen	31955846	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	131
+diff_reporter_log2_mNG_over_bulk	differentiation_screen	Tg	CRISPR_screen	31955846	direct	T. gondii	T. gondii, strain not stated	0.9	1.0	condition	237
+piggybac_mis	plasmodb_pf3d7_piggybac	Pf	insertion screen	29724925	direct	P. falciparum NF54	P. falciparum, another line (NF54)	0.95	1.0	condition	5385
+piggybac_mfs	plasmodb_pf3d7_piggybac	Pf	insertion screen	29724925	direct	P. falciparum NF54	P. falciparum, another line (NF54)	0.95	1.0	condition	5385
+pgem_blood_value	pb_plasmogem_blood	Pf	barcode_screen		orthology	P. berghei ANKA	rodent-infecting Plasmodium	0.4	1.0	condition	2205
+pgem_male_gametocyte_value	pb_plasmogem_gametocyte	Pf	barcode_screen		orthology	P. berghei ANKA	rodent-infecting Plasmodium	0.4	1.0	condition	731
+pgem_female_gametocyte_value	pb_plasmogem_gametocyte	Pf	barcode_screen		orthology	P. berghei ANKA	rodent-infecting Plasmodium	0.4	1.0	condition	731
+pgem_male_fertility_value	pb_plasmogem_fertility	Pf	barcode_screen		orthology	P. berghei ANKA	rodent-infecting Plasmodium	0.4	1.0	condition	892
+pgem_female_fertility_value	pb_plasmogem_fertility	Pf	barcode_screen		orthology	P. berghei ANKA	rodent-infecting Plasmodium	0.4	1.0	condition	892
+pgem_oocyst_value	pb_plasmogem_transmission	Pf	barcode_screen		orthology	P. berghei ANKA	rodent-infecting Plasmodium	0.4	1.0	condition	987
+pgem_sporozoite_value	pb_plasmogem_transmission	Pf	barcode_screen		orthology	P. berghei ANKA	rodent-infecting Plasmodium	0.4	1.0	condition	987
+pgem_liver_value	pb_plasmogem_transmission	Pf	barcode_screen		orthology	P. berghei ANKA	rodent-infecting Plasmodium	0.4	1.0	condition	985

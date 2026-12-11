@@ -1,0 +1,551 @@
+label	method	condition	importance	sd	base_auprc	above_floor	dataset
+host-facing (papers)	logistic	fit_invitro_hff	0.011549747540691468	0.014733365460153912	0.34949322702295704	True	crispr_invitro
+host-facing (papers)	logistic	fit_invivo_PE	0.15066919126377717	0.009364973546508953	0.34949322702295704	True	crispr_invivo_composite
+host-facing (papers)	logistic	fit_invivo_lung	0.15791509959440866	0.019677453015876197	0.34949322702295704	True	crispr_invivo_composite
+host-facing (papers)	logistic	fit_invivo_liver	0.08740621346701563	0.03073545500040523	0.34949322702295704	True	crispr_invivo_composite
+host-facing (papers)	logistic	fit_invivo_spleen	-0.0011660643940919035	0.000691720753007161	0.34949322702295704	True	crispr_invivo_composite
+host-facing (papers)	logistic	fit_invivo_heart	-0.0009170367561893711	0.0017462125069612725	0.34949322702295704	True	crispr_invivo_composite
+host-facing (papers)	logistic	fit_invivo_brain	-0.043495782057799956	0.03980262597747309	0.34949322702295704	True	crispr_invivo_composite
+host-facing (papers)	logistic	fit_lipid_rich_p8	0.010381544667205488	0.010333183919830818	0.34949322702295704	True	crispr_serum_restriction
+host-facing (papers)	logistic	fit_lipid_limited_p8	0.019971690348188277	0.00967689204323247	0.34949322702295704	True	crispr_serum_restriction
+host-facing (papers)	logistic	fit_lipid_rich_p4p5	0.009342175424694798	0.004187897287291894	0.34949322702295704	True	crispr_serum_restriction
+host-facing (papers)	logistic	fit_lipid_limited_p4p5	0.003820692884943744	0.005589913311776062	0.34949322702295704	True	crispr_serum_restriction
+host-facing (papers)	logistic	fit_serum_differential_p8	-0.00031340206691913284	0.006579980595960963	0.34949322702295704	True	crispr_serum_restriction
+host-facing (papers)	logistic	fit_serum_differential_p4p5	0.01380757078518564	0.02183371627285122	0.34949322702295704	True	crispr_serum_restriction
+host-facing (papers)	logistic	fit_complete_medium_2025	0.019175897031536125	0.01798135543346635	0.34949322702295704	True	crispr_glucose_limitation
+host-facing (papers)	logistic	fit_no_glutamine	0.0015074231334113563	0.0027149795395300176	0.34949322702295704	True	crispr_glucose_limitation
+host-facing (papers)	logistic	fit_no_glucose	0.005985862083200744	0.01724533632672307	0.34949322702295704	True	crispr_glucose_limitation
+host-facing (papers)	logistic	fit_glucose_dependence	0.01077251294965137	0.00730485249807448	0.34949322702295704	True	crispr_glucose_limitation
+host-facing (papers)	logistic	fit_density_low	0.0267454460876957	0.024571536093357483	0.34949322702295704	True	crispr_parasite_density
+host-facing (papers)	logistic	fit_density_high	0.03526872869872692	0.02177985463244719	0.34949322702295704	True	crispr_parasite_density
+host-facing (papers)	logistic	fit_density_dependence	0.04131416000670951	0.02074165137956414	0.34949322702295704	True	crispr_parasite_density
+host-facing (papers)	logistic	fit_naive_bmdm	0.0005721100229993282	0.0002483643070711582	0.34949322702295704	True	crispr_macrophage
+host-facing (papers)	logistic	fit_ifng	0.006689250229076604	0.012992243687605468	0.34949322702295704	True	crispr_macrophage
+host-facing (papers)	logistic	crispr_gra17ko_phenotype	0.004543881888773593	0.016059494444881455	0.34949322702295704	True	gra17_synthlethal
+host-facing (papers)	logistic	crispr_gra17_synthlethal_delta	0.012119665944774293	0.0034512900000275753	0.34949322702295704	True	gra17_synthlethal
+host-facing (papers)	logistic	oxidative_stress_screen_score	0.02326814711227696	0.015384843570952737	0.34949322702295704	True	oxidative_stress_screen
+host-facing (papers)	trees	fit_invitro_hff	-0.002613196145554797	0.028783734791962525	0.35498973556036933	True	crispr_invitro
+host-facing (papers)	trees	fit_invivo_PE	0.05195277172017039	0.02525818581889478	0.35498973556036933	True	crispr_invivo_composite
+host-facing (papers)	trees	fit_invivo_lung	0.0361036038073946	0.021141363395818378	0.35498973556036933	True	crispr_invivo_composite
+host-facing (papers)	trees	fit_invivo_liver	0.052679560047344795	0.008173388948469041	0.35498973556036933	True	crispr_invivo_composite
+host-facing (papers)	trees	fit_invivo_spleen	0.02109390915932171	0.008346742666893005	0.35498973556036933	True	crispr_invivo_composite
+host-facing (papers)	trees	fit_invivo_heart	0.018993416746140877	0.013159189539481015	0.35498973556036933	True	crispr_invivo_composite
+host-facing (papers)	trees	fit_invivo_brain	-0.0521527822119484	0.025605377855004906	0.35498973556036933	True	crispr_invivo_composite
+host-facing (papers)	trees	fit_lipid_rich_p8	-0.005346451135378183	0.01061352006312487	0.35498973556036933	True	crispr_serum_restriction
+host-facing (papers)	trees	fit_lipid_limited_p8	-0.008153386029081233	0.0021177852873608075	0.35498973556036933	True	crispr_serum_restriction
+host-facing (papers)	trees	fit_lipid_rich_p4p5	-0.003353007165480648	0.011336961475281746	0.35498973556036933	True	crispr_serum_restriction
+host-facing (papers)	trees	fit_lipid_limited_p4p5	0.005907386620578492	0.003508046744494067	0.35498973556036933	True	crispr_serum_restriction
+host-facing (papers)	trees	fit_serum_differential_p8	-0.03081460895802903	0.005461611496792973	0.35498973556036933	True	crispr_serum_restriction
+host-facing (papers)	trees	fit_serum_differential_p4p5	-0.02313361024527787	0.017386233698030967	0.35498973556036933	True	crispr_serum_restriction
+host-facing (papers)	trees	fit_complete_medium_2025	0.05893340785368456	0.01652759560226305	0.35498973556036933	True	crispr_glucose_limitation
+host-facing (papers)	trees	fit_no_glutamine	-0.009081580163632464	0.012462285619557876	0.35498973556036933	True	crispr_glucose_limitation
+host-facing (papers)	trees	fit_no_glucose	-0.02930114370777389	0.008708819154433774	0.35498973556036933	True	crispr_glucose_limitation
+host-facing (papers)	trees	fit_glucose_dependence	0.010929604058154607	0.009910121466686284	0.35498973556036933	True	crispr_glucose_limitation
+host-facing (papers)	trees	fit_density_low	-0.013870392425645195	0.030886464295293115	0.35498973556036933	True	crispr_parasite_density
+host-facing (papers)	trees	fit_density_high	0.042995921393859715	0.022272556142982045	0.35498973556036933	True	crispr_parasite_density
+host-facing (papers)	trees	fit_density_dependence	0.009690291313408584	0.008758604488085098	0.35498973556036933	True	crispr_parasite_density
+host-facing (papers)	trees	fit_naive_bmdm	-0.019545951626658353	0.033541018174141915	0.35498973556036933	True	crispr_macrophage
+host-facing (papers)	trees	fit_ifng	-0.001512927154996968	0.015796490922681126	0.35498973556036933	True	crispr_macrophage
+host-facing (papers)	trees	crispr_gra17ko_phenotype	0.006018214713880654	0.001842308480679659	0.35498973556036933	True	gra17_synthlethal
+host-facing (papers)	trees	crispr_gra17_synthlethal_delta	-0.004309438659055487	0.010666589074106201	0.35498973556036933	True	gra17_synthlethal
+host-facing (papers)	trees	oxidative_stress_screen_score	0.0308352493482583	0.018416033052147594	0.35498973556036933	True	oxidative_stress_screen
+effect on host	logistic	fit_invitro_hff	0.0542414520046575	0.03095760267746875	0.21850473757016023	False	crispr_invitro
+effect on host	logistic	fit_invivo_PE	0.17677480106217724	0.001804012420176243	0.21850473757016023	False	crispr_invivo_composite
+effect on host	logistic	fit_invivo_lung	0.14121536571355323	0.009023698027157084	0.21850473757016023	False	crispr_invivo_composite
+effect on host	logistic	fit_invivo_liver	0.0545526482821058	0.013149699030576624	0.21850473757016023	False	crispr_invivo_composite
+effect on host	logistic	fit_invivo_spleen	0.11840479638603285	0.009851286573540502	0.21850473757016023	False	crispr_invivo_composite
+effect on host	logistic	fit_invivo_heart	-0.004727716537754107	0.03371192314630375	0.21850473757016023	False	crispr_invivo_composite
+effect on host	logistic	fit_invivo_brain	-0.030859228308482083	0.015183018004146806	0.21850473757016023	False	crispr_invivo_composite
+effect on host	logistic	fit_lipid_rich_p8	0.001941215989110251	0.0027118194829739593	0.21850473757016023	False	crispr_serum_restriction
+effect on host	logistic	fit_lipid_limited_p8	0.010632951363178439	0.015015645216644391	0.21850473757016023	False	crispr_serum_restriction
+effect on host	logistic	fit_lipid_rich_p4p5	7.508544822470986e-06	0.0001281733662872556	0.21850473757016023	False	crispr_serum_restriction
+effect on host	logistic	fit_lipid_limited_p4p5	0.00012808773278815132	0.0015771293184993105	0.21850473757016023	False	crispr_serum_restriction
+effect on host	logistic	fit_serum_differential_p8	-0.0011533927841603342	0.0011664886148080066	0.21850473757016023	False	crispr_serum_restriction
+effect on host	logistic	fit_serum_differential_p4p5	0.020154120087113352	0.021833453639957076	0.21850473757016023	False	crispr_serum_restriction
+effect on host	logistic	fit_complete_medium_2025	0.04419254165294959	0.019364875169371566	0.21850473757016023	False	crispr_glucose_limitation
+effect on host	logistic	fit_no_glutamine	0.028197076490334743	0.024479392970367112	0.21850473757016023	False	crispr_glucose_limitation
+effect on host	logistic	fit_no_glucose	0.002313915082753926	0.03178962928144163	0.21850473757016023	False	crispr_glucose_limitation
+effect on host	logistic	fit_glucose_dependence	0.007293236988745266	0.06222131378757066	0.21850473757016023	False	crispr_glucose_limitation
+effect on host	logistic	fit_density_low	0.057620974116674176	0.036246709843054975	0.21850473757016023	False	crispr_parasite_density
+effect on host	logistic	fit_density_high	0.07165280213650031	0.024957999242339594	0.21850473757016023	False	crispr_parasite_density
+effect on host	logistic	fit_density_dependence	0.0744989077821537	0.00757048074794287	0.21850473757016023	False	crispr_parasite_density
+effect on host	logistic	fit_naive_bmdm	0.004369509132033256	0.009942489926176445	0.21850473757016023	False	crispr_macrophage
+effect on host	logistic	fit_ifng	0.010349744094336616	0.014543701803428899	0.21850473757016023	False	crispr_macrophage
+effect on host	logistic	crispr_gra17ko_phenotype	0.0030463088929134794	0.016877643348251252	0.21850473757016023	False	gra17_synthlethal
+effect on host	logistic	crispr_gra17_synthlethal_delta	0.024209068028877005	0.016586685720291493	0.21850473757016023	False	gra17_synthlethal
+effect on host	logistic	oxidative_stress_screen_score	0.03331930118649985	0.019122248659476423	0.21850473757016023	False	oxidative_stress_screen
+effect on host	trees	fit_invitro_hff	0.06465505329734855	0.01875379027246564	0.10741082586143899	True	crispr_invitro
+effect on host	trees	fit_invivo_PE	0.02363073093959862	0.03645262114229073	0.10741082586143899	True	crispr_invivo_composite
+effect on host	trees	fit_invivo_lung	0.00847697147724801	0.004999011098973272	0.10741082586143899	True	crispr_invivo_composite
+effect on host	trees	fit_invivo_liver	0.013310874211284556	0.009023644485411373	0.10741082586143899	True	crispr_invivo_composite
+effect on host	trees	fit_invivo_spleen	0.007230024217505379	0.0038352451479714204	0.10741082586143899	True	crispr_invivo_composite
+effect on host	trees	fit_invivo_heart	-0.03830385231236352	0.013000462800473029	0.10741082586143899	True	crispr_invivo_composite
+effect on host	trees	fit_invivo_brain	-0.011999421215918177	0.0034212118484429374	0.10741082586143899	True	crispr_invivo_composite
+effect on host	trees	fit_lipid_rich_p8	0.0005003375706510188	0.001704493447199832	0.10741082586143899	True	crispr_serum_restriction
+effect on host	trees	fit_lipid_limited_p8	0.0043186860931536675	0.0072646629519574875	0.10741082586143899	True	crispr_serum_restriction
+effect on host	trees	fit_lipid_rich_p4p5	-0.0013935018760601408	0.0017071063375256087	0.10741082586143899	True	crispr_serum_restriction
+effect on host	trees	fit_lipid_limited_p4p5	-0.003820331318484549	0.00499327170455312	0.10741082586143899	True	crispr_serum_restriction
+effect on host	trees	fit_serum_differential_p8	-0.009310076177316265	0.00550307343082887	0.10741082586143899	True	crispr_serum_restriction
+effect on host	trees	fit_serum_differential_p4p5	-0.01105785858442838	0.0014813841782081358	0.10741082586143899	True	crispr_serum_restriction
+effect on host	trees	fit_complete_medium_2025	0.03452682744215726	0.001964835382391057	0.10741082586143899	True	crispr_glucose_limitation
+effect on host	trees	fit_no_glutamine	-0.03696261526426092	0.01771275764404244	0.10741082586143899	True	crispr_glucose_limitation
+effect on host	trees	fit_no_glucose	0.023643368751261898	0.010229173617375941	0.10741082586143899	True	crispr_glucose_limitation
+effect on host	trees	fit_glucose_dependence	-0.03522263216874018	0.02184526874436799	0.10741082586143899	True	crispr_glucose_limitation
+effect on host	trees	fit_density_low	0.024286325182637757	0.007700290805667897	0.10741082586143899	True	crispr_parasite_density
+effect on host	trees	fit_density_high	0.04181716763624889	0.028364882607454046	0.10741082586143899	True	crispr_parasite_density
+effect on host	trees	fit_density_dependence	-0.0007565387920416583	0.030110558880765616	0.10741082586143899	True	crispr_parasite_density
+effect on host	trees	fit_naive_bmdm	0.03316652688426304	0.005615233456283163	0.10741082586143899	True	crispr_macrophage
+effect on host	trees	fit_ifng	-0.0008330258241006888	0.0024559096689510712	0.10741082586143899	True	crispr_macrophage
+effect on host	trees	crispr_gra17ko_phenotype	-0.009450404530866346	0.0018344566160636098	0.10741082586143899	True	gra17_synthlethal
+effect on host	trees	crispr_gra17_synthlethal_delta	-0.03511786757446409	0.0016609505751292305	0.10741082586143899	True	gra17_synthlethal
+effect on host	trees	oxidative_stress_screen_score	-0.003085288838353109	0.025045408307570946	0.10741082586143899	True	oxidative_stress_screen
+hyperLOPIT niche	logistic	fit_invitro_hff	0.011506395898453836	0.005587318742745113	0.19006895089929796	True	crispr_invitro
+hyperLOPIT niche	logistic	fit_invivo_PE	-0.009532741879937672	0.002296261673068128	0.19006895089929796	True	crispr_invivo_composite
+hyperLOPIT niche	logistic	fit_invivo_lung	0.007894191744513723	0.006673672034413665	0.19006895089929796	True	crispr_invivo_composite
+hyperLOPIT niche	logistic	fit_invivo_liver	0.0071072090795533446	0.0063852919143416184	0.19006895089929796	True	crispr_invivo_composite
+hyperLOPIT niche	logistic	fit_invivo_spleen	0.017394751131683827	0.010411490169292015	0.19006895089929796	True	crispr_invivo_composite
+hyperLOPIT niche	logistic	fit_invivo_heart	0.005376793640582228	0.0074095208077309465	0.19006895089929796	True	crispr_invivo_composite
+hyperLOPIT niche	logistic	fit_invivo_brain	-0.005629523777970174	0.011155976247123585	0.19006895089929796	True	crispr_invivo_composite
+hyperLOPIT niche	logistic	fit_lipid_rich_p8	-0.003431572560036489	0.00417092530554381	0.19006895089929796	True	crispr_serum_restriction
+hyperLOPIT niche	logistic	fit_lipid_limited_p8	-0.007126471500898246	0.004455320335170392	0.19006895089929796	True	crispr_serum_restriction
+hyperLOPIT niche	logistic	fit_lipid_rich_p4p5	-0.0008944349990023693	0.002033688340179982	0.19006895089929796	True	crispr_serum_restriction
+hyperLOPIT niche	logistic	fit_lipid_limited_p4p5	-0.0011011024905756505	0.0016809731136752722	0.19006895089929796	True	crispr_serum_restriction
+hyperLOPIT niche	logistic	fit_serum_differential_p8	-0.0038227710588769393	0.00625138210219361	0.19006895089929796	True	crispr_serum_restriction
+hyperLOPIT niche	logistic	fit_serum_differential_p4p5	0.00664252138113326	0.005200877502255389	0.19006895089929796	True	crispr_serum_restriction
+hyperLOPIT niche	logistic	fit_complete_medium_2025	-0.006283070891683107	0.011291374658054737	0.19006895089929796	True	crispr_glucose_limitation
+hyperLOPIT niche	logistic	fit_no_glutamine	-0.0017379203290978807	0.010917685815297439	0.19006895089929796	True	crispr_glucose_limitation
+hyperLOPIT niche	logistic	fit_no_glucose	0.018576758752415507	0.010190955586873388	0.19006895089929796	True	crispr_glucose_limitation
+hyperLOPIT niche	logistic	fit_glucose_dependence	-0.011607381657232501	0.005237667714589722	0.19006895089929796	True	crispr_glucose_limitation
+hyperLOPIT niche	logistic	fit_density_low	-0.003635157965057467	0.002496406998914735	0.19006895089929796	True	crispr_parasite_density
+hyperLOPIT niche	logistic	fit_density_high	-0.005363540345104306	0.004135045623601905	0.19006895089929796	True	crispr_parasite_density
+hyperLOPIT niche	logistic	fit_density_dependence	-0.006992179346683197	0.003857577027394321	0.19006895089929796	True	crispr_parasite_density
+hyperLOPIT niche	logistic	fit_naive_bmdm	0.016348889625869202	0.0017865222979510573	0.19006895089929796	True	crispr_macrophage
+hyperLOPIT niche	logistic	fit_ifng	0.009384074497652661	0.008515906685698144	0.19006895089929796	True	crispr_macrophage
+hyperLOPIT niche	logistic	crispr_gra17ko_phenotype	0.003123496748863935	0.004112290908793576	0.19006895089929796	True	gra17_synthlethal
+hyperLOPIT niche	logistic	crispr_gra17_synthlethal_delta	-0.0048755432291267995	0.006448609701374315	0.19006895089929796	True	gra17_synthlethal
+hyperLOPIT niche	logistic	oxidative_stress_screen_score	0.007985279046162818	0.007492270980356136	0.19006895089929796	True	oxidative_stress_screen
+hyperLOPIT niche	trees	fit_invitro_hff	0.007451434523519901	0.009311096410045464	0.16331955876076348	True	crispr_invitro
+hyperLOPIT niche	trees	fit_invivo_PE	0.01036448099762105	0.006225802927438325	0.16331955876076348	True	crispr_invivo_composite
+hyperLOPIT niche	trees	fit_invivo_lung	0.002360629008628634	0.0027666219435515857	0.16331955876076348	True	crispr_invivo_composite
+hyperLOPIT niche	trees	fit_invivo_liver	-0.005536162247599985	0.0044734127951673655	0.16331955876076348	True	crispr_invivo_composite
+hyperLOPIT niche	trees	fit_invivo_spleen	0.005113126438191684	0.002966871849027062	0.16331955876076348	True	crispr_invivo_composite
+hyperLOPIT niche	trees	fit_invivo_heart	0.007198326113926295	0.0019436523706498562	0.16331955876076348	True	crispr_invivo_composite
+hyperLOPIT niche	trees	fit_invivo_brain	-0.0015144318812328693	0.004793979275406841	0.16331955876076348	True	crispr_invivo_composite
+hyperLOPIT niche	trees	fit_lipid_rich_p8	-0.011158898739856787	0.013370718282512187	0.16331955876076348	True	crispr_serum_restriction
+hyperLOPIT niche	trees	fit_lipid_limited_p8	-0.00519059057828577	0.0040312159290063375	0.16331955876076348	True	crispr_serum_restriction
+hyperLOPIT niche	trees	fit_lipid_rich_p4p5	0.010923360426163497	0.0011079883748532277	0.16331955876076348	True	crispr_serum_restriction
+hyperLOPIT niche	trees	fit_lipid_limited_p4p5	-0.002467629412486988	0.0016230638288776355	0.16331955876076348	True	crispr_serum_restriction
+hyperLOPIT niche	trees	fit_serum_differential_p8	0.0013712471578469277	0.0064116973485827565	0.16331955876076348	True	crispr_serum_restriction
+hyperLOPIT niche	trees	fit_serum_differential_p4p5	0.003327901172376213	0.011312643337934363	0.16331955876076348	True	crispr_serum_restriction
+hyperLOPIT niche	trees	fit_complete_medium_2025	-0.007696957441605301	0.007655813645127562	0.16331955876076348	True	crispr_glucose_limitation
+hyperLOPIT niche	trees	fit_no_glutamine	-0.011321917448509439	0.0029460001534555415	0.16331955876076348	True	crispr_glucose_limitation
+hyperLOPIT niche	trees	fit_no_glucose	0.009994598133742167	0.00367981339020868	0.16331955876076348	True	crispr_glucose_limitation
+hyperLOPIT niche	trees	fit_glucose_dependence	0.007402452760287198	0.010678049178915338	0.16331955876076348	True	crispr_glucose_limitation
+hyperLOPIT niche	trees	fit_density_low	0.0034816242128573203	0.004801785793368172	0.16331955876076348	True	crispr_parasite_density
+hyperLOPIT niche	trees	fit_density_high	0.005332727368006979	0.003004221196007019	0.16331955876076348	True	crispr_parasite_density
+hyperLOPIT niche	trees	fit_density_dependence	0.005554559944367127	0.009390278380017077	0.16331955876076348	True	crispr_parasite_density
+hyperLOPIT niche	trees	fit_naive_bmdm	-0.0025521288863662116	0.006646415623003122	0.16331955876076348	True	crispr_macrophage
+hyperLOPIT niche	trees	fit_ifng	0.004687128685995745	0.004145162478735778	0.16331955876076348	True	crispr_macrophage
+hyperLOPIT niche	trees	crispr_gra17ko_phenotype	0.00024911891020534815	0.003977616320257035	0.16331955876076348	True	gra17_synthlethal
+hyperLOPIT niche	trees	crispr_gra17_synthlethal_delta	0.005284108145206185	0.004029743954545174	0.16331955876076348	True	gra17_synthlethal
+hyperLOPIT niche	trees	oxidative_stress_screen_score	0.009557915141307887	0.0029427025175359505	0.16331955876076348	True	oxidative_stress_screen
+compartment (papers)	logistic	fit_invitro_hff	-0.0021203326320818837	0.006250249280197767	0.24810570152954112	True	crispr_invitro
+compartment (papers)	logistic	fit_invivo_PE	0.05857653205843558	0.014297769073313767	0.24810570152954112	True	crispr_invivo_composite
+compartment (papers)	logistic	fit_invivo_lung	-0.008027098711792403	0.015547133947885752	0.24810570152954112	True	crispr_invivo_composite
+compartment (papers)	logistic	fit_invivo_liver	-0.010224348905592585	0.02072793005642124	0.24810570152954112	True	crispr_invivo_composite
+compartment (papers)	logistic	fit_invivo_spleen	-0.004031172523734433	0.02421646815885385	0.24810570152954112	True	crispr_invivo_composite
+compartment (papers)	logistic	fit_invivo_heart	0.006956227963900119	0.01148241755153058	0.24810570152954112	True	crispr_invivo_composite
+compartment (papers)	logistic	fit_invivo_brain	0.003056319486734782	0.0059408711207369095	0.24810570152954112	True	crispr_invivo_composite
+compartment (papers)	logistic	fit_lipid_rich_p8	-0.004955624741724063	0.006103514244506799	0.24810570152954112	True	crispr_serum_restriction
+compartment (papers)	logistic	fit_lipid_limited_p8	-0.007413732258761352	0.007521867752897601	0.24810570152954112	True	crispr_serum_restriction
+compartment (papers)	logistic	fit_lipid_rich_p4p5	-0.004594239340597989	0.006605655553055242	0.24810570152954112	True	crispr_serum_restriction
+compartment (papers)	logistic	fit_lipid_limited_p4p5	-0.006226135923797194	0.005560114993982573	0.24810570152954112	True	crispr_serum_restriction
+compartment (papers)	logistic	fit_serum_differential_p8	-0.004291841806658536	0.004160540320659099	0.24810570152954112	True	crispr_serum_restriction
+compartment (papers)	logistic	fit_serum_differential_p4p5	0.0004991065416105111	0.005336909699527616	0.24810570152954112	True	crispr_serum_restriction
+compartment (papers)	logistic	fit_complete_medium_2025	-0.002122137027781945	0.010109443145662006	0.24810570152954112	True	crispr_glucose_limitation
+compartment (papers)	logistic	fit_no_glutamine	-0.0033625645621835065	0.008425235389110924	0.24810570152954112	True	crispr_glucose_limitation
+compartment (papers)	logistic	fit_no_glucose	0.007712788897321099	0.013098455860597822	0.24810570152954112	True	crispr_glucose_limitation
+compartment (papers)	logistic	fit_glucose_dependence	5.523120580656071e-05	0.010385469214387608	0.24810570152954112	True	crispr_glucose_limitation
+compartment (papers)	logistic	fit_density_low	-0.00932981617592633	0.0061371883617291016	0.24810570152954112	True	crispr_parasite_density
+compartment (papers)	logistic	fit_density_high	-0.00613041841784101	0.005950142605054767	0.24810570152954112	True	crispr_parasite_density
+compartment (papers)	logistic	fit_density_dependence	-0.0019543574897835704	0.003996316295790578	0.24810570152954112	True	crispr_parasite_density
+compartment (papers)	logistic	fit_naive_bmdm	0.006042392934142732	0.0052574463789575076	0.24810570152954112	True	crispr_macrophage
+compartment (papers)	logistic	fit_ifng	0.006028454765176694	0.006179871137966237	0.24810570152954112	True	crispr_macrophage
+compartment (papers)	logistic	crispr_gra17ko_phenotype	0.0037204790460052817	0.006678195743915644	0.24810570152954112	True	gra17_synthlethal
+compartment (papers)	logistic	crispr_gra17_synthlethal_delta	-0.00040813489765044176	0.004670901915134764	0.24810570152954112	True	gra17_synthlethal
+compartment (papers)	logistic	oxidative_stress_screen_score	0.010141960655526938	0.004844221752323779	0.24810570152954112	True	oxidative_stress_screen
+compartment (papers)	trees	fit_invitro_hff	0.007141400331076964	0.008821532169918891	0.27041681801082545	True	crispr_invitro
+compartment (papers)	trees	fit_invivo_PE	0.019526227917256556	0.013643077405915057	0.27041681801082545	True	crispr_invivo_composite
+compartment (papers)	trees	fit_invivo_lung	0.006076379310588076	0.007286877284345851	0.27041681801082545	True	crispr_invivo_composite
+compartment (papers)	trees	fit_invivo_liver	-0.0028727651306487355	0.004726726791024468	0.27041681801082545	True	crispr_invivo_composite
+compartment (papers)	trees	fit_invivo_spleen	0.006360902645447997	0.007874384292411002	0.27041681801082545	True	crispr_invivo_composite
+compartment (papers)	trees	fit_invivo_heart	0.018011076140977883	0.0144362692203809	0.27041681801082545	True	crispr_invivo_composite
+compartment (papers)	trees	fit_invivo_brain	-0.011337097392784901	0.013459475193682598	0.27041681801082545	True	crispr_invivo_composite
+compartment (papers)	trees	fit_lipid_rich_p8	0.003668119667257863	0.004573592564311816	0.27041681801082545	True	crispr_serum_restriction
+compartment (papers)	trees	fit_lipid_limited_p8	-0.009453685858341231	0.0042487930472917285	0.27041681801082545	True	crispr_serum_restriction
+compartment (papers)	trees	fit_lipid_rich_p4p5	0.0031319506942770526	0.0020942223729606925	0.27041681801082545	True	crispr_serum_restriction
+compartment (papers)	trees	fit_lipid_limited_p4p5	0.0021328291332134985	0.006129238615486706	0.27041681801082545	True	crispr_serum_restriction
+compartment (papers)	trees	fit_serum_differential_p8	-0.003425070405586228	0.01281371581853717	0.27041681801082545	True	crispr_serum_restriction
+compartment (papers)	trees	fit_serum_differential_p4p5	0.018696282020448242	0.011176047961022501	0.27041681801082545	True	crispr_serum_restriction
+compartment (papers)	trees	fit_complete_medium_2025	0.02850578739822298	0.02275126901651356	0.27041681801082545	True	crispr_glucose_limitation
+compartment (papers)	trees	fit_no_glutamine	-0.00824072502456158	0.008972717672389614	0.27041681801082545	True	crispr_glucose_limitation
+compartment (papers)	trees	fit_no_glucose	0.014423084144801517	0.020109244543402318	0.27041681801082545	True	crispr_glucose_limitation
+compartment (papers)	trees	fit_glucose_dependence	-0.01093873483861062	0.011730442005521285	0.27041681801082545	True	crispr_glucose_limitation
+compartment (papers)	trees	fit_density_low	-0.0004407370078019224	0.01796118607638881	0.27041681801082545	True	crispr_parasite_density
+compartment (papers)	trees	fit_density_high	0.01671158059054765	0.012249050364881432	0.27041681801082545	True	crispr_parasite_density
+compartment (papers)	trees	fit_density_dependence	0.012546810001387831	0.01186774599605458	0.27041681801082545	True	crispr_parasite_density
+compartment (papers)	trees	fit_naive_bmdm	-0.004903239668272707	0.011174597211012622	0.27041681801082545	True	crispr_macrophage
+compartment (papers)	trees	fit_ifng	-0.0031688679606212576	0.011233903142957559	0.27041681801082545	True	crispr_macrophage
+compartment (papers)	trees	crispr_gra17ko_phenotype	0.004995714928449263	0.01450883978586766	0.27041681801082545	True	gra17_synthlethal
+compartment (papers)	trees	crispr_gra17_synthlethal_delta	-0.01103604830033882	0.02540838777647585	0.27041681801082545	True	gra17_synthlethal
+compartment (papers)	trees	oxidative_stress_screen_score	0.054985904472547455	0.016736931872927158	0.27041681801082545	True	oxidative_stress_screen
+enzymatic function (EC class)	logistic	fit_invitro_hff	-0.004207103109098931	0.009897358374371154	0.24065811119352512	True	crispr_invitro
+enzymatic function (EC class)	logistic	fit_invivo_PE	0.006410831527615335	0.007573074899681077	0.24065811119352512	True	crispr_invivo_composite
+enzymatic function (EC class)	logistic	fit_invivo_lung	0.0029841676132193575	0.004851618300610924	0.24065811119352512	True	crispr_invivo_composite
+enzymatic function (EC class)	logistic	fit_invivo_liver	0.028807821813652053	0.0021628137326873743	0.24065811119352512	True	crispr_invivo_composite
+enzymatic function (EC class)	logistic	fit_invivo_spleen	-0.001771185873425085	0.002849691544690484	0.24065811119352512	True	crispr_invivo_composite
+enzymatic function (EC class)	logistic	fit_invivo_heart	-0.005536260791826097	0.0035990167816664395	0.24065811119352512	True	crispr_invivo_composite
+enzymatic function (EC class)	logistic	fit_invivo_brain	0.018215090062426144	0.0025182674440564373	0.24065811119352512	True	crispr_invivo_composite
+enzymatic function (EC class)	logistic	fit_lipid_rich_p8	-0.00035140161564742865	0.0009059390747608461	0.24065811119352512	True	crispr_serum_restriction
+enzymatic function (EC class)	logistic	fit_lipid_limited_p8	-0.0006190492086362076	0.0013844938596642453	0.24065811119352512	True	crispr_serum_restriction
+enzymatic function (EC class)	logistic	fit_lipid_rich_p4p5	-0.0010592388524030105	0.0012961485512906074	0.24065811119352512	True	crispr_serum_restriction
+enzymatic function (EC class)	logistic	fit_lipid_limited_p4p5	-0.005858692765018414	0.003817937646528168	0.24065811119352512	True	crispr_serum_restriction
+enzymatic function (EC class)	logistic	fit_serum_differential_p8	-0.004798166613321641	0.002745886176740588	0.24065811119352512	True	crispr_serum_restriction
+enzymatic function (EC class)	logistic	fit_serum_differential_p4p5	0.015852919645757864	0.0064127511117480045	0.24065811119352512	True	crispr_serum_restriction
+enzymatic function (EC class)	logistic	fit_complete_medium_2025	-0.0005193905124229181	0.0004761524525986211	0.24065811119352512	True	crispr_glucose_limitation
+enzymatic function (EC class)	logistic	fit_no_glutamine	0.009119741418086141	0.014322281591069061	0.24065811119352512	True	crispr_glucose_limitation
+enzymatic function (EC class)	logistic	fit_no_glucose	0.017311495554196997	0.00582343230538725	0.24065811119352512	True	crispr_glucose_limitation
+enzymatic function (EC class)	logistic	fit_glucose_dependence	0.005651380257602923	0.003426823793209741	0.24065811119352512	True	crispr_glucose_limitation
+enzymatic function (EC class)	logistic	fit_density_low	-0.0004494863401817761	0.0018326531754370005	0.24065811119352512	True	crispr_parasite_density
+enzymatic function (EC class)	logistic	fit_density_high	0.0003720200190663103	0.0002430426540365386	0.24065811119352512	True	crispr_parasite_density
+enzymatic function (EC class)	logistic	fit_density_dependence	-0.0010574855925553962	0.0036695493258336086	0.24065811119352512	True	crispr_parasite_density
+enzymatic function (EC class)	logistic	fit_naive_bmdm	0.023143085149864823	0.01762836596564985	0.24065811119352512	True	crispr_macrophage
+enzymatic function (EC class)	logistic	fit_ifng	0.004536780172285393	0.002961716431076385	0.24065811119352512	True	crispr_macrophage
+enzymatic function (EC class)	logistic	crispr_gra17ko_phenotype	0.0010129748265884086	0.005244557863079616	0.24065811119352512	True	gra17_synthlethal
+enzymatic function (EC class)	logistic	crispr_gra17_synthlethal_delta	-0.0026848206251097574	0.006823067869395105	0.24065811119352512	True	gra17_synthlethal
+enzymatic function (EC class)	logistic	oxidative_stress_screen_score	-0.0007248413075081117	0.007666876522157913	0.24065811119352512	True	oxidative_stress_screen
+enzymatic function (EC class)	trees	fit_invitro_hff	0.011033142303143024	0.0096990635358051	0.2357813480047262	True	crispr_invitro
+enzymatic function (EC class)	trees	fit_invivo_PE	0.004384904618138457	0.0039134429185026754	0.2357813480047262	True	crispr_invivo_composite
+enzymatic function (EC class)	trees	fit_invivo_lung	0.007117611700872916	0.007204028384757419	0.2357813480047262	True	crispr_invivo_composite
+enzymatic function (EC class)	trees	fit_invivo_liver	0.0070737462448488995	0.006707978874815768	0.2357813480047262	True	crispr_invivo_composite
+enzymatic function (EC class)	trees	fit_invivo_spleen	0.01868201614374928	0.0067349567142308085	0.2357813480047262	True	crispr_invivo_composite
+enzymatic function (EC class)	trees	fit_invivo_heart	0.003387496502585646	0.005723653703114157	0.2357813480047262	True	crispr_invivo_composite
+enzymatic function (EC class)	trees	fit_invivo_brain	0.017320755511651874	0.004807494184642273	0.2357813480047262	True	crispr_invivo_composite
+enzymatic function (EC class)	trees	fit_lipid_rich_p8	-0.010288255996874779	0.0027133760647895045	0.2357813480047262	True	crispr_serum_restriction
+enzymatic function (EC class)	trees	fit_lipid_limited_p8	-0.0059225754337816185	0.0057407599135639	0.2357813480047262	True	crispr_serum_restriction
+enzymatic function (EC class)	trees	fit_lipid_rich_p4p5	0.0010548036866040833	0.002068831005921167	0.2357813480047262	True	crispr_serum_restriction
+enzymatic function (EC class)	trees	fit_lipid_limited_p4p5	0.0011016017212268914	0.0034385247502870314	0.2357813480047262	True	crispr_serum_restriction
+enzymatic function (EC class)	trees	fit_serum_differential_p8	-0.0012978205688814637	0.003289653377300231	0.2357813480047262	True	crispr_serum_restriction
+enzymatic function (EC class)	trees	fit_serum_differential_p4p5	-0.00068325339851944	0.005280852329810879	0.2357813480047262	True	crispr_serum_restriction
+enzymatic function (EC class)	trees	fit_complete_medium_2025	0.0018637868203011554	0.005155265023891254	0.2357813480047262	True	crispr_glucose_limitation
+enzymatic function (EC class)	trees	fit_no_glutamine	0.009187880995592623	0.004638793431649599	0.2357813480047262	True	crispr_glucose_limitation
+enzymatic function (EC class)	trees	fit_no_glucose	-0.0005073395451135165	0.0018747917454226548	0.2357813480047262	True	crispr_glucose_limitation
+enzymatic function (EC class)	trees	fit_glucose_dependence	-0.002910119950672768	0.0028031020206856164	0.2357813480047262	True	crispr_glucose_limitation
+enzymatic function (EC class)	trees	fit_density_low	0.010713400065988693	0.003899555572851329	0.2357813480047262	True	crispr_parasite_density
+enzymatic function (EC class)	trees	fit_density_high	0.009748453971235926	0.0022868649037691264	0.2357813480047262	True	crispr_parasite_density
+enzymatic function (EC class)	trees	fit_density_dependence	-0.01019905356998287	0.0022997298780172586	0.2357813480047262	True	crispr_parasite_density
+enzymatic function (EC class)	trees	fit_naive_bmdm	-0.0024872445257853757	0.008334156326901097	0.2357813480047262	True	crispr_macrophage
+enzymatic function (EC class)	trees	fit_ifng	0.014343703968409666	0.005336921617730572	0.2357813480047262	True	crispr_macrophage
+enzymatic function (EC class)	trees	crispr_gra17ko_phenotype	0.00291444483398679	0.00349106504331007	0.2357813480047262	True	gra17_synthlethal
+enzymatic function (EC class)	trees	crispr_gra17_synthlethal_delta	-0.005490014861322656	0.004042694433855997	0.2357813480047262	True	gra17_synthlethal
+enzymatic function (EC class)	trees	oxidative_stress_screen_score	0.01241453992721167	0.0026446414485610946	0.2357813480047262	True	oxidative_stress_screen
+cell-cycle phase	logistic	fit_invitro_hff	0.01247768719883069	0.002675735909239978	0.2662857098166187	True	crispr_invitro
+cell-cycle phase	logistic	fit_invivo_PE	-0.007227466856372167	0.015784898737873657	0.2662857098166187	True	crispr_invivo_composite
+cell-cycle phase	logistic	fit_invivo_lung	0.011854198062879785	0.0044533302087983945	0.2662857098166187	True	crispr_invivo_composite
+cell-cycle phase	logistic	fit_invivo_liver	0.016480530765135497	0.004683845977258438	0.2662857098166187	True	crispr_invivo_composite
+cell-cycle phase	logistic	fit_invivo_spleen	-0.0015255951863736295	0.009160499182896603	0.2662857098166187	True	crispr_invivo_composite
+cell-cycle phase	logistic	fit_invivo_heart	-0.000282444758160838	0.006725990743330807	0.2662857098166187	True	crispr_invivo_composite
+cell-cycle phase	logistic	fit_invivo_brain	-0.0016419673611848707	0.0028689438726908906	0.2662857098166187	True	crispr_invivo_composite
+cell-cycle phase	logistic	fit_lipid_rich_p8	0.0030851880199642247	0.0015532295666878175	0.2662857098166187	True	crispr_serum_restriction
+cell-cycle phase	logistic	fit_lipid_limited_p8	-0.00032986257115357186	0.003849545309225018	0.2662857098166187	True	crispr_serum_restriction
+cell-cycle phase	logistic	fit_lipid_rich_p4p5	0.005116894931598892	0.005249238174945675	0.2662857098166187	True	crispr_serum_restriction
+cell-cycle phase	logistic	fit_lipid_limited_p4p5	0.004282056629017361	0.002535022520644952	0.2662857098166187	True	crispr_serum_restriction
+cell-cycle phase	logistic	fit_serum_differential_p8	0.0005795717729035976	0.0033809989128840293	0.2662857098166187	True	crispr_serum_restriction
+cell-cycle phase	logistic	fit_serum_differential_p4p5	-0.0016804221744711745	0.0019288999976393953	0.2662857098166187	True	crispr_serum_restriction
+cell-cycle phase	logistic	fit_complete_medium_2025	0.003285028037599347	0.004031492784761907	0.2662857098166187	True	crispr_glucose_limitation
+cell-cycle phase	logistic	fit_no_glutamine	0.003096377034488562	0.0036789005132318716	0.2662857098166187	True	crispr_glucose_limitation
+cell-cycle phase	logistic	fit_no_glucose	0.016725063106785308	0.003575032705920088	0.2662857098166187	True	crispr_glucose_limitation
+cell-cycle phase	logistic	fit_glucose_dependence	-0.017296486811388546	0.014434578385756423	0.2662857098166187	True	crispr_glucose_limitation
+cell-cycle phase	logistic	fit_density_low	0.002572489195908345	0.004930726759468983	0.2662857098166187	True	crispr_parasite_density
+cell-cycle phase	logistic	fit_density_high	-0.001208700686871933	0.0032839667594256484	0.2662857098166187	True	crispr_parasite_density
+cell-cycle phase	logistic	fit_density_dependence	-0.0025833241307938294	0.005622566774474618	0.2662857098166187	True	crispr_parasite_density
+cell-cycle phase	logistic	fit_naive_bmdm	0.0049141508395370796	0.0030630958474317242	0.2662857098166187	True	crispr_macrophage
+cell-cycle phase	logistic	fit_ifng	0.005350354742911956	0.004665864995414266	0.2662857098166187	True	crispr_macrophage
+cell-cycle phase	logistic	crispr_gra17ko_phenotype	0.023192022236428644	0.008954454131487063	0.2662857098166187	True	gra17_synthlethal
+cell-cycle phase	logistic	crispr_gra17_synthlethal_delta	-0.00773650983095765	0.0058823688606319	0.2662857098166187	True	gra17_synthlethal
+cell-cycle phase	logistic	oxidative_stress_screen_score	-0.005117217826663289	0.0037816754229138155	0.2662857098166187	True	oxidative_stress_screen
+cell-cycle phase	trees	fit_invitro_hff	-0.0018661318226085633	0.009941885331687009	0.24720398395646268	False	crispr_invitro
+cell-cycle phase	trees	fit_invivo_PE	-0.0019558265531208984	0.004552681176237019	0.24720398395646268	False	crispr_invivo_composite
+cell-cycle phase	trees	fit_invivo_lung	-0.004175615911861624	0.004683816803830129	0.24720398395646268	False	crispr_invivo_composite
+cell-cycle phase	trees	fit_invivo_liver	0.00031855340482037087	0.002654842582044173	0.24720398395646268	False	crispr_invivo_composite
+cell-cycle phase	trees	fit_invivo_spleen	-0.0045799954664378474	0.004024288286836569	0.24720398395646268	False	crispr_invivo_composite
+cell-cycle phase	trees	fit_invivo_heart	-0.01042390754817038	0.0042624937878287545	0.24720398395646268	False	crispr_invivo_composite
+cell-cycle phase	trees	fit_invivo_brain	-0.004353592784166643	0.002608871723297261	0.24720398395646268	False	crispr_invivo_composite
+cell-cycle phase	trees	fit_lipid_rich_p8	0.004515851792047876	0.002859870826607719	0.24720398395646268	False	crispr_serum_restriction
+cell-cycle phase	trees	fit_lipid_limited_p8	0.006807969538210873	0.0013040678068047867	0.24720398395646268	False	crispr_serum_restriction
+cell-cycle phase	trees	fit_lipid_rich_p4p5	0.005159019242223589	0.004098225082060848	0.24720398395646268	False	crispr_serum_restriction
+cell-cycle phase	trees	fit_lipid_limited_p4p5	0.006491397796419024	0.007929603177352043	0.24720398395646268	False	crispr_serum_restriction
+cell-cycle phase	trees	fit_serum_differential_p8	-0.008711104349530058	0.0053811503379264216	0.24720398395646268	False	crispr_serum_restriction
+cell-cycle phase	trees	fit_serum_differential_p4p5	-0.0021942837321633655	0.0034597579353299063	0.24720398395646268	False	crispr_serum_restriction
+cell-cycle phase	trees	fit_complete_medium_2025	-0.0009446495445589286	0.002546927325887083	0.24720398395646268	False	crispr_glucose_limitation
+cell-cycle phase	trees	fit_no_glutamine	-0.0028642469262827597	0.004322632617989541	0.24720398395646268	False	crispr_glucose_limitation
+cell-cycle phase	trees	fit_no_glucose	0.004386107793449917	0.0029509991152075043	0.24720398395646268	False	crispr_glucose_limitation
+cell-cycle phase	trees	fit_glucose_dependence	-0.0023454908846398835	0.0021822858622680447	0.24720398395646268	False	crispr_glucose_limitation
+cell-cycle phase	trees	fit_density_low	0.0038147366639635417	0.003103509626874082	0.24720398395646268	False	crispr_parasite_density
+cell-cycle phase	trees	fit_density_high	0.0006158331304910392	0.004054166667733061	0.24720398395646268	False	crispr_parasite_density
+cell-cycle phase	trees	fit_density_dependence	-0.0051584263030725165	0.0023942452330119645	0.24720398395646268	False	crispr_parasite_density
+cell-cycle phase	trees	fit_naive_bmdm	-0.007232177185187755	0.0019713369025474155	0.24720398395646268	False	crispr_macrophage
+cell-cycle phase	trees	fit_ifng	-0.012155443409625372	0.011863538071990712	0.24720398395646268	False	crispr_macrophage
+cell-cycle phase	trees	crispr_gra17ko_phenotype	0.003963635952656852	0.003941806427664843	0.24720398395646268	False	gra17_synthlethal
+cell-cycle phase	trees	crispr_gra17_synthlethal_delta	-0.001423967607398041	0.005239561666727716	0.24720398395646268	False	gra17_synthlethal
+cell-cycle phase	trees	oxidative_stress_screen_score	-0.006328859509710733	0.003814519200787685	0.24720398395646268	False	oxidative_stress_screen
+interaction module (STRING, measured in Toxoplasma)	logistic	fit_invitro_hff	0.004697610061004331	0.0022415707681892583	0.2032204656415531	False	crispr_invitro
+interaction module (STRING, measured in Toxoplasma)	logistic	fit_invivo_PE	-0.00023572249286380465	0.006577580904725834	0.2032204656415531	False	crispr_invivo_composite
+interaction module (STRING, measured in Toxoplasma)	logistic	fit_invivo_lung	-0.002503518851511266	0.015312607706481428	0.2032204656415531	False	crispr_invivo_composite
+interaction module (STRING, measured in Toxoplasma)	logistic	fit_invivo_liver	0.0019598061532658862	0.013622635808576684	0.2032204656415531	False	crispr_invivo_composite
+interaction module (STRING, measured in Toxoplasma)	logistic	fit_invivo_spleen	0.017099438400362016	0.01881763847756263	0.2032204656415531	False	crispr_invivo_composite
+interaction module (STRING, measured in Toxoplasma)	logistic	fit_invivo_heart	-0.01382913144909816	0.012056550033646207	0.2032204656415531	False	crispr_invivo_composite
+interaction module (STRING, measured in Toxoplasma)	logistic	fit_invivo_brain	-0.01552656925737721	0.005187763368524568	0.2032204656415531	False	crispr_invivo_composite
+interaction module (STRING, measured in Toxoplasma)	logistic	fit_lipid_rich_p8	0.0010291673742083174	0.0006701485501642749	0.2032204656415531	False	crispr_serum_restriction
+interaction module (STRING, measured in Toxoplasma)	logistic	fit_lipid_limited_p8	0.0005681775563633029	0.0004835139200940329	0.2032204656415531	False	crispr_serum_restriction
+interaction module (STRING, measured in Toxoplasma)	logistic	fit_lipid_rich_p4p5	0.000590592419193775	0.0014006826273546711	0.2032204656415531	False	crispr_serum_restriction
+interaction module (STRING, measured in Toxoplasma)	logistic	fit_lipid_limited_p4p5	0.00022851201863335335	0.00031569678192124126	0.2032204656415531	False	crispr_serum_restriction
+interaction module (STRING, measured in Toxoplasma)	logistic	fit_serum_differential_p8	-0.0003144104750054277	0.0013682956533884012	0.2032204656415531	False	crispr_serum_restriction
+interaction module (STRING, measured in Toxoplasma)	logistic	fit_serum_differential_p4p5	0.0031100099342882105	0.00434692075321336	0.2032204656415531	False	crispr_serum_restriction
+interaction module (STRING, measured in Toxoplasma)	logistic	fit_complete_medium_2025	0.002912998623792823	0.002972228301194805	0.2032204656415531	False	crispr_glucose_limitation
+interaction module (STRING, measured in Toxoplasma)	logistic	fit_no_glutamine	0.0029485467926405272	0.0033060915375358554	0.2032204656415531	False	crispr_glucose_limitation
+interaction module (STRING, measured in Toxoplasma)	logistic	fit_no_glucose	0.0030825221809258952	0.0030752422600366933	0.2032204656415531	False	crispr_glucose_limitation
+interaction module (STRING, measured in Toxoplasma)	logistic	fit_glucose_dependence	-0.008632950280652946	0.01431585631702928	0.2032204656415531	False	crispr_glucose_limitation
+interaction module (STRING, measured in Toxoplasma)	logistic	fit_density_low	0.0008018237026027608	0.0011947652926741245	0.2032204656415531	False	crispr_parasite_density
+interaction module (STRING, measured in Toxoplasma)	logistic	fit_density_high	0.0008096836872602375	0.0010240630693252666	0.2032204656415531	False	crispr_parasite_density
+interaction module (STRING, measured in Toxoplasma)	logistic	fit_density_dependence	-0.0012794569135718859	0.0012280626791655246	0.2032204656415531	False	crispr_parasite_density
+interaction module (STRING, measured in Toxoplasma)	logistic	fit_naive_bmdm	0.0027076909649496163	0.002856835481393139	0.2032204656415531	False	crispr_macrophage
+interaction module (STRING, measured in Toxoplasma)	logistic	fit_ifng	0.001854279954988508	0.00319390647147279	0.2032204656415531	False	crispr_macrophage
+interaction module (STRING, measured in Toxoplasma)	logistic	crispr_gra17ko_phenotype	0.0005959889840046418	0.0025685625596615505	0.2032204656415531	False	gra17_synthlethal
+interaction module (STRING, measured in Toxoplasma)	logistic	crispr_gra17_synthlethal_delta	0.0010779402868136222	0.0011424491170625923	0.2032204656415531	False	gra17_synthlethal
+interaction module (STRING, measured in Toxoplasma)	logistic	oxidative_stress_screen_score	0.0023171068841852326	0.0023127443609567144	0.2032204656415531	False	oxidative_stress_screen
+interaction module (STRING, measured in Toxoplasma)	trees	fit_invitro_hff	0.01081964885850939	0.006475135048750747	0.18305697547902855	False	crispr_invitro
+interaction module (STRING, measured in Toxoplasma)	trees	fit_invivo_PE	-0.01852501227417643	0.027412763013074676	0.18305697547902855	False	crispr_invivo_composite
+interaction module (STRING, measured in Toxoplasma)	trees	fit_invivo_lung	0.0035848034257086824	0.007509122169939495	0.18305697547902855	False	crispr_invivo_composite
+interaction module (STRING, measured in Toxoplasma)	trees	fit_invivo_liver	-0.03667783304863877	0.020234215945220912	0.18305697547902855	False	crispr_invivo_composite
+interaction module (STRING, measured in Toxoplasma)	trees	fit_invivo_spleen	-0.006592556083707446	0.00834563976816069	0.18305697547902855	False	crispr_invivo_composite
+interaction module (STRING, measured in Toxoplasma)	trees	fit_invivo_heart	0.002342917428664626	0.0038113598577343725	0.18305697547902855	False	crispr_invivo_composite
+interaction module (STRING, measured in Toxoplasma)	trees	fit_invivo_brain	-0.006118407273720844	0.005972981248488331	0.18305697547902855	False	crispr_invivo_composite
+interaction module (STRING, measured in Toxoplasma)	trees	fit_lipid_rich_p8	-0.009143618726479286	0.001813004595439292	0.18305697547902855	False	crispr_serum_restriction
+interaction module (STRING, measured in Toxoplasma)	trees	fit_lipid_limited_p8	-0.004983449763297005	0.0056622136296780165	0.18305697547902855	False	crispr_serum_restriction
+interaction module (STRING, measured in Toxoplasma)	trees	fit_lipid_rich_p4p5	-0.010446718190880538	0.00670221408455432	0.18305697547902855	False	crispr_serum_restriction
+interaction module (STRING, measured in Toxoplasma)	trees	fit_lipid_limited_p4p5	-0.012940379438842946	0.004597960808462493	0.18305697547902855	False	crispr_serum_restriction
+interaction module (STRING, measured in Toxoplasma)	trees	fit_serum_differential_p8	-0.01855026667075607	0.009882491558832047	0.18305697547902855	False	crispr_serum_restriction
+interaction module (STRING, measured in Toxoplasma)	trees	fit_serum_differential_p4p5	-0.004420452101075917	0.010429688140088123	0.18305697547902855	False	crispr_serum_restriction
+interaction module (STRING, measured in Toxoplasma)	trees	fit_complete_medium_2025	-0.0020004194254621297	0.0023881933653095836	0.18305697547902855	False	crispr_glucose_limitation
+interaction module (STRING, measured in Toxoplasma)	trees	fit_no_glutamine	-0.01494938181223226	0.008956574841725726	0.18305697547902855	False	crispr_glucose_limitation
+interaction module (STRING, measured in Toxoplasma)	trees	fit_no_glucose	0.009000439008182249	0.009828034752808646	0.18305697547902855	False	crispr_glucose_limitation
+interaction module (STRING, measured in Toxoplasma)	trees	fit_glucose_dependence	-0.011284283635834131	0.01869886235307855	0.18305697547902855	False	crispr_glucose_limitation
+interaction module (STRING, measured in Toxoplasma)	trees	fit_density_low	0.007682576037018396	0.004795003491261715	0.18305697547902855	False	crispr_parasite_density
+interaction module (STRING, measured in Toxoplasma)	trees	fit_density_high	0.008679554882302853	0.0030010927726160505	0.18305697547902855	False	crispr_parasite_density
+interaction module (STRING, measured in Toxoplasma)	trees	fit_density_dependence	-0.0013548232224398827	0.0025689489942082454	0.18305697547902855	False	crispr_parasite_density
+interaction module (STRING, measured in Toxoplasma)	trees	fit_naive_bmdm	-0.009541760300942665	0.005626728710055736	0.18305697547902855	False	crispr_macrophage
+interaction module (STRING, measured in Toxoplasma)	trees	fit_ifng	0.002361741391147748	0.003100577065359645	0.18305697547902855	False	crispr_macrophage
+interaction module (STRING, measured in Toxoplasma)	trees	crispr_gra17ko_phenotype	0.006267537405978768	0.004156228351108142	0.18305697547902855	False	gra17_synthlethal
+interaction module (STRING, measured in Toxoplasma)	trees	crispr_gra17_synthlethal_delta	-0.04109556146262298	0.006208817215835171	0.18305697547902855	False	gra17_synthlethal
+interaction module (STRING, measured in Toxoplasma)	trees	oxidative_stress_screen_score	-0.019996311767164765	0.012171888390427266	0.18305697547902855	False	oxidative_stress_screen
+interaction module (STRING, copied by orthology)	logistic	fit_invitro_hff	0.012986558238775018	0.005104010387973197	0.12894250018939563	True	crispr_invitro
+interaction module (STRING, copied by orthology)	logistic	fit_invivo_PE	0.009454719408869133	0.0022419087611248965	0.12894250018939563	True	crispr_invivo_composite
+interaction module (STRING, copied by orthology)	logistic	fit_invivo_lung	0.006455669722771793	0.0020004883332115963	0.12894250018939563	True	crispr_invivo_composite
+interaction module (STRING, copied by orthology)	logistic	fit_invivo_liver	0.015091246397535502	0.0015249236607669775	0.12894250018939563	True	crispr_invivo_composite
+interaction module (STRING, copied by orthology)	logistic	fit_invivo_spleen	0.0097448792583596	0.0023952473869262494	0.12894250018939563	True	crispr_invivo_composite
+interaction module (STRING, copied by orthology)	logistic	fit_invivo_heart	0.0064665563689258465	0.005610620607086947	0.12894250018939563	True	crispr_invivo_composite
+interaction module (STRING, copied by orthology)	logistic	fit_invivo_brain	0.007131393273882225	0.0036797445615874115	0.12894250018939563	True	crispr_invivo_composite
+interaction module (STRING, copied by orthology)	logistic	fit_lipid_rich_p8	0.0007457518918349726	0.0015206303507736638	0.12894250018939563	True	crispr_serum_restriction
+interaction module (STRING, copied by orthology)	logistic	fit_lipid_limited_p8	0.0010328118218558336	0.0006590670575410425	0.12894250018939563	True	crispr_serum_restriction
+interaction module (STRING, copied by orthology)	logistic	fit_lipid_rich_p4p5	0.00267583594453967	0.004415377638387627	0.12894250018939563	True	crispr_serum_restriction
+interaction module (STRING, copied by orthology)	logistic	fit_lipid_limited_p4p5	0.005780831892673308	0.002057457702498049	0.12894250018939563	True	crispr_serum_restriction
+interaction module (STRING, copied by orthology)	logistic	fit_serum_differential_p8	0.0025849473145467287	0.007760454910309863	0.12894250018939563	True	crispr_serum_restriction
+interaction module (STRING, copied by orthology)	logistic	fit_serum_differential_p4p5	0.007678743135352215	0.00261691202763024	0.12894250018939563	True	crispr_serum_restriction
+interaction module (STRING, copied by orthology)	logistic	fit_complete_medium_2025	-0.0010499094606551296	0.004702740443814568	0.12894250018939563	True	crispr_glucose_limitation
+interaction module (STRING, copied by orthology)	logistic	fit_no_glutamine	0.008762725852008577	0.002443873465908288	0.12894250018939563	True	crispr_glucose_limitation
+interaction module (STRING, copied by orthology)	logistic	fit_no_glucose	0.013865873768298917	0.005994985018060548	0.12894250018939563	True	crispr_glucose_limitation
+interaction module (STRING, copied by orthology)	logistic	fit_glucose_dependence	9.943424392640788e-05	0.00649348473177813	0.12894250018939563	True	crispr_glucose_limitation
+interaction module (STRING, copied by orthology)	logistic	fit_density_low	0.0017026575662674986	0.002995870393397361	0.12894250018939563	True	crispr_parasite_density
+interaction module (STRING, copied by orthology)	logistic	fit_density_high	0.002948768420198836	0.0007380480974333709	0.12894250018939563	True	crispr_parasite_density
+interaction module (STRING, copied by orthology)	logistic	fit_density_dependence	0.0024167767571069004	0.0018439056366077442	0.12894250018939563	True	crispr_parasite_density
+interaction module (STRING, copied by orthology)	logistic	fit_naive_bmdm	0.0015173396917183668	0.005986697713815211	0.12894250018939563	True	crispr_macrophage
+interaction module (STRING, copied by orthology)	logistic	fit_ifng	0.003466166548835345	0.0023162707989226776	0.12894250018939563	True	crispr_macrophage
+interaction module (STRING, copied by orthology)	logistic	crispr_gra17ko_phenotype	0.005542363455124133	0.0022234053338264247	0.12894250018939563	True	gra17_synthlethal
+interaction module (STRING, copied by orthology)	logistic	crispr_gra17_synthlethal_delta	0.0040325723703099085	0.004877214599266157	0.12894250018939563	True	gra17_synthlethal
+interaction module (STRING, copied by orthology)	logistic	oxidative_stress_screen_score	-0.0040920023421580215	0.004801260409539038	0.12894250018939563	True	oxidative_stress_screen
+interaction module (STRING, copied by orthology)	trees	fit_invitro_hff	0.01750433543656839	0.004072216292327285	0.12015328496402751	True	crispr_invitro
+interaction module (STRING, copied by orthology)	trees	fit_invivo_PE	0.010486389147072117	0.007238737049775872	0.12015328496402751	True	crispr_invivo_composite
+interaction module (STRING, copied by orthology)	trees	fit_invivo_lung	0.00137433375324022	0.0021669570615478265	0.12015328496402751	True	crispr_invivo_composite
+interaction module (STRING, copied by orthology)	trees	fit_invivo_liver	0.004602313284568083	0.003994122759945198	0.12015328496402751	True	crispr_invivo_composite
+interaction module (STRING, copied by orthology)	trees	fit_invivo_spleen	0.00783092987549049	0.0066219991797099665	0.12015328496402751	True	crispr_invivo_composite
+interaction module (STRING, copied by orthology)	trees	fit_invivo_heart	0.004689180871658169	0.00518471304464898	0.12015328496402751	True	crispr_invivo_composite
+interaction module (STRING, copied by orthology)	trees	fit_invivo_brain	0.010466753474185719	0.00492785069210045	0.12015328496402751	True	crispr_invivo_composite
+interaction module (STRING, copied by orthology)	trees	fit_lipid_rich_p8	0.0005178167822051466	0.0006010642033623089	0.12015328496402751	True	crispr_serum_restriction
+interaction module (STRING, copied by orthology)	trees	fit_lipid_limited_p8	-0.0002708108225922878	0.0013996539391560132	0.12015328496402751	True	crispr_serum_restriction
+interaction module (STRING, copied by orthology)	trees	fit_lipid_rich_p4p5	0.002043209373913321	0.003936770204994342	0.12015328496402751	True	crispr_serum_restriction
+interaction module (STRING, copied by orthology)	trees	fit_lipid_limited_p4p5	0.0028912695662514864	0.004950477593280517	0.12015328496402751	True	crispr_serum_restriction
+interaction module (STRING, copied by orthology)	trees	fit_serum_differential_p8	0.007144079313769194	0.005725661535553349	0.12015328496402751	True	crispr_serum_restriction
+interaction module (STRING, copied by orthology)	trees	fit_serum_differential_p4p5	0.003350388812302843	0.004461980694081787	0.12015328496402751	True	crispr_serum_restriction
+interaction module (STRING, copied by orthology)	trees	fit_complete_medium_2025	0.012945245545863954	0.004944404340114071	0.12015328496402751	True	crispr_glucose_limitation
+interaction module (STRING, copied by orthology)	trees	fit_no_glutamine	0.003564382236818567	0.006303917768682437	0.12015328496402751	True	crispr_glucose_limitation
+interaction module (STRING, copied by orthology)	trees	fit_no_glucose	-0.0008673141485082663	0.0030026331408609425	0.12015328496402751	True	crispr_glucose_limitation
+interaction module (STRING, copied by orthology)	trees	fit_glucose_dependence	0.0030040419518086612	0.0010436974787608852	0.12015328496402751	True	crispr_glucose_limitation
+interaction module (STRING, copied by orthology)	trees	fit_density_low	-0.0004916672834012232	0.0012800221927115466	0.12015328496402751	True	crispr_parasite_density
+interaction module (STRING, copied by orthology)	trees	fit_density_high	-0.0015222922454985993	0.0028151444546021163	0.12015328496402751	True	crispr_parasite_density
+interaction module (STRING, copied by orthology)	trees	fit_density_dependence	0.005403245441162987	0.004735710497421654	0.12015328496402751	True	crispr_parasite_density
+interaction module (STRING, copied by orthology)	trees	fit_naive_bmdm	-0.00022459157996777834	0.005585650394059693	0.12015328496402751	True	crispr_macrophage
+interaction module (STRING, copied by orthology)	trees	fit_ifng	0.005288904467765368	0.0045906674938987115	0.12015328496402751	True	crispr_macrophage
+interaction module (STRING, copied by orthology)	trees	crispr_gra17ko_phenotype	0.011397376233194697	0.005543338544090344	0.12015328496402751	True	gra17_synthlethal
+interaction module (STRING, copied by orthology)	trees	crispr_gra17_synthlethal_delta	0.008318846398397426	0.004714878795111111	0.12015328496402751	True	gra17_synthlethal
+interaction module (STRING, copied by orthology)	trees	oxidative_stress_screen_score	0.003596851838721099	0.004534452950192887	0.12015328496402751	True	oxidative_stress_screen
+complex (CORUM human, copied by orthology)	logistic	fit_invitro_hff	3.330759665421956e-05	0.0007137331811274078	0.11846902528339939	False	crispr_invitro
+complex (CORUM human, copied by orthology)	logistic	fit_invivo_PE	0.015331655988159585	0.012641489119635424	0.11846902528339939	False	crispr_invivo_composite
+complex (CORUM human, copied by orthology)	logistic	fit_invivo_lung	-0.010720563444126635	0.015712330777649827	0.11846902528339939	False	crispr_invivo_composite
+complex (CORUM human, copied by orthology)	logistic	fit_invivo_liver	0.006992977574121137	0.011921772818551358	0.11846902528339939	False	crispr_invivo_composite
+complex (CORUM human, copied by orthology)	logistic	fit_invivo_spleen	-0.007369873065479399	0.011996165144808627	0.11846902528339939	False	crispr_invivo_composite
+complex (CORUM human, copied by orthology)	logistic	fit_invivo_heart	-0.00432704949847435	0.0024193445796456188	0.11846902528339939	False	crispr_invivo_composite
+complex (CORUM human, copied by orthology)	logistic	fit_invivo_brain	-0.009353451947875768	0.003194724874489468	0.11846902528339939	False	crispr_invivo_composite
+complex (CORUM human, copied by orthology)	logistic	fit_lipid_rich_p8	6.343370235599166e-05	0.0002912910213482696	0.11846902528339939	False	crispr_serum_restriction
+complex (CORUM human, copied by orthology)	logistic	fit_lipid_limited_p8	-0.00021518134432590153	0.0002750008238848379	0.11846902528339939	False	crispr_serum_restriction
+complex (CORUM human, copied by orthology)	logistic	fit_lipid_rich_p4p5	0.00044478304525870924	0.0003784915328365975	0.11846902528339939	False	crispr_serum_restriction
+complex (CORUM human, copied by orthology)	logistic	fit_lipid_limited_p4p5	-5.3475224046445335e-05	0.0006194070978605694	0.11846902528339939	False	crispr_serum_restriction
+complex (CORUM human, copied by orthology)	logistic	fit_serum_differential_p8	0.0005127819975923404	0.0007647618743463303	0.11846902528339939	False	crispr_serum_restriction
+complex (CORUM human, copied by orthology)	logistic	fit_serum_differential_p4p5	0.0018692970040710161	0.001991023801955535	0.11846902528339939	False	crispr_serum_restriction
+complex (CORUM human, copied by orthology)	logistic	fit_complete_medium_2025	0.0010072076146127485	0.001172159137854301	0.11846902528339939	False	crispr_glucose_limitation
+complex (CORUM human, copied by orthology)	logistic	fit_no_glutamine	0.0009006049011037992	0.00207118711788618	0.11846902528339939	False	crispr_glucose_limitation
+complex (CORUM human, copied by orthology)	logistic	fit_no_glucose	0.003453376060677965	0.0016116635414435978	0.11846902528339939	False	crispr_glucose_limitation
+complex (CORUM human, copied by orthology)	logistic	fit_glucose_dependence	-0.0050789694502903545	0.006396809375369786	0.11846902528339939	False	crispr_glucose_limitation
+complex (CORUM human, copied by orthology)	logistic	fit_density_low	-0.0004465206788115822	6.472650101017365e-05	0.11846902528339939	False	crispr_parasite_density
+complex (CORUM human, copied by orthology)	logistic	fit_density_high	-0.0002964577074611813	0.00043316928975570956	0.11846902528339939	False	crispr_parasite_density
+complex (CORUM human, copied by orthology)	logistic	fit_density_dependence	-0.0029901147580907615	0.0022331077461683405	0.11846902528339939	False	crispr_parasite_density
+complex (CORUM human, copied by orthology)	logistic	fit_naive_bmdm	-0.00031354097242475564	0.0005160055015996373	0.11846902528339939	False	crispr_macrophage
+complex (CORUM human, copied by orthology)	logistic	fit_ifng	2.050004244038839e-05	0.001100528449132856	0.11846902528339939	False	crispr_macrophage
+complex (CORUM human, copied by orthology)	logistic	crispr_gra17ko_phenotype	0.00041478830168461265	0.0006111638598438006	0.11846902528339939	False	gra17_synthlethal
+complex (CORUM human, copied by orthology)	logistic	crispr_gra17_synthlethal_delta	-0.0008370340261675963	0.0005146971077006828	0.11846902528339939	False	gra17_synthlethal
+complex (CORUM human, copied by orthology)	logistic	oxidative_stress_screen_score	0.0006751653879547459	0.001007201373409549	0.11846902528339939	False	oxidative_stress_screen
+complex (CORUM human, copied by orthology)	trees	fit_invitro_hff	0.021503467034160006	0.007995419519012614	0.16568531035619227	True	crispr_invitro
+complex (CORUM human, copied by orthology)	trees	fit_invivo_PE	0.004019463200972606	0.016277708908688467	0.16568531035619227	True	crispr_invivo_composite
+complex (CORUM human, copied by orthology)	trees	fit_invivo_lung	0.005457948748162106	0.008503351591940303	0.16568531035619227	True	crispr_invivo_composite
+complex (CORUM human, copied by orthology)	trees	fit_invivo_liver	-0.008754878552614292	0.012908551404796497	0.16568531035619227	True	crispr_invivo_composite
+complex (CORUM human, copied by orthology)	trees	fit_invivo_spleen	-0.007097680025626446	0.013154914463361953	0.16568531035619227	True	crispr_invivo_composite
+complex (CORUM human, copied by orthology)	trees	fit_invivo_heart	0.017776719125760437	0.00743098272594941	0.16568531035619227	True	crispr_invivo_composite
+complex (CORUM human, copied by orthology)	trees	fit_invivo_brain	0.0017688036018236653	0.009740448502139695	0.16568531035619227	True	crispr_invivo_composite
+complex (CORUM human, copied by orthology)	trees	fit_lipid_rich_p8	-0.006488257383215956	0.00924870385530822	0.16568531035619227	True	crispr_serum_restriction
+complex (CORUM human, copied by orthology)	trees	fit_lipid_limited_p8	0.00628359643779613	0.006163633892064136	0.16568531035619227	True	crispr_serum_restriction
+complex (CORUM human, copied by orthology)	trees	fit_lipid_rich_p4p5	0.0010701415265203628	0.009230746464906098	0.16568531035619227	True	crispr_serum_restriction
+complex (CORUM human, copied by orthology)	trees	fit_lipid_limited_p4p5	0.0032453459497248315	0.009647459293758568	0.16568531035619227	True	crispr_serum_restriction
+complex (CORUM human, copied by orthology)	trees	fit_serum_differential_p8	-0.0031352608941519755	0.017684580641420006	0.16568531035619227	True	crispr_serum_restriction
+complex (CORUM human, copied by orthology)	trees	fit_serum_differential_p4p5	0.014347648877098069	0.010269070869986604	0.16568531035619227	True	crispr_serum_restriction
+complex (CORUM human, copied by orthology)	trees	fit_complete_medium_2025	0.005624527093643622	0.007250828565634489	0.16568531035619227	True	crispr_glucose_limitation
+complex (CORUM human, copied by orthology)	trees	fit_no_glutamine	0.0028202054472195592	0.004822393931792647	0.16568531035619227	True	crispr_glucose_limitation
+complex (CORUM human, copied by orthology)	trees	fit_no_glucose	-0.004416617567869374	0.007691257052203229	0.16568531035619227	True	crispr_glucose_limitation
+complex (CORUM human, copied by orthology)	trees	fit_glucose_dependence	-0.00468417546982165	0.011980355408797962	0.16568531035619227	True	crispr_glucose_limitation
+complex (CORUM human, copied by orthology)	trees	fit_density_low	-0.008460737099647042	0.002895545445357026	0.16568531035619227	True	crispr_parasite_density
+complex (CORUM human, copied by orthology)	trees	fit_density_high	-0.0009108525518010058	0.005662137390314181	0.16568531035619227	True	crispr_parasite_density
+complex (CORUM human, copied by orthology)	trees	fit_density_dependence	-0.0026693996676595555	0.0029723485501338513	0.16568531035619227	True	crispr_parasite_density
+complex (CORUM human, copied by orthology)	trees	fit_naive_bmdm	0.0001509637037551692	0.009130617196884933	0.16568531035619227	True	crispr_macrophage
+complex (CORUM human, copied by orthology)	trees	fit_ifng	-0.0027750062363178342	0.01208492773182623	0.16568531035619227	True	crispr_macrophage
+complex (CORUM human, copied by orthology)	trees	crispr_gra17ko_phenotype	-0.004682994925078898	0.012410711179255298	0.16568531035619227	True	gra17_synthlethal
+complex (CORUM human, copied by orthology)	trees	crispr_gra17_synthlethal_delta	-0.000778394127074028	0.00851319771826293	0.16568531035619227	True	gra17_synthlethal
+complex (CORUM human, copied by orthology)	trees	oxidative_stress_screen_score	-0.00031408564948839923	0.0036321238170040483	0.16568531035619227	True	oxidative_stress_screen
+KEGG pathway (copied by orthology)	logistic	fit_invitro_hff	-0.007047824181844492	0.005073478327956755	0.1308978778998589	True	crispr_invitro
+KEGG pathway (copied by orthology)	logistic	fit_invivo_PE	-0.0014833705243257416	0.006466079026286859	0.1308978778998589	True	crispr_invivo_composite
+KEGG pathway (copied by orthology)	logistic	fit_invivo_lung	0.005668965256351114	0.01076664446244077	0.1308978778998589	True	crispr_invivo_composite
+KEGG pathway (copied by orthology)	logistic	fit_invivo_liver	-0.004603891665389012	0.009159728330044251	0.1308978778998589	True	crispr_invivo_composite
+KEGG pathway (copied by orthology)	logistic	fit_invivo_spleen	0.013081524380200233	0.010278233503246177	0.1308978778998589	True	crispr_invivo_composite
+KEGG pathway (copied by orthology)	logistic	fit_invivo_heart	-0.01010679144271932	0.011672884463155779	0.1308978778998589	True	crispr_invivo_composite
+KEGG pathway (copied by orthology)	logistic	fit_invivo_brain	0.0034496351795296836	0.006106884863613835	0.1308978778998589	True	crispr_invivo_composite
+KEGG pathway (copied by orthology)	logistic	fit_lipid_rich_p8	0.00027849846439164104	0.00039187373490450953	0.1308978778998589	True	crispr_serum_restriction
+KEGG pathway (copied by orthology)	logistic	fit_lipid_limited_p8	0.00035893826285272044	0.00046855104642072023	0.1308978778998589	True	crispr_serum_restriction
+KEGG pathway (copied by orthology)	logistic	fit_lipid_rich_p4p5	-0.004234460038452742	0.001836080455646032	0.1308978778998589	True	crispr_serum_restriction
+KEGG pathway (copied by orthology)	logistic	fit_lipid_limited_p4p5	-0.003906805810712383	0.0027372402977845368	0.1308978778998589	True	crispr_serum_restriction
+KEGG pathway (copied by orthology)	logistic	fit_serum_differential_p8	0.003653699650156558	0.007141829170996748	0.1308978778998589	True	crispr_serum_restriction
+KEGG pathway (copied by orthology)	logistic	fit_serum_differential_p4p5	0.006715399568942649	0.007120908208958384	0.1308978778998589	True	crispr_serum_restriction
+KEGG pathway (copied by orthology)	logistic	fit_complete_medium_2025	-0.007012300154983914	0.005059972053166736	0.1308978778998589	True	crispr_glucose_limitation
+KEGG pathway (copied by orthology)	logistic	fit_no_glutamine	-0.01698218298232434	0.005067656885859629	0.1308978778998589	True	crispr_glucose_limitation
+KEGG pathway (copied by orthology)	logistic	fit_no_glucose	-0.005069404469312639	0.010936003979655575	0.1308978778998589	True	crispr_glucose_limitation
+KEGG pathway (copied by orthology)	logistic	fit_glucose_dependence	-0.005655860095435028	0.013419051322821405	0.1308978778998589	True	crispr_glucose_limitation
+KEGG pathway (copied by orthology)	logistic	fit_density_low	-0.002682367190821522	0.0021099994131732734	0.1308978778998589	True	crispr_parasite_density
+KEGG pathway (copied by orthology)	logistic	fit_density_high	0.0006691650698051165	0.0019256604226485462	0.1308978778998589	True	crispr_parasite_density
+KEGG pathway (copied by orthology)	logistic	fit_density_dependence	-0.007746319385947742	0.0030445354919243434	0.1308978778998589	True	crispr_parasite_density
+KEGG pathway (copied by orthology)	logistic	fit_naive_bmdm	-0.022373060793583442	0.0045457657075048865	0.1308978778998589	True	crispr_macrophage
+KEGG pathway (copied by orthology)	logistic	fit_ifng	-0.004431033427638254	0.007541536460708241	0.1308978778998589	True	crispr_macrophage
+KEGG pathway (copied by orthology)	logistic	crispr_gra17ko_phenotype	-0.0062202011010800305	0.0027921125516157724	0.1308978778998589	True	gra17_synthlethal
+KEGG pathway (copied by orthology)	logistic	crispr_gra17_synthlethal_delta	0.007827633947295484	0.000875577933161674	0.1308978778998589	True	gra17_synthlethal
+KEGG pathway (copied by orthology)	logistic	oxidative_stress_screen_score	0.001175869526058812	0.009311172024304587	0.1308978778998589	True	oxidative_stress_screen
+KEGG pathway (copied by orthology)	trees	fit_invitro_hff	0.006584373066033944	0.015516109816534876	0.18551425694710225	True	crispr_invitro
+KEGG pathway (copied by orthology)	trees	fit_invivo_PE	0.004132368993835572	0.013142168997619915	0.18551425694710225	True	crispr_invivo_composite
+KEGG pathway (copied by orthology)	trees	fit_invivo_lung	0.0044697531821896895	0.0066325995446768786	0.18551425694710225	True	crispr_invivo_composite
+KEGG pathway (copied by orthology)	trees	fit_invivo_liver	0.010617059082774726	0.008306254091211145	0.18551425694710225	True	crispr_invivo_composite
+KEGG pathway (copied by orthology)	trees	fit_invivo_spleen	0.014924968205661493	0.004352891715059901	0.18551425694710225	True	crispr_invivo_composite
+KEGG pathway (copied by orthology)	trees	fit_invivo_heart	-0.003323764081493813	0.014934717536365823	0.18551425694710225	True	crispr_invivo_composite
+KEGG pathway (copied by orthology)	trees	fit_invivo_brain	0.0005859665592589547	0.013612894035734482	0.18551425694710225	True	crispr_invivo_composite
+KEGG pathway (copied by orthology)	trees	fit_lipid_rich_p8	0.013204912664899131	0.008763926123463684	0.18551425694710225	True	crispr_serum_restriction
+KEGG pathway (copied by orthology)	trees	fit_lipid_limited_p8	0.01051528860565254	0.001647981921913446	0.18551425694710225	True	crispr_serum_restriction
+KEGG pathway (copied by orthology)	trees	fit_lipid_rich_p4p5	-0.0005337651004839906	0.001975109671081916	0.18551425694710225	True	crispr_serum_restriction
+KEGG pathway (copied by orthology)	trees	fit_lipid_limited_p4p5	-0.00973558443896505	0.013410449127750529	0.18551425694710225	True	crispr_serum_restriction
+KEGG pathway (copied by orthology)	trees	fit_serum_differential_p8	0.012875682391475591	0.007943910549379167	0.18551425694710225	True	crispr_serum_restriction
+KEGG pathway (copied by orthology)	trees	fit_serum_differential_p4p5	0.015815550752359974	0.008328682764451591	0.18551425694710225	True	crispr_serum_restriction
+KEGG pathway (copied by orthology)	trees	fit_complete_medium_2025	-0.0013991387688418954	0.008980436817321504	0.18551425694710225	True	crispr_glucose_limitation
+KEGG pathway (copied by orthology)	trees	fit_no_glutamine	0.025817359404241784	0.005235315488865399	0.18551425694710225	True	crispr_glucose_limitation
+KEGG pathway (copied by orthology)	trees	fit_no_glucose	0.003271836442281917	0.009611395679937542	0.18551425694710225	True	crispr_glucose_limitation
+KEGG pathway (copied by orthology)	trees	fit_glucose_dependence	0.011422986065344615	0.004878599388581321	0.18551425694710225	True	crispr_glucose_limitation
+KEGG pathway (copied by orthology)	trees	fit_density_low	0.0002559535731733398	0.0074465690521149045	0.18551425694710225	True	crispr_parasite_density
+KEGG pathway (copied by orthology)	trees	fit_density_high	0.007175258274371798	0.004340706165957297	0.18551425694710225	True	crispr_parasite_density
+KEGG pathway (copied by orthology)	trees	fit_density_dependence	-0.00042348558482412926	0.018301908249263466	0.18551425694710225	True	crispr_parasite_density
+KEGG pathway (copied by orthology)	trees	fit_naive_bmdm	-0.026858951994177045	0.024827744410229443	0.18551425694710225	True	crispr_macrophage
+KEGG pathway (copied by orthology)	trees	fit_ifng	0.01661633385876332	0.0062295971986304054	0.18551425694710225	True	crispr_macrophage
+KEGG pathway (copied by orthology)	trees	crispr_gra17ko_phenotype	-0.022067524307793445	0.012212486834648022	0.18551425694710225	True	gra17_synthlethal
+KEGG pathway (copied by orthology)	trees	crispr_gra17_synthlethal_delta	0.0047478015147050245	0.00998202428635645	0.18551425694710225	True	gra17_synthlethal
+KEGG pathway (copied by orthology)	trees	oxidative_stress_screen_score	-0.0016663769504784876	0.007347760752771761	0.18551425694710225	True	oxidative_stress_screen
+hyperLOPIT niche (copied by orthology)	logistic	fit_invitro_hff	0.005288793803825092	0.0032722267673815503	0.1879925670176454	True	crispr_invitro
+hyperLOPIT niche (copied by orthology)	logistic	fit_invivo_PE	0.02757275160974231	0.0023766463568291084	0.1879925670176454	True	crispr_invivo_composite
+hyperLOPIT niche (copied by orthology)	logistic	fit_invivo_lung	0.020478134495404275	0.006439004581497078	0.1879925670176454	True	crispr_invivo_composite
+hyperLOPIT niche (copied by orthology)	logistic	fit_invivo_liver	0.011987165864392201	0.004503184956893005	0.1879925670176454	True	crispr_invivo_composite
+hyperLOPIT niche (copied by orthology)	logistic	fit_invivo_spleen	-0.0005073716555102081	0.012370473852261985	0.1879925670176454	True	crispr_invivo_composite
+hyperLOPIT niche (copied by orthology)	logistic	fit_invivo_heart	0.0013745382758068858	0.005687070812714064	0.1879925670176454	True	crispr_invivo_composite
+hyperLOPIT niche (copied by orthology)	logistic	fit_invivo_brain	0.02288818097387505	0.0037482366503079787	0.1879925670176454	True	crispr_invivo_composite
+hyperLOPIT niche (copied by orthology)	logistic	fit_lipid_rich_p8	0.001425996279732039	0.000612743846028603	0.1879925670176454	True	crispr_serum_restriction
+hyperLOPIT niche (copied by orthology)	logistic	fit_lipid_limited_p8	0.001998449611058317	0.0006650035127430945	0.1879925670176454	True	crispr_serum_restriction
+hyperLOPIT niche (copied by orthology)	logistic	fit_lipid_rich_p4p5	0.0015763358141256845	0.0005870038090212516	0.1879925670176454	True	crispr_serum_restriction
+hyperLOPIT niche (copied by orthology)	logistic	fit_lipid_limited_p4p5	0.001428506141655622	0.0005674222717457097	0.1879925670176454	True	crispr_serum_restriction
+hyperLOPIT niche (copied by orthology)	logistic	fit_serum_differential_p8	-0.0019457540940160222	0.001117002447553431	0.1879925670176454	True	crispr_serum_restriction
+hyperLOPIT niche (copied by orthology)	logistic	fit_serum_differential_p4p5	-0.0011116459088567287	0.0024350491695378737	0.1879925670176454	True	crispr_serum_restriction
+hyperLOPIT niche (copied by orthology)	logistic	fit_complete_medium_2025	-0.00014121309915263725	0.0019529942451404563	0.1879925670176454	True	crispr_glucose_limitation
+hyperLOPIT niche (copied by orthology)	logistic	fit_no_glutamine	0.0008460088395094046	0.0018841713466021066	0.1879925670176454	True	crispr_glucose_limitation
+hyperLOPIT niche (copied by orthology)	logistic	fit_no_glucose	-0.0023338349352780953	0.0027959503924376624	0.1879925670176454	True	crispr_glucose_limitation
+hyperLOPIT niche (copied by orthology)	logistic	fit_glucose_dependence	-0.015242591820585316	0.007773045168853575	0.1879925670176454	True	crispr_glucose_limitation
+hyperLOPIT niche (copied by orthology)	logistic	fit_density_low	0.0015496551472493568	0.0013960406958542458	0.1879925670176454	True	crispr_parasite_density
+hyperLOPIT niche (copied by orthology)	logistic	fit_density_high	0.0015515247134372633	0.0007976931842198155	0.1879925670176454	True	crispr_parasite_density
+hyperLOPIT niche (copied by orthology)	logistic	fit_density_dependence	0.014353925053348487	0.006780838027715604	0.1879925670176454	True	crispr_parasite_density
+hyperLOPIT niche (copied by orthology)	logistic	fit_naive_bmdm	0.00048039588239058296	0.0011732887526171747	0.1879925670176454	True	crispr_macrophage
+hyperLOPIT niche (copied by orthology)	logistic	fit_ifng	-0.00040215168411191214	0.0026457366692268277	0.1879925670176454	True	crispr_macrophage
+hyperLOPIT niche (copied by orthology)	logistic	crispr_gra17ko_phenotype	0.0009807701286889293	0.0010161759391983801	0.1879925670176454	True	gra17_synthlethal
+hyperLOPIT niche (copied by orthology)	logistic	crispr_gra17_synthlethal_delta	-0.00021333692623708988	0.0006035077413943655	0.1879925670176454	True	gra17_synthlethal
+hyperLOPIT niche (copied by orthology)	logistic	oxidative_stress_screen_score	-0.004748970402211866	0.006729768547298686	0.1879925670176454	True	oxidative_stress_screen
+hyperLOPIT niche (copied by orthology)	trees	fit_invitro_hff	0.01191966070662322	0.009544319041352809	0.16333298902179932	True	crispr_invitro
+hyperLOPIT niche (copied by orthology)	trees	fit_invivo_PE	-0.0040464892648153115	0.006338984907868698	0.16333298902179932	True	crispr_invivo_composite
+hyperLOPIT niche (copied by orthology)	trees	fit_invivo_lung	-0.010204062712259094	0.0042839063844577864	0.16333298902179932	True	crispr_invivo_composite
+hyperLOPIT niche (copied by orthology)	trees	fit_invivo_liver	-0.0026403930197179903	0.0026578546263693018	0.16333298902179932	True	crispr_invivo_composite
+hyperLOPIT niche (copied by orthology)	trees	fit_invivo_spleen	0.00351613679800869	0.0047966238179482186	0.16333298902179932	True	crispr_invivo_composite
+hyperLOPIT niche (copied by orthology)	trees	fit_invivo_heart	-0.0036628100827639344	0.003570456158169709	0.16333298902179932	True	crispr_invivo_composite
+hyperLOPIT niche (copied by orthology)	trees	fit_invivo_brain	-0.005612729510992126	0.0029472876356287747	0.16333298902179932	True	crispr_invivo_composite
+hyperLOPIT niche (copied by orthology)	trees	fit_lipid_rich_p8	-0.011897492047471153	0.0013174503807268118	0.16333298902179932	True	crispr_serum_restriction
+hyperLOPIT niche (copied by orthology)	trees	fit_lipid_limited_p8	-0.011172311634283894	0.00872724279619422	0.16333298902179932	True	crispr_serum_restriction
+hyperLOPIT niche (copied by orthology)	trees	fit_lipid_rich_p4p5	-0.0061710454683158	0.00709012224985373	0.16333298902179932	True	crispr_serum_restriction
+hyperLOPIT niche (copied by orthology)	trees	fit_lipid_limited_p4p5	-0.0034402315400507756	0.004701847414103673	0.16333298902179932	True	crispr_serum_restriction
+hyperLOPIT niche (copied by orthology)	trees	fit_serum_differential_p8	-0.0021748769025781876	0.0025780506760773782	0.16333298902179932	True	crispr_serum_restriction
+hyperLOPIT niche (copied by orthology)	trees	fit_serum_differential_p4p5	-0.017389451526901002	0.009399106540892514	0.16333298902179932	True	crispr_serum_restriction
+hyperLOPIT niche (copied by orthology)	trees	fit_complete_medium_2025	-0.009412795154916614	0.003228290164439886	0.16333298902179932	True	crispr_glucose_limitation
+hyperLOPIT niche (copied by orthology)	trees	fit_no_glutamine	0.006724365326454751	0.005147786996795298	0.16333298902179932	True	crispr_glucose_limitation
+hyperLOPIT niche (copied by orthology)	trees	fit_no_glucose	-0.019939716493214143	0.008285271462655272	0.16333298902179932	True	crispr_glucose_limitation
+hyperLOPIT niche (copied by orthology)	trees	fit_glucose_dependence	0.010514354025421096	0.011859573366940934	0.16333298902179932	True	crispr_glucose_limitation
+hyperLOPIT niche (copied by orthology)	trees	fit_density_low	0.0064165272969122335	0.003027020784236292	0.16333298902179932	True	crispr_parasite_density
+hyperLOPIT niche (copied by orthology)	trees	fit_density_high	-0.015066437004446315	0.002602633395745794	0.16333298902179932	True	crispr_parasite_density
+hyperLOPIT niche (copied by orthology)	trees	fit_density_dependence	-0.008696193829726851	0.004082583455341969	0.16333298902179932	True	crispr_parasite_density
+hyperLOPIT niche (copied by orthology)	trees	fit_naive_bmdm	0.0044574247228153395	0.004157113975364176	0.16333298902179932	True	crispr_macrophage
+hyperLOPIT niche (copied by orthology)	trees	fit_ifng	-0.0005942603010182845	0.0016751097501827275	0.16333298902179932	True	crispr_macrophage
+hyperLOPIT niche (copied by orthology)	trees	crispr_gra17ko_phenotype	-0.0034112031233175634	0.006687598389483395	0.16333298902179932	True	gra17_synthlethal
+hyperLOPIT niche (copied by orthology)	trees	crispr_gra17_synthlethal_delta	-0.008278079625151851	0.008118291081859335	0.16333298902179932	True	gra17_synthlethal
+hyperLOPIT niche (copied by orthology)	trees	oxidative_stress_screen_score	-0.008855986753737593	0.007151546025880214	0.16333298902179932	True	oxidative_stress_screen

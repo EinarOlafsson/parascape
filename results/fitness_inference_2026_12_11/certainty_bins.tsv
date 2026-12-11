@@ -1,0 +1,265 @@
+label	method	certainty	calls	error_rate
+host-facing (papers)	knn	0.0-0.5	136	0.8897058823529411
+host-facing (papers)	knn	0.5-0.6	0	
+host-facing (papers)	knn	0.6-0.7	0	
+host-facing (papers)	knn	0.7-0.8	0	
+host-facing (papers)	knn	0.8-0.9	0	
+host-facing (papers)	knn	0.9-1.0	0	
+host-facing (papers)	logistic	0.0-0.5	125	0.912
+host-facing (papers)	logistic	0.5-0.6	11	0.6363636363636364
+host-facing (papers)	logistic	0.6-0.7	0	
+host-facing (papers)	logistic	0.7-0.8	0	
+host-facing (papers)	logistic	0.8-0.9	0	
+host-facing (papers)	logistic	0.9-1.0	0	
+host-facing (papers)	trees	0.0-0.5	135	0.8962962962962963
+host-facing (papers)	trees	0.5-0.6	0	
+host-facing (papers)	trees	0.6-0.7	0	
+host-facing (papers)	trees	0.7-0.8	0	
+host-facing (papers)	trees	0.8-0.9	0	
+host-facing (papers)	trees	0.9-1.0	1	0.0
+host-facing (papers)	trees_targeted	0.0-0.5	129	0.9302325581395349
+host-facing (papers)	trees_targeted	0.5-0.6	0	
+host-facing (papers)	trees_targeted	0.6-0.7	1	0.0
+host-facing (papers)	trees_targeted	0.7-0.8	0	
+host-facing (papers)	trees_targeted	0.8-0.9	6	0.16666666666666663
+host-facing (papers)	trees_targeted	0.9-1.0	0	
+effect on host	knn	0.0-0.5	1483	0.9912339851652057
+effect on host	knn	0.5-0.6	0	
+effect on host	knn	0.6-0.7	0	
+effect on host	knn	0.7-0.8	0	
+effect on host	knn	0.8-0.9	0	
+effect on host	knn	0.9-1.0	0	
+effect on host	logistic	0.0-0.5	1483	0.9912339851652057
+effect on host	logistic	0.5-0.6	0	
+effect on host	logistic	0.6-0.7	0	
+effect on host	logistic	0.7-0.8	0	
+effect on host	logistic	0.8-0.9	0	
+effect on host	logistic	0.9-1.0	0	
+effect on host	trees	0.0-0.5	1483	0.9912339851652057
+effect on host	trees	0.5-0.6	0	
+effect on host	trees	0.6-0.7	0	
+effect on host	trees	0.7-0.8	0	
+effect on host	trees	0.8-0.9	0	
+effect on host	trees	0.9-1.0	0	
+effect on host	trees_targeted	0.0-0.5	1479	0.9939148073022313
+effect on host	trees_targeted	0.5-0.6	0	
+effect on host	trees_targeted	0.6-0.7	3	0.0
+effect on host	trees_targeted	0.7-0.8	0	
+effect on host	trees_targeted	0.8-0.9	0	
+effect on host	trees_targeted	0.9-1.0	1	0.0
+hyperLOPIT niche	knn	0.0-0.5	121	0.8925619834710744
+hyperLOPIT niche	knn	0.5-0.6	0	
+hyperLOPIT niche	knn	0.6-0.7	0	
+hyperLOPIT niche	knn	0.7-0.8	0	
+hyperLOPIT niche	knn	0.8-0.9	0	
+hyperLOPIT niche	knn	0.9-1.0	0	
+hyperLOPIT niche	logistic	0.0-0.5	121	0.8925619834710744
+hyperLOPIT niche	logistic	0.5-0.6	0	
+hyperLOPIT niche	logistic	0.6-0.7	0	
+hyperLOPIT niche	logistic	0.7-0.8	0	
+hyperLOPIT niche	logistic	0.8-0.9	0	
+hyperLOPIT niche	logistic	0.9-1.0	0	
+hyperLOPIT niche	trees	0.0-0.5	118	0.9067796610169492
+hyperLOPIT niche	trees	0.5-0.6	0	
+hyperLOPIT niche	trees	0.6-0.7	0	
+hyperLOPIT niche	trees	0.7-0.8	0	
+hyperLOPIT niche	trees	0.8-0.9	0	
+hyperLOPIT niche	trees	0.9-1.0	3	0.6666666666666667
+hyperLOPIT niche	trees_targeted	0.0-0.5	115	0.8608695652173913
+hyperLOPIT niche	trees_targeted	0.5-0.6	0	
+hyperLOPIT niche	trees_targeted	0.6-0.7	1	1.0
+hyperLOPIT niche	trees_targeted	0.7-0.8	5	0.8
+hyperLOPIT niche	trees_targeted	0.8-0.9	0	
+hyperLOPIT niche	trees_targeted	0.9-1.0	0	
+compartment (papers)	knn	0.0-0.5	58	0.7931034482758621
+compartment (papers)	knn	0.5-0.6	0	
+compartment (papers)	knn	0.6-0.7	0	
+compartment (papers)	knn	0.7-0.8	0	
+compartment (papers)	knn	0.8-0.9	0	
+compartment (papers)	knn	0.9-1.0	0	
+compartment (papers)	logistic	0.0-0.5	57	0.8596491228070176
+compartment (papers)	logistic	0.5-0.6	0	
+compartment (papers)	logistic	0.6-0.7	0	
+compartment (papers)	logistic	0.7-0.8	0	
+compartment (papers)	logistic	0.8-0.9	0	
+compartment (papers)	logistic	0.9-1.0	1	1.0
+compartment (papers)	trees	0.0-0.5	58	0.8620689655172413
+compartment (papers)	trees	0.5-0.6	0	
+compartment (papers)	trees	0.6-0.7	0	
+compartment (papers)	trees	0.7-0.8	0	
+compartment (papers)	trees	0.8-0.9	0	
+compartment (papers)	trees	0.9-1.0	0	
+compartment (papers)	trees_targeted	0.0-0.5	58	0.7758620689655172
+compartment (papers)	trees_targeted	0.5-0.6	0	
+compartment (papers)	trees_targeted	0.6-0.7	0	
+compartment (papers)	trees_targeted	0.7-0.8	0	
+compartment (papers)	trees_targeted	0.8-0.9	0	
+compartment (papers)	trees_targeted	0.9-1.0	0	
+enzymatic function (EC class)	knn	0.0-0.5	253	0.6600790513833992
+enzymatic function (EC class)	knn	0.5-0.6	0	
+enzymatic function (EC class)	knn	0.6-0.7	0	
+enzymatic function (EC class)	knn	0.7-0.8	0	
+enzymatic function (EC class)	knn	0.8-0.9	0	
+enzymatic function (EC class)	knn	0.9-1.0	0	
+enzymatic function (EC class)	logistic	0.0-0.5	253	0.8300395256916996
+enzymatic function (EC class)	logistic	0.5-0.6	0	
+enzymatic function (EC class)	logistic	0.6-0.7	0	
+enzymatic function (EC class)	logistic	0.7-0.8	0	
+enzymatic function (EC class)	logistic	0.8-0.9	0	
+enzymatic function (EC class)	logistic	0.9-1.0	0	
+enzymatic function (EC class)	trees	0.0-0.5	248	0.6491935483870968
+enzymatic function (EC class)	trees	0.5-0.6	5	0.4
+enzymatic function (EC class)	trees	0.6-0.7	0	
+enzymatic function (EC class)	trees	0.7-0.8	0	
+enzymatic function (EC class)	trees	0.8-0.9	0	
+enzymatic function (EC class)	trees	0.9-1.0	0	
+enzymatic function (EC class)	trees_targeted	0.0-0.5	253	0.6284584980237153
+enzymatic function (EC class)	trees_targeted	0.5-0.6	0	
+enzymatic function (EC class)	trees_targeted	0.6-0.7	0	
+enzymatic function (EC class)	trees_targeted	0.7-0.8	0	
+enzymatic function (EC class)	trees_targeted	0.8-0.9	0	
+enzymatic function (EC class)	trees_targeted	0.9-1.0	0	
+cell-cycle phase	knn	0.0-0.5	172	0.75
+cell-cycle phase	knn	0.5-0.6	0	
+cell-cycle phase	knn	0.6-0.7	6	0.6666666666666667
+cell-cycle phase	knn	0.7-0.8	0	
+cell-cycle phase	knn	0.8-0.9	0	
+cell-cycle phase	knn	0.9-1.0	1	0.0
+cell-cycle phase	logistic	0.0-0.5	179	0.770949720670391
+cell-cycle phase	logistic	0.5-0.6	0	
+cell-cycle phase	logistic	0.6-0.7	0	
+cell-cycle phase	logistic	0.7-0.8	0	
+cell-cycle phase	logistic	0.8-0.9	0	
+cell-cycle phase	logistic	0.9-1.0	0	
+cell-cycle phase	trees	0.0-0.5	159	0.7106918238993711
+cell-cycle phase	trees	0.5-0.6	20	0.65
+cell-cycle phase	trees	0.6-0.7	0	
+cell-cycle phase	trees	0.7-0.8	0	
+cell-cycle phase	trees	0.8-0.9	0	
+cell-cycle phase	trees	0.9-1.0	0	
+cell-cycle phase	trees_targeted	0.0-0.5	143	0.6993006993006994
+cell-cycle phase	trees_targeted	0.5-0.6	14	0.7142857142857143
+cell-cycle phase	trees_targeted	0.6-0.7	21	0.5714285714285714
+cell-cycle phase	trees_targeted	0.7-0.8	1	1.0
+cell-cycle phase	trees_targeted	0.8-0.9	0	
+cell-cycle phase	trees_targeted	0.9-1.0	0	
+interaction module (STRING, measured in Toxoplasma)	knn	0.0-0.5	43	0.7674418604651163
+interaction module (STRING, measured in Toxoplasma)	knn	0.5-0.6	2	1.0
+interaction module (STRING, measured in Toxoplasma)	knn	0.6-0.7	0	
+interaction module (STRING, measured in Toxoplasma)	knn	0.7-0.8	0	
+interaction module (STRING, measured in Toxoplasma)	knn	0.8-0.9	0	
+interaction module (STRING, measured in Toxoplasma)	knn	0.9-1.0	0	
+interaction module (STRING, measured in Toxoplasma)	logistic	0.0-0.5	44	0.8409090909090909
+interaction module (STRING, measured in Toxoplasma)	logistic	0.5-0.6	0	
+interaction module (STRING, measured in Toxoplasma)	logistic	0.6-0.7	0	
+interaction module (STRING, measured in Toxoplasma)	logistic	0.7-0.8	0	
+interaction module (STRING, measured in Toxoplasma)	logistic	0.8-0.9	0	
+interaction module (STRING, measured in Toxoplasma)	logistic	0.9-1.0	1	1.0
+interaction module (STRING, measured in Toxoplasma)	trees	0.0-0.5	42	0.8571428571428572
+interaction module (STRING, measured in Toxoplasma)	trees	0.5-0.6	3	1.0
+interaction module (STRING, measured in Toxoplasma)	trees	0.6-0.7	0	
+interaction module (STRING, measured in Toxoplasma)	trees	0.7-0.8	0	
+interaction module (STRING, measured in Toxoplasma)	trees	0.8-0.9	0	
+interaction module (STRING, measured in Toxoplasma)	trees	0.9-1.0	0	
+interaction module (STRING, measured in Toxoplasma)	trees_targeted	0.0-0.5	42	0.8571428571428572
+interaction module (STRING, measured in Toxoplasma)	trees_targeted	0.5-0.6	3	1.0
+interaction module (STRING, measured in Toxoplasma)	trees_targeted	0.6-0.7	0	
+interaction module (STRING, measured in Toxoplasma)	trees_targeted	0.7-0.8	0	
+interaction module (STRING, measured in Toxoplasma)	trees_targeted	0.8-0.9	0	
+interaction module (STRING, measured in Toxoplasma)	trees_targeted	0.9-1.0	0	
+interaction module (STRING, copied by orthology)	knn	0.0-0.5	498	0.7690763052208835
+interaction module (STRING, copied by orthology)	knn	0.5-0.6	0	
+interaction module (STRING, copied by orthology)	knn	0.6-0.7	0	
+interaction module (STRING, copied by orthology)	knn	0.7-0.8	0	
+interaction module (STRING, copied by orthology)	knn	0.8-0.9	0	
+interaction module (STRING, copied by orthology)	knn	0.9-1.0	0	
+interaction module (STRING, copied by orthology)	logistic	0.0-0.5	498	0.8654618473895582
+interaction module (STRING, copied by orthology)	logistic	0.5-0.6	0	
+interaction module (STRING, copied by orthology)	logistic	0.6-0.7	0	
+interaction module (STRING, copied by orthology)	logistic	0.7-0.8	0	
+interaction module (STRING, copied by orthology)	logistic	0.8-0.9	0	
+interaction module (STRING, copied by orthology)	logistic	0.9-1.0	0	
+interaction module (STRING, copied by orthology)	trees	0.0-0.5	491	0.7820773930753564
+interaction module (STRING, copied by orthology)	trees	0.5-0.6	7	0.7142857142857143
+interaction module (STRING, copied by orthology)	trees	0.6-0.7	0	
+interaction module (STRING, copied by orthology)	trees	0.7-0.8	0	
+interaction module (STRING, copied by orthology)	trees	0.8-0.9	0	
+interaction module (STRING, copied by orthology)	trees	0.9-1.0	0	
+interaction module (STRING, copied by orthology)	trees_targeted	0.0-0.5	495	0.7777777777777778
+interaction module (STRING, copied by orthology)	trees_targeted	0.5-0.6	1	1.0
+interaction module (STRING, copied by orthology)	trees_targeted	0.6-0.7	2	1.0
+interaction module (STRING, copied by orthology)	trees_targeted	0.7-0.8	0	
+interaction module (STRING, copied by orthology)	trees_targeted	0.8-0.9	0	
+interaction module (STRING, copied by orthology)	trees_targeted	0.9-1.0	0	
+complex (CORUM human, copied by orthology)	knn	0.0-0.5	78	0.9487179487179487
+complex (CORUM human, copied by orthology)	knn	0.5-0.6	0	
+complex (CORUM human, copied by orthology)	knn	0.6-0.7	0	
+complex (CORUM human, copied by orthology)	knn	0.7-0.8	0	
+complex (CORUM human, copied by orthology)	knn	0.8-0.9	0	
+complex (CORUM human, copied by orthology)	knn	0.9-1.0	0	
+complex (CORUM human, copied by orthology)	logistic	0.0-0.5	77	0.974025974025974
+complex (CORUM human, copied by orthology)	logistic	0.5-0.6	1	1.0
+complex (CORUM human, copied by orthology)	logistic	0.6-0.7	0	
+complex (CORUM human, copied by orthology)	logistic	0.7-0.8	0	
+complex (CORUM human, copied by orthology)	logistic	0.8-0.9	0	
+complex (CORUM human, copied by orthology)	logistic	0.9-1.0	0	
+complex (CORUM human, copied by orthology)	trees	0.0-0.5	78	0.8717948717948718
+complex (CORUM human, copied by orthology)	trees	0.5-0.6	0	
+complex (CORUM human, copied by orthology)	trees	0.6-0.7	0	
+complex (CORUM human, copied by orthology)	trees	0.7-0.8	0	
+complex (CORUM human, copied by orthology)	trees	0.8-0.9	0	
+complex (CORUM human, copied by orthology)	trees	0.9-1.0	0	
+complex (CORUM human, copied by orthology)	trees_targeted	0.0-0.5	78	0.858974358974359
+complex (CORUM human, copied by orthology)	trees_targeted	0.5-0.6	0	
+complex (CORUM human, copied by orthology)	trees_targeted	0.6-0.7	0	
+complex (CORUM human, copied by orthology)	trees_targeted	0.7-0.8	0	
+complex (CORUM human, copied by orthology)	trees_targeted	0.8-0.9	0	
+complex (CORUM human, copied by orthology)	trees_targeted	0.9-1.0	0	
+KEGG pathway (copied by orthology)	knn	0.0-0.5	91	0.8571428571428572
+KEGG pathway (copied by orthology)	knn	0.5-0.6	0	
+KEGG pathway (copied by orthology)	knn	0.6-0.7	0	
+KEGG pathway (copied by orthology)	knn	0.7-0.8	0	
+KEGG pathway (copied by orthology)	knn	0.8-0.9	0	
+KEGG pathway (copied by orthology)	knn	0.9-1.0	0	
+KEGG pathway (copied by orthology)	logistic	0.0-0.5	91	0.9230769230769231
+KEGG pathway (copied by orthology)	logistic	0.5-0.6	0	
+KEGG pathway (copied by orthology)	logistic	0.6-0.7	0	
+KEGG pathway (copied by orthology)	logistic	0.7-0.8	0	
+KEGG pathway (copied by orthology)	logistic	0.8-0.9	0	
+KEGG pathway (copied by orthology)	logistic	0.9-1.0	0	
+KEGG pathway (copied by orthology)	trees	0.0-0.5	91	0.8681318681318682
+KEGG pathway (copied by orthology)	trees	0.5-0.6	0	
+KEGG pathway (copied by orthology)	trees	0.6-0.7	0	
+KEGG pathway (copied by orthology)	trees	0.7-0.8	0	
+KEGG pathway (copied by orthology)	trees	0.8-0.9	0	
+KEGG pathway (copied by orthology)	trees	0.9-1.0	0	
+KEGG pathway (copied by orthology)	trees_targeted	0.0-0.5	91	0.8791208791208791
+KEGG pathway (copied by orthology)	trees_targeted	0.5-0.6	0	
+KEGG pathway (copied by orthology)	trees_targeted	0.6-0.7	0	
+KEGG pathway (copied by orthology)	trees_targeted	0.7-0.8	0	
+KEGG pathway (copied by orthology)	trees_targeted	0.8-0.9	0	
+KEGG pathway (copied by orthology)	trees_targeted	0.9-1.0	0	
+hyperLOPIT niche (copied by orthology)	knn	0.0-0.5	184	0.6902173913043479
+hyperLOPIT niche (copied by orthology)	knn	0.5-0.6	0	
+hyperLOPIT niche (copied by orthology)	knn	0.6-0.7	0	
+hyperLOPIT niche (copied by orthology)	knn	0.7-0.8	0	
+hyperLOPIT niche (copied by orthology)	knn	0.8-0.9	0	
+hyperLOPIT niche (copied by orthology)	knn	0.9-1.0	0	
+hyperLOPIT niche (copied by orthology)	logistic	0.0-0.5	184	0.8804347826086957
+hyperLOPIT niche (copied by orthology)	logistic	0.5-0.6	0	
+hyperLOPIT niche (copied by orthology)	logistic	0.6-0.7	0	
+hyperLOPIT niche (copied by orthology)	logistic	0.7-0.8	0	
+hyperLOPIT niche (copied by orthology)	logistic	0.8-0.9	0	
+hyperLOPIT niche (copied by orthology)	logistic	0.9-1.0	0	
+hyperLOPIT niche (copied by orthology)	trees	0.0-0.5	184	0.7445652173913043
+hyperLOPIT niche (copied by orthology)	trees	0.5-0.6	0	
+hyperLOPIT niche (copied by orthology)	trees	0.6-0.7	0	
+hyperLOPIT niche (copied by orthology)	trees	0.7-0.8	0	
+hyperLOPIT niche (copied by orthology)	trees	0.8-0.9	0	
+hyperLOPIT niche (copied by orthology)	trees	0.9-1.0	0	
+hyperLOPIT niche (copied by orthology)	trees_targeted	0.0-0.5	184	0.7336956521739131
+hyperLOPIT niche (copied by orthology)	trees_targeted	0.5-0.6	0	
+hyperLOPIT niche (copied by orthology)	trees_targeted	0.6-0.7	0	
+hyperLOPIT niche (copied by orthology)	trees_targeted	0.7-0.8	0	
+hyperLOPIT niche (copied by orthology)	trees_targeted	0.8-0.9	0	
+hyperLOPIT niche (copied by orthology)	trees_targeted	0.9-1.0	0	

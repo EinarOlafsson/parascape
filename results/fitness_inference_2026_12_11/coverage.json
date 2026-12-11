@@ -1,0 +1,29 @@
+{
+ "Tg": {
+  "conditions": 44,
+  "conditions_used": 42,
+  "core_conditions": 25,
+  "datasets": 17,
+  "genes": 8140,
+  "genes_any": 7632,
+  "genes_with_profile": 7395,
+  "median_conditions_per_gene": 25.0,
+  "missing_share_core": 0.09811302211302209
+ },
+ "Pf": {
+  "conditions": 10,
+  "conditions_used": 10,
+  "core_conditions": 2,
+  "datasets": 5,
+  "genes": 5720,
+  "genes_any": 5392,
+  "genes_with_profile": 5385,
+  "median_conditions_per_gene": 2.0,
+  "missing_share_core": 0.05856643356643354
+ },
+ "pb_to_pf_one_to_one_orthologues": 3640,
+ "plasmogem_genes_mapped": 3632,
+ "plasmogem_genes": 4855,
+ "mapping_check_spearman_vs_source_pairing": 0.9990840085725923,
+ "mapping_check_genes": 1945
+}
