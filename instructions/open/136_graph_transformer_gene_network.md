@@ -11,3 +11,18 @@ STATE 2026-12-11 13:30: follow-up (Einar via coordinator: LR as Infer arm, GT v2
 - [x] calls into Infer/gene card only where it wins -- NOT ADDED: the one kept label (compartment (papers)) has no held-out call at certainty >= 0.8 (coverage 0), so there is nothing calibrated to show
 - [x] follow-up 2026-12-11: seeded keep rule; logistic arm as `methods.logistic_proba` (benchmark + page, one implementation); page gene card "classifier (logistic)"; GT v2 benchmarked (figure v2)
 - [ ] after 136_final.DONE: compare final classifier.json and figure v3 (all Infer seeds) with the committed v2; commit them; push site-src when Einar wants the page published
+- [ ] 2026-12-11 (Einar via coordinator) XGBoost arm + nested-CV combined model: code done (b5f08ae0); runs in watchdog/chains/136_stack.sh -> 136_stack.DONE; then the website step (check the three LR page labels with all Infer seeds, push site-src, confirm deploy) and figure v3
+- [ ] literature-review additions (parascape-paper/ml_inference/literature_review_2026_12_11.md), in this order, each on the same splits, seeds and keep rule:
+  - [ ] 1 study-bias controls: annotation / publication / non-missing counts and per-layer degree as predictors (Gillis & Pavlidis 2011); study-bias holdout (train well-studied, test poorly studied; Liu 2020); every method reported as gain over these controls and over the shuffled floor
+  - [ ] 2 missing values (Perez-Lebel 2022): native NaN (XGB/HGB) vs LR + imputation + indicators vs LR + imputation without; do the indicators encode study bias?
+  - [ ] 3 edge layers as supervised LR features (adjacency or diffused rows per layer; Liu 2020)
+  - [ ] 4 Correct & Smooth on the LR outputs (OBNB; Liu & Krishnan 2024)
+  - [ ] 5 late fusion: one model per data type, stacked; a missing view = no base prediction + indicator (Ensemble Integration; Li 2022)
+  - [ ] 6 localisation module: TAGM-MCMC posteriors with outlier class as the hyperLOPIT view (pRoloc, new env), Breckels 2016 transfer learning, markers kept out of features
+  - [ ] 7 TabPFN baseline (feature-count and NaN limits first; new env if needed)
+  - [ ] 8 co-fitness preprocessing: whitening / GLS + partial correlation (Gheorghe & Hart 2022; Wainberg 2021), coordinated with item 135 (v2 stays shipped unless this wins)
+  - [ ] 9 PU-aware negatives (NoGO-style; Youngs 2014) and scoring on confirmed negatives (e.g. LOPIT other compartments)
+  - [ ] 10 homology-restricted ESM-2 kNN (< 20 % identity; Littmann 2021), host-facing in focus
+  - [ ] 11 MOFA+-style factorisation with missing data for the gene map vs the imputed Leiden map (cluster quality, label recovery)
+  - [ ] circularity audit: hyperLOPIT markers as labels and features; ToxoDB IEA GO terms; literature labels from papers using the same screens
+  - [ ] figure v4; report per addition (every 2-3 items)
