@@ -737,3 +737,61 @@ def with_cofitness_v2(gg: GeneGraph, nodes: pd.DataFrame, log=print) -> GeneGrap
     log(f"co-fitness v2: {len(a):,} edges over {len(core)} conditions, r >= {thr:.3f}")
     from dataclasses import replace
     return replace(gg, edges=edges, layer_year=ly)
+
+
+# ============================================================================================ circularity audit
+def circularity_audit(gg: GeneGraph, release: str | None = None) -> pd.DataFrame:
+    """The three circularity pitfalls the literature review names, checked on the data (ledger 136):
+
+    1. hyperLOPIT markers as labels AND features: feature columns from the place view or any lopit /
+       ortholopit column, and which labels may use the hyperLOPIT `compartment` layer;
+    2. ToxoDB electronic (IEA) GO terms: any GO-derived feature column, and which GO labels use IEA codes;
+    3. literature labels from papers that also published a feature dataset: labelled genes of the
+       papers labels whose finding comes from a PMID that is also a feature column's dataset PMID.
+    One row per check: check, finding, count, detail."""
+    from . import datasets as DS
+    rows = []
+    place = [c for c, v in zip(gg.col_name, gg.col_view) if v == "place" or str(c).startswith(("lopit", "ortholopit"))]
+    rows.append({"check": "hyperLOPIT in features", "count": len(place),
+                 "finding": "no place view or lopit column among the feature columns" if not place
+                 else "place / lopit columns among the features", "detail": ", ".join(place[:10])})
+    users = [n for n in gg.labels if "compartment" in allowed(gg, n)[1]]
+    rows.append({"check": "hyperLOPIT compartment layer", "count": len(users),
+                 "finding": "the layer built from hyperLOPIT feeds no place or host-facing label; labels that may use it",
+                 "detail": "; ".join(users)})
+    go_cols = [c for c in gg.col_name if "go_" in str(c).lower() or str(c).lower().startswith("go")]
+    rows.append({"check": "GO terms in features", "count": len(go_cols),
+                 "finding": "no GO-derived feature column" if not go_cols else "GO-derived feature columns",
+                 "detail": ", ".join(go_cols[:10])})
+    go_ev = [n for n in gg.labels if n.startswith("GO: ") and "orthology" not in n]
+    go_or = [n for n in gg.labels if n.startswith("GO: ") and "orthology" in n]
+    rows.append({"check": "IEA GO in labels", "count": len(go_or),
+                 "finding": (f"{len(go_ev)} GO labels use experimental codes only (trained); {len(go_or)} carry "
+                             "IEA / similarity codes and are kept in the orthology group, never trained with "
+                             "direct evidence; their domain layer is left out (InterPro2GO)"), "detail": ""})
+    pm_feat = {}
+    for c in gg.col_name:
+        try:
+            d = DS.provenance(str(c))
+        except Exception:  # noqa: BLE001
+            d = None
+        if d is not None and d.pmid:
+            pm_feat.setdefault(str(d.pmid), d.key)
+    rel = release or IB.release_dir()
+    f = pd.read_parquet(os.path.join(rel, "literature_affinage", "literature_findings.parquet"))
+    f = f[f["kind"].isin(["localisation", "host_facing"]) & f["pmid"].notna()]
+    f["pmid"] = f["pmid"].astype(str).str.replace(r"\.0$", "", regex=True)
+    shared = f[f["pmid"].isin(pm_feat)]
+    for name, kind in (("compartment (papers)", "localisation"), ("host-facing (papers)", "host_facing")):
+        if name not in gg.labels:
+            continue
+        y = gg.labels[name].y
+        lab = set(np.asarray(gg.ids)[pd.notna(y)].astype(str))
+        g_all = f[(f["kind"] == kind) & f["gene_id"].astype(str).isin(lab)].groupby("gene_id")["pmid"].apply(set)
+        only = [g for g, ps in g_all.items() if ps and ps <= set(pm_feat)]
+        some = shared[(shared["kind"] == kind) & shared["gene_id"].astype(str).isin(lab)]
+        rows.append({"check": f"{name}: label from a feature dataset's paper", "count": len(only),
+                     "finding": (f"{len(only)} labelled genes whose every finding comes from a paper that also "
+                                 f"published a feature dataset; {some['gene_id'].nunique()} with at least one"),
+                     "detail": "; ".join(f"PMID {p} ({pm_feat[p]})" for p in sorted(set(some["pmid"]))[:8])})
+    return pd.DataFrame(rows)

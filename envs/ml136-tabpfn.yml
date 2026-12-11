@@ -1,0 +1,13 @@
+# Ledger 136, literature-review item 7: TabPFN baseline (Hollmann et al. 2025, Nature).
+# micromamba create -f envs/ml136-tabpfn.yml   (root prefix ~/.local/share/micromamba/root)
+name: ml136-tabpfn
+channels: [conda-forge]
+dependencies:
+  - python=3.11
+  - numpy
+  - pandas
+  - pyarrow
+  - scikit-learn
+  - pip
+  - pip:
+      - tabpfn

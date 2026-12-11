@@ -1,0 +1,9 @@
+# Ledger 136, literature-review item 6: TAGM-MCMC localisation (pRoloc; Crook et al. 2018, Breckels 2016).
+# micromamba create -f envs/ml136-proloc.yml   (root prefix ~/.local/share/micromamba/root)
+name: ml136-proloc
+channels: [conda-forge, bioconda]
+dependencies:
+  - r-base=4.3
+  - bioconductor-proloc
+  - bioconductor-prolocdata
+  - r-arrow
