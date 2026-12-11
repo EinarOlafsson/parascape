@@ -8,3 +8,7 @@ STATE 2026-12-10: literature run 132 readers now record species/strain/stage on 
 - [ ] gene maps: context filter (species/strain/stage) on the network pages and app
 - [ ] Infer / benchmarks: train and score within context; cross-context disagreement as its own output
 - [ ] literature 132: context fields loaded; re-pass of Pf batches 000-011
+
+Einar 2026-12-10 (later): "You can treat cross species and cross strain labels as a type of orthology."
+UNDERSTOOD AS: a label measured in another Plasmodium species or another strain is applied to the reference gene as evidence type "orthology transfer" (same group as labels copied by orthology), separate from labels measured in that species/strain directly; the source species/strain/stage stay recorded. Literature tables (132): findings whose species/strain differ from the reference (P. falciparum 3D7 / T. gondii ME49-type reference strain set) are tagged evidence_type=orthology.
+- [ ] evidence_type column (direct | orthology) on label and literature tables; circularity/benchmark tables treat orthology-transferred labels as their own provenance group
