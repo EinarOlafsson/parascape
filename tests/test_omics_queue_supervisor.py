@@ -116,6 +116,17 @@ class Supervisor(unittest.TestCase):
         self.assertIn(('stop', Q.SERVICES), services.calls)
         self.assertIn(('stop', (Q.TIMER,)), services.calls)
 
+    def test_colour_space_receipt_counts_as_skipped_not_verified(self):
+        folder = self.outputs / 'fixture' / 'SRR1'
+        folder.mkdir(parents=True)
+        Q.save(folder / 'colour_space.json', {**self.row, 'status': 'not quantified', 'reason': 'colour-space reads'})
+        services = FakeServices()
+        status = Q.tick(self.plan, self.outputs, self.state, services)
+        self.assertEqual((status['phase'], status['verified_complete'], status['skipped'], status['remaining']),
+                         ('complete', 0, 1, 0))
+        self.assertEqual(Q.read_json(self.state / 'skipped.json')['fixture/SRR1']['reason'], 'colour-space reads')
+        self.assertEqual(Q.read_json(self.state / 'verified.json'), {})
+
     def test_false_completion_is_removed_when_results_go_missing(self):
         folder = self.complete_run()
         Q.tick(self.plan, self.outputs, self.state, FakeServices())

@@ -119,9 +119,29 @@ def inspect_run(row: dict, outputs: Path, cached: dict | None) -> dict:
         return {'valid': False, 'reason': str(error), 'repair_receipt': True}
 
 
+def skipped_receipt(row: dict, outputs: Path) -> dict | None:
+    """The worker's own record of a run it cannot quantify (colour_space.json, status 'not quantified').
+
+    Such a run is skipped with a reason, never retried; it counts toward queue completion as skipped,
+    not as verified (2026-12-10: 22 AB SOLiD runs of PRJNA257998 / PRJEB7935 held the queue open).
+    """
+    receipt = outputs / row['study'] / row['run_accession'] / 'colour_space.json'
+    try:
+        meta = json.loads(receipt.read_text())
+        if (isinstance(meta, dict) and meta.get('status') == 'not quantified' and meta.get('reason')
+                and all(meta.get(key) == value for key, value in row.items())):
+            return {'reason': meta['reason'], 'sha256': digest(receipt)}
+    except (OSError, ValueError, TypeError):
+        pass
+    return None
+
+
 def audit(rows: list[dict], outputs: Path, verified: dict, active: str | set | None,
-          checkpoint=lambda verified, count: None) -> tuple[dict, list]:
-    """Preserve good results and quarantine false receipts so existing retries can run."""
+          checkpoint=lambda verified, count: None, skipped: dict | None = None) -> tuple[dict, list]:
+    """Preserve good results and quarantine false receipts so existing retries can run.
+
+    Runs the worker recorded as not quantifiable are added to `skipped` (when given) and are not pending.
+    """
     actives = set(active) if isinstance(active, (set, frozenset, list, tuple)) else ({active} if active else set())
     accepted, pending = {}, []
     fresh = 0
@@ -139,6 +159,10 @@ def audit(rows: list[dict], outputs: Path, verified: dict, active: str | set | N
                 if fresh % 10 == 0:
                     checkpoint(accepted, len(pending))
         else:
+            skip = skipped_receipt(row, outputs) if skipped is not None and not result.get('repair_receipt') else None
+            if skip:
+                skipped[key] = skip
+                continue
             pending.append({'run': run, 'study': row['study'], 'reason': result['reason']})
             if result.get('repair_receipt'):
                 receipt = outputs / row['study'] / run / 'done.json'
@@ -273,10 +297,12 @@ def tick(plan: Path, outputs: Path, folder: Path, services=None) -> dict:
         save(status_path, {'phase': 'verifying', 'planned': len(rows), 'verified_so_far': len(accepted),
                            'pending_so_far': pending_count, 'updated_epoch': time.time()})
 
-    accepted, pending = audit(rows, outputs, verified, active_run, checkpoint)
+    skipped = {}
+    accepted, pending = audit(rows, outputs, verified, active_run, checkpoint, skipped)
     save(folder / 'verified.json', accepted)
+    save(folder / 'skipped.json', skipped)
     status = {'phase': 'running' if pending else 'complete', 'planned': len(rows),
-              'verified_complete': len(accepted), 'remaining': len(pending),
+              'verified_complete': len(accepted), 'skipped': len(skipped), 'remaining': len(pending),
               'pending': pending, 'updated_epoch': time.time(),
               'processing_service': getattr(services, 'worker_unit', WORKER)}
     if pending:
@@ -286,6 +312,7 @@ def tick(plan: Path, outputs: Path, folder: Path, services=None) -> dict:
         status['recovery'] = recovery
     else:
         completion = {'phase': 'complete', 'planned': len(rows), 'verified_complete': len(accepted),
+                      'skipped': len(skipped), 'skipped_manifest_sha256': digest(folder / 'skipped.json'),
                       'plan_sha256': config['plan_sha256'],
                       'verified_manifest_sha256': digest(folder / 'verified.json'),
                       'finished': time.strftime('%Y-%m-%dT%H:%M:%S%z')}
