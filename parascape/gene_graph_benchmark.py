@@ -531,3 +531,79 @@ def stack_check(gg: G.GeneGraph, run: str, label: str, parts=("infer", "gt", "hg
         P = _align(m.predict_proba(Z(held, parts, hg)), list(m.classes_), classes)
         out["held-out: stack"] = auprc(P, y[hg], classes, kind)
     return out
+
+
+# ============================================================================================ the logistic arm
+#: certainty bands, as Infer's label predictions bin them (`label_predictions.BANDS`)
+BANDS = (0.0, 0.2, 0.4, 0.6, 0.8, 1.0001)
+LOGISTIC_SOURCE = "classifier (logistic)"
+
+
+def certainty_bins(gg: G.GeneGraph, run: str, method: str = "logreg", split: str = "held-out",
+                   labels=None, idx: pd.DataFrame | None = None) -> pd.DataFrame:
+    """How often a method's calls were right per certainty band, on one split, pooled over seeds:
+    label, band, low, high, calls, right, rate. This is the "how often such calls are right" number the
+    page shows beside each call of the logistic arm."""
+    idx = read_preds(run) if idx is None else idx
+    g = idx[(idx["method"] == method) & (idx["split"] == split)]
+    if labels is not None:
+        g = g[g["label"].isin(labels)]
+    rows = []
+    for lab, gl in g.groupby("label"):
+        y = np.asarray(gg.labels[lab].y, object)
+        conf, right = [], []
+        for p in gl["path"]:
+            r = pickle.load(open(p, "rb"))
+            c, call = certainty(r, y[r["train_idx"]], r["kind"])
+            conf.append(c)
+            right.append(np.array(r["classes"], object)[call] == y[r["test_idx"]])
+        conf, right = np.concatenate(conf), np.concatenate(right)
+        for lo, hi in zip(BANDS[:-1], BANDS[1:]):
+            m = (conf >= lo) & (conf < hi)
+            rows.append({"label": lab, "band": f"{lo:.1f}-{min(hi, 1):.1f}", "low": lo, "high": min(hi, 1.0),
+                         "calls": int(m.sum()), "right": int(right[m].sum()),
+                         "rate": float(right[m].mean()) if m.any() else np.nan})
+    return pd.DataFrame(rows)
+
+
+def logistic_calls(gg: G.GeneGraph, label: str, folds: int = 5, seed: int = 0) -> pd.DataFrame:
+    """The logistic arm's call for EVERY gene on one label: trained on every labelled gene (its own circular
+    columns left out, `gene_graph_dataset.allowed`), labelled genes predicted out of fold (gene families kept
+    whole), certainty = isotonic map of out-of-fold confidence to being right (Infer's rule).
+    Returns gene, label, predicted, certainty, known, source. Binary labels: the call is the positive class
+    and the certainty the calibrated chance the gene is positive."""
+    from sklearn.isotonic import IsotonicRegression
+
+    from . import methods as MT
+    lab = gg.labels[label]
+    cols, _layers = G.allowed(gg, label)
+    X = _design(gg, cols)
+    y = np.asarray(lab.y, object)
+    known = pd.notna(y)
+    task = G.Task("all", label, y, lab.kind, known, ~known, cols, [], lab.pu, lab.positive, None, lab.type)
+    classes = classes_of(task)
+    pu = lab.positive if (lab.kind == "binary" and lab.pu) else None
+    fold = np.where(known, _family_folds(gg, folds, 136 + seed), -1)
+    P = np.zeros((gg.n, len(classes)))
+    for f in range(folds):
+        te = fold == f
+        if te.any():
+            P[te] = MT.logistic_proba(X, y, known & ~te, te, classes, seed=seed, pu_positive=pu)
+    if (~known).any():
+        P[~known] = MT.logistic_proba(X, y, known, ~known, classes, seed=seed, pu_positive=pu)
+    if lab.kind == "binary":
+        conf = P[:, -1]
+        truth = (y[known] == classes[-1]).astype(float)
+        pred = np.full(gg.n, classes[-1], object)
+    else:
+        conf = P.max(axis=1) / np.maximum(P.sum(axis=1), 1e-12)
+        pred = np.array(classes, object)[P.argmax(axis=1)]
+        truth = (pred[known] == y[known]).astype(float)
+    iso = IsotonicRegression(out_of_bounds="clip", y_min=0, y_max=1).fit(conf[known], truth)
+    return pd.DataFrame({"gene": gg.ids, "label": label, "predicted": pred, "certainty": iso.predict(conf),
+                         "known": y, "source": LOGISTIC_SOURCE})
+
+
+def _family_folds(gg: G.GeneGraph, n: int, seed: int) -> np.ndarray:
+    from . import infer_benchmark as IB
+    return IB.family_folds(gg.fam, n, seed)

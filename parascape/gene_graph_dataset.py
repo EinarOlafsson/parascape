@@ -592,3 +592,21 @@ def splits(gg: GeneGraph, names=None, include=("family", "held-out", "dated-forw
                             test=te, cols=cols & dc, layers=layers, pu=False, positive=pos,
                             type="host-facing" if pos else "location"))
     return out
+
+
+def with_cofitness_v2(gg: GeneGraph, nodes: pd.DataFrame, log=print) -> GeneGraph:
+    """`gg` with its `cofitness` layer replaced by the shipped v2 layer (item 135, Einar 2026-12-11:
+    `fitness_inference.cofitness_layer`, every genome-wide condition). `nodes`: a node table holding the
+    fitness conditions, reindexed here to `gg`'s genes; the layer is dated by its newest screen."""
+    from . import fitness_inference as FI
+    t = nodes.set_index(nodes["gene_id"].astype(str)).reindex(pd.Index(gg.ids).astype(str)).reset_index(drop=True)
+    t["gene_id"] = np.asarray(gg.ids).astype(str)
+    a, b, w, thr, core = FI.cofitness_layer(t)
+    edges = dict(gg.edges)
+    edges["cofitness"] = (np.asarray(a, np.int64), np.asarray(b, np.int64), np.asarray(w, np.float32))
+    yy = column_years(list(core), ["?"] * len(core), {})
+    ly = dict(gg.layer_year)
+    ly["cofitness"] = float(np.max(yy)) if len(yy) and np.isfinite(yy).all() else np.nan
+    log(f"co-fitness v2: {len(a):,} edges over {len(core)} conditions, r >= {thr:.3f}")
+    from dataclasses import replace
+    return replace(gg, edges=edges, layer_year=ly)

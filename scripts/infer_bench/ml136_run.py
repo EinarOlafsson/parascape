@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 from parascape import gene_graph_dataset as G  # noqa: E402
 
 BUNDLE = os.path.join(G.DEFAULT_OUT, "gene_graph.npz")
+BUNDLE_V2 = os.path.join(G.DEFAULT_OUT, "gene_graph_cofitv2.npz")   # co-fitness v2 (item 135)
 ORTHO_MAIN = ("interaction module (STRING, copied by orthology)", "complex (CORUM human, copied by orthology)",
               "KEGG pathway (copied by orthology)", "hyperLOPIT niche (copied by orthology)")
 
@@ -120,6 +121,7 @@ def _save(out, method, res, tasks, fold, seed):
     for t in tasks:
         r = dict(res[t.label])
         r.pop("P_all", None)
+        r.pop("cert_all", None)
         r.update({"method": method, "split": t.split, "label": t.label, "fold": fold, "seed": seed, "kind": t.kind,
                   "type": t.type})
         p = os.path.join(out, "preds", B.task_key(method, t, fold, seed) + ".pkl")
@@ -174,6 +176,41 @@ def gt(out, seeds, ablation_seeds, only=None):
     open(os.path.join(out, "gt.DONE"), "w").write(time.ctime() + "\n")
 
 
+def gt2(out, seeds, ablation_seeds):
+    """Graph transformer v2 (`gene_graph_model.V2`) on the bundle with the v2 co-fitness layer, without the
+    compartment layer; seeds redraw the family folds and shuffled labels like the baselines' seeds."""
+    from parascape import gene_graph_benchmark as B
+    from parascape import gene_graph_model as GM
+    gg = G.load(BUNDLE_V2)
+    drop = GM.V2_DROP_LAYERS
+    for seed in range(seeds):
+        direct, ortho = all_tasks(gg, seed)
+        for gname, tasks in (("direct", direct), ("orthology", ortho)):
+            if gname == "orthology" and seed >= ablation_seeds:
+                continue
+            by_split = {}
+            for t in tasks:
+                by_split.setdefault(t.split, []).append(t)
+            for split, ts in by_split.items():
+                if split == "family":
+                    folds = {}
+                    for t in ts:
+                        for f, ft in B.family_tasks(t):
+                            folds.setdefault(f, []).append(ft)
+                    for f, fts in sorted(folds.items()):
+                        _fit(out, gg, "gt2", fts, f, seed, cfg=GM.V2, drop_layers=drop)
+                else:
+                    _fit(out, gg, "gt2", ts, None, seed, cfg=GM.V2, drop_layers=drop)
+    open(os.path.join(out, "gt2_main.DONE"), "w").write(time.ctime() + "\n")
+    held = [t for t in all_tasks(gg, 0)[0] if t.split == "held-out"]
+    for seed in range(ablation_seeds):
+        _fit(out, gg, "gt2-no-edges", held, None, seed, cfg=GM.V2, drop_layers=tuple(gg.edges))
+        _fit(out, gg, "gt2-no-global", held, None, seed, cfg={**GM.V2, "global_attention": False},
+             drop_layers=drop)
+        _fit(out, gg, "gt2-no-cofitness", held, None, seed, cfg=GM.V2, drop_layers=drop + ("cofitness",))
+    open(os.path.join(out, "gt2.DONE"), "w").write(time.ctime() + "\n")
+
+
 # ============================================================================================ score
 def score(out):
     from parascape import gene_graph_benchmark as B
@@ -190,7 +227,7 @@ def score(out):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=("baselines", "gt", "score"))
+    ap.add_argument("stage", choices=("baselines", "gt", "gt2", "score"))
     ap.add_argument("--out", required=True)
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--seeds", type=int, default=5)
@@ -202,6 +239,8 @@ def main(argv=None):
         baselines(a.out, a.jobs, tuple(range(a.seeds)) if a.seeds > 1 else (0,))
     elif a.stage == "gt":
         gt(a.out, a.seeds, a.ablation_seeds, a.only)
+    elif a.stage == "gt2":
+        gt2(a.out, a.seeds, a.ablation_seeds)
     else:
         score(a.out)
     return 0

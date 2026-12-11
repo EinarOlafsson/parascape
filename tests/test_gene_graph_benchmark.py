@@ -47,3 +47,16 @@ def test_keep_rule_needs_worst_seed_above_infer_and_floor():
              for sp in ("family", "held-out") for lab in "ab"]
     k = B.kept(pd.DataFrame(rows), "gt").set_index("label")["kept"]
     assert bool(k["a"]) and not bool(k["b"])        # b's mean beats Infer, its worst seed does not
+
+
+def test_logistic_arm_is_one_function_and_calls_every_gene():
+    from parascape import methods as MT
+    gg = _toy(n=150)
+    t = G.splits(gg, ["hyperLOPIT niche"], include=("held-out",))[0]
+    r = B.run_method(gg, t, "logreg")
+    X = B._design(gg, t.cols)
+    P = MT.logistic_proba(X, t.y, t.train & pd.notna(t.y), t.test & pd.notna(t.y), r["classes"])
+    assert np.allclose(P, r["P"])
+    c = B.logistic_calls(gg, "effect on host", folds=3)
+    assert len(c) == gg.n and c["certainty"].between(0, 1).all()
+    assert set(c["source"]) == {B.LOGISTIC_SOURCE}

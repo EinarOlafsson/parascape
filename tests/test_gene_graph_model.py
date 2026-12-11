@@ -36,3 +36,14 @@ def test_ablation_drops_a_layer_and_a_view():
                          cfg={"max_epochs": 3, "patience": 2, "hidden": 8, "view_dim": 4, "heads": 2, "layers": 1},
                          log=lambda *a: None)
     assert "hyperLOPIT niche" in out
+
+
+def test_v2_global_attention_per_head_stop_and_isotonic_certainty():
+    gg = _toy(n=120)
+    tasks = G.splits(gg, ["hyperLOPIT niche", "effect on host"], include=("held-out",))
+    cfg = {**GM.V2, "max_epochs": 6, "patience": 2, "hidden": 16, "view_dim": 4, "heads": 2, "layers": 1}
+    out = GM.fit_predict(gg, tasks, device="cpu", cfg=cfg, drop_layers=GM.V2_DROP_LAYERS, log=lambda *a: None)
+    for t in tasks:
+        r = out[t.label]
+        assert "cert" in r and len(r["cert"]) == len(r["P"])
+        assert ((r["cert"] >= 0) & (r["cert"] <= 1)).all()
