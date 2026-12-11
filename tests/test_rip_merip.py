@@ -16,7 +16,7 @@ def test_the_shipped_table_matches_the_column_list_and_the_rule():
 
 def test_the_registry_entry_declares_exactly_the_shipped_columns_and_joins_at_the_next_release():
     d = next(x for x in datasets.REGISTRY if x.key == "rip_merip_enrichment")
-    assert d.columns == rip_merip.columns() and datasets.JOINED_AT_NEXT_RELEASE["rip_merip_enrichment"] == "0.0.16.0"
+    assert d.columns == rip_merip.columns() and datasets.JOINED_AT_NEXT_RELEASE["rip_merip_enrichment"] == "0.0.17.0"
     import inspect
     assert "rip_merip.labels" in inspect.getsource(build_graph.load_nodes)
     assert "rip_merip.labels" in inspect.getsource(build_graph.release_tables)
@@ -37,6 +37,8 @@ def test_specificity_ranks_planted_targets_above_the_shuffled_null_and_not_rando
     r = rip_merip.specificity(t, nodes, n_shuffle=500).set_index("column")
     assert r.loc["rip_PRJNA693180_m6A_x", "z"] > 8 and r.loc["rip_PRJNA693180_m6A_x", "p"] < 0.01
     assert abs(r.loc["rip_PRJNA693180_m6A_flat", "z"]) < 3 and 0.4 < r.loc["rip_PRJNA693180_m6A_flat", "auc"] < 0.6
+    assert r.loc["rip_PRJNA693180_m6A_x", "fold_top10"] > 3 and 0.8 < r.loc["rip_PRJNA693180_m6A_flat", "fold_top10"] < 1.25
+    assert abs(r.loc["rip_PRJNA693180_m6A_flat", "top10_null"] - 0.1) < 0.01
 
 
 def test_the_shipped_columns_separate_known_targets_from_shuffled_genes():

@@ -215,7 +215,7 @@ OOCYST_ITRAQ_COLUMNS = (
 #: next data release. Rewriting `parascape/data/nodes.parquet` between releases broke the frozen
 #: functional benchmarks bound to its bytes and its column manifest (2026-11-25), so the table is
 #: rebuilt at a release and nowhere else. Key -> the release that ships the columns.
-JOINED_AT_NEXT_RELEASE = {"rip_merip_enrichment": "0.0.16.0", "pulldown_reprocessed": "0.0.14.0", "literature_affinage": "0.0.14.0", "ms_uniform_research": "0.0.14.0",
+JOINED_AT_NEXT_RELEASE = {"rip_merip_enrichment": "0.0.17.0", "pulldown_reprocessed": "0.0.14.0", "literature_affinage": "0.0.14.0", "ms_uniform_research": "0.0.14.0",
                           "string_tgon_measured": "0.0.14.0",
                           "string_tgon_transferred": "0.0.14.0", "corum_human_by_orthology": "0.0.14.0",
                           "chromatin_atac_promoter": "0.0.16.0", "chromatin_histone_promoter": "0.0.16.0"}

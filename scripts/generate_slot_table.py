@@ -2402,12 +2402,12 @@ BLOCKED = {
         "The columns (`rip_*`, 12 over 8,157 genes, 6 studies) are built by parascape/rip_merip.py from the re-quantified "
         "IP and input runs and are joined by build_graph; they reach the shipped node table at the next data release, "
         "when the frozen benchmarks bound to its bytes are re-frozen.",
-        "The next data release (0.0.16.0)."),
+        "The next data release (0.0.17.0; 0.0.16.0 shipped without them)."),
     "Tg_RNA modification \u00b7 MeRIP / IP enrichment": (
         "unreachable",
         "The m6A MeRIP and m5C IP columns of the same table (parascape/rip_merip.py), joined by build_graph and "
         "shipped at the next data release.",
-        "The next data release (0.0.16.0)."),
+        "The next data release (0.0.17.0; 0.0.16.0 shipped without them)."),
     "Pf_literature findings": (
         "missing",
         "The free reading of single-gene papers (scripts/literature_affinage) has been run on the "

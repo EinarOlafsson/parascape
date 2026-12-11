@@ -105,7 +105,17 @@ Einar's words: "Check the literature for more rna seq, ms, etc. after the releas
 - RNA binding/modification (16 studies): "Process the RIP/MeRIP ones".
   - Quantify per-gene enrichment of IP over input for the RIP-seq and MeRIP studies (8) as new columns.
   - The others (m5C, pseudouridine, MPRA, small RNA) stay recorded.
-  - [ ] pair IP and input runs  [ ] quantify (same salmon pipeline)  [ ] enrichment columns + positive control  [ ] report
+  - [x] pair IP and input runs  [x] quantify (same salmon pipeline)  [x] enrichment columns + positive control  [x] report
+  - STATE 2026-12-10 21:00: done for the next release (0.0.17.0). 0.0.16.0 shipped WITHOUT the rip_* columns (its node table is the 2026-11-29 one,
+    no rip_merip/ in the archive), so `JOINED_AT_NEXT_RELEASE['rip_merip_enrichment']` is now 0.0.17.0 (slot notes say so too).
+    6 of the 8 candidate studies, 30 IP/input pairs, 12 columns over all 8,157 genes; pairs + reason per pair (GEO sample titles)
+    in parascape-paper rip_merip/rip_pairs_v1.csv. Not processed: PRJNA389978 (pseudouridine CMCT probing, no IP) and PRJNA1513055
+    (plain eIF5A-mutant RNA-seq); PRJNA342414 is SOLiD tRNA-seq. Positive controls, fold over shuffled in the top 10 %
+    (`rip_merip.specificity` now reports fold_top10 and percentile): m6A tachy 3.6x, brady 3.4x (GSE168155 peak genes, n 837);
+    eIF4E1 5.0x, eIF4E2 6.4x (ribosomal-protein mRNAs, ASSUMED set, n 158); HA-BFD2 puts BFD1 at the 98.8th percentile;
+    ROCY1 eCLIP does not (46.9th). Figure: parascape-paper rip_merip/fig_rip_enrichment_v1 (scripts/rip/fig_rip_enrichment.py).
+    Value = median over replicate pairs (not mean); replicate consistency is per column (replicate Spearman 0.35-0.83, shuffled 0),
+    not per gene. Sample design: the 22 SOLiD runs now read 'skipped' (enrich_rna_samples.py reads the queue's skipped.json).
 - 2026-11-29 late, Einar:
   - Paper notebooks: "Switch, drop 2 low-quality (Recommended)". Use today's snapshot with the own-host studies but without PRJNA394179 (hamster) and PRJNA785130 (cow), which are almost all host reads; re-run as the paper versions (suffix _hosts_q_2026_11_29).
   - Chromatin env: "Allow micromamba (Recommended)". micromamba 2.10.0 at ~/.local/share/micromamba builds parascape-chromatin, capped at 12 GB, after conda 4.12's solver went past 30 GB of RAM.

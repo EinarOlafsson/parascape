@@ -79,6 +79,10 @@ def specificity(table: pd.DataFrame, nodes: pd.DataFrame, n_shuffle: int = 2000,
     random gene sets of equal size drawn from the genes the column measured (the shuffled-gene null);
     `z` = (mean_target - null_mean) / null_sd; `p` = fraction of shuffles >= the target mean (add-one);
     `auc` = probability a target gene outranks a non-target gene. Single-gene sets report `z` and `p` as the gene's rank.
+    Fold over the shuffled null (Einar: "the null is the shuffled set; divide by it"): `top10_target` = share of the
+    targets in the column's top 10 % of genes, `top10_null` = the same share averaged over the shuffles (with its 2.5 and
+    97.5 % shuffle quantiles), `fold_top10` = top10_target / top10_null. `percentile` = mean percentile rank of the targets
+    (50 = random), the readable number for a one-gene set.
     """
     rng = np.random.default_rng(seed)
     rows = []
@@ -97,7 +101,13 @@ def specificity(table: pd.DataFrame, nodes: pd.DataFrame, n_shuffle: int = 2000,
             null = x[idx].mean(axis=1)
             ranks = pd.Series(x).rank().to_numpy()
             auc = (ranks[hit].sum() - k * (k + 1) / 2) / (k * (len(x) - k))
+            top = ranks > 0.9 * len(x)
+            top_null = top[idx].mean(axis=1)
             rows.append({"column": col, "target_set": what, "n_targets": k, "n_genes": len(x), "mean_target": obs,
                          "null_mean": null.mean(), "null_sd": null.std(), "z": (obs - null.mean()) / null.std(),
-                         "p": (1 + (null >= obs).sum()) / (n_shuffle + 1), "auc": auc})
+                         "p": (1 + (null >= obs).sum()) / (n_shuffle + 1), "auc": auc,
+                         "top10_target": top[hit].mean(), "top10_null": top_null.mean(),
+                         "top10_null_lo": np.quantile(top_null, 0.025), "top10_null_hi": np.quantile(top_null, 0.975),
+                         "fold_top10": top[hit].mean() / top_null.mean(),
+                         "percentile": 100 * ranks[hit].mean() / len(x)})
     return pd.DataFrame(rows)

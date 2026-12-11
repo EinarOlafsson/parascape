@@ -9,6 +9,10 @@ import time
 import urllib.request
 import xml.etree.ElementTree as ET
 
+#: Runs the RNA queue recorded as not quantifiable, with the reason (omics_queue_supervisor `skipped_receipt`,
+#: 2026-12-10: 22 AB SOLiD colour-space runs). The design labels them 'skipped', not 'pending'.
+SKIPPED = Path.home() / '.cache/parascape-downloads/automation/skipped.json'
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from parascape.rna_design import annotate
 
@@ -45,7 +49,9 @@ def main():
     manifest = json.loads((root / 'snapshot.json').read_text())
     verified = {'/'.join(key.split('/')[:2]) for key in manifest['inputs']}
     rows = [json.loads(line) for line in plan.read_text().splitlines() if line]
-    rows = [{**r, 'processing_status': 'verified' if r['study'] + '/' + r['run_accession'] in verified else 'pending'} for r in rows]
+    skipped = json.loads(SKIPPED.read_text()) if SKIPPED.exists() else {}   # the queue's not-quantifiable runs (SOLiD)
+    rows = [{**r, 'processing_status': 'verified' if r['study'] + '/' + r['run_accession'] in verified
+             else 'skipped' if r['study'] + '/' + r['run_accession'] in skipped else 'pending'} for r in rows]
     ids = sorted({r['sample_accession'] for r in rows if r.get('sample_accession')
                   and (r['processing_status'] == 'verified' or r['study'] == 'PRJNA1008424')})
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -57,6 +63,7 @@ def main():
         manifest['outputs'][filename] = hashlib.sha256((root / filename).read_bytes()).hexdigest()
     manifest['sample_design'] = {'rows': len(d), 'samples': len(ids),
                                 'source_attributes_retrieved': sum(x['status'] == 'source attributes retrieved' for x in metadata.values()),
+                                'skipped_runs': sum(r['processing_status'] == 'skipped' for r in rows),
                                 'pending_priority_study': 'PRJNA1008424', 'control_pairing': 'unverified; requires within-study review'}
     (root / 'snapshot.json').write_text(json.dumps(manifest, indent=2) + '\n')
     print(json.dumps(manifest['sample_design']), flush=True)
