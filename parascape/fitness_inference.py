@@ -412,6 +412,27 @@ def cofitness_edges(C: np.ndarray, rows: np.ndarray, thr: float, kmax: int = 25)
     return np.array(a, int), np.array(b, int), np.array(w, float)
 
 
+#: The shipped co-fitness layer (Einar chose v2, 2026-12-11): the genome-wide conditions, raw scaled profiles,
+#: each gene's top `kmax` partners above the correlation at the top `quantile` of all gene pairs. Measured in
+#: fitness_inference_2026_12_11: 25 conditions, 7,395 genes, r >= 0.959, 15,779 edges.
+COFITNESS_V2 = {"normalisation": "raw", "quantile": 0.001, "kmax": 25}
+
+
+def cofitness_layer(nodes: pd.DataFrame, quantile: float = COFITNESS_V2["quantile"],
+                    kmax: int = COFITNESS_V2["kmax"], normalisation: str = COFITNESS_V2["normalisation"]) -> tuple:
+    """(a, b, r, threshold, conditions) of the v2 co-fitness layer over the node table's rows."""
+    X, _meta = tg_matrix(nodes)
+    core = core_columns(X)
+    rows = np.flatnonzero(profile_genes(X, core))
+    if len(core) < 3 or len(rows) < 50:
+        return np.zeros(0, int), np.zeros(0, int), np.zeros(0), np.nan, core
+    Z = impute(robust_scale(X[core]).to_numpy(float)[rows])
+    C = correlation(normalise(Z, normalisation))
+    thr = float(np.quantile(C[np.triu_indices(len(C), 1)], 1 - quantile))
+    a, b, w = cofitness_edges(C, rows, thr, kmax=kmax)
+    return a, b, w, thr, core
+
+
 # ============================================================================================ classifiers
 def logreg_proba(X, y, train, test, classes, C: float = 0.1):
     """L2 logistic regression (balanced classes) on imputed, scaled profiles."""

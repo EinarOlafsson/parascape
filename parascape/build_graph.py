@@ -41,6 +41,8 @@ DS = paths.dataset_root()
 OUT = paths.data_dir()
 os.makedirs(OUT, exist_ok=True)
 
+#: The seven screens of the co-fitness layer until 2026-12-11 (`cofitness_profile="v1_7screens"` rebuilds it).
+#: The shipped layer is now v2: every genome-wide condition (`fitness_inference.cofitness_layer`, item 135).
 FIT = ["fit_invitro_hff", "fit_invivo_PE", "fit_invivo_lung", "fit_invivo_liver",
        "fit_invivo_spleen", "fit_naive_bmdm", "fit_ifng"]
 
@@ -356,7 +358,10 @@ EDGE_SETTINGS = {
     "compartment_cap": 250,
     "domain_min": 2, "domain_max": 60,
     "coexpression_r": 0.95, "coexpression_k": 25,
-    "cofitness_r": 0.90, "cofitness_k": 25,
+    "cofitness_r": 0.90, "cofitness_k": 25,   # the v1 layer's cut-offs
+    # Item 135, Einar 2026-12-11: "v2" = 25 genome-wide conditions, raw, top 0.1 % of pairs, top 25;
+    # "v1_7screens" = the seven FIT screens at cofitness_r / cofitness_k, as shipped before.
+    "cofitness_profile": "v2", "cofitness_v2_quantile": 0.001,
     "cotranslation_r": 0.95, "cotranslation_k": 25,
     "corr_min_genes": 50,        # a correlation layer needs this many genes measured in every column
 }
@@ -452,7 +457,17 @@ def build_edges(nodes: pd.DataFrame, settings: dict | None = None):
     rna = [c for c in nodes.columns if c.startswith("rna108740_")]
     if len(rna) >= 3:
         corr_edges(rna, "coexpression", S["coexpression_r"], S["coexpression_k"])
-    corr_edges(FIT, "cofitness", S["cofitness_r"], S["cofitness_k"])
+    if S["cofitness_profile"] == "v1_7screens":
+        corr_edges(FIT, "cofitness", S["cofitness_r"], S["cofitness_k"])
+    elif S["cofitness_profile"] == "v2":
+        from . import fitness_inference as FI
+        a, b, w, thr, cols = FI.cofitness_layer(nodes, quantile=S["cofitness_v2_quantile"], kmax=S["cofitness_k"])
+        if len(a):
+            edges["cofitness"] = (a, b, w, w.copy())
+            log(f"cofitness: {len(a):,} edges (v2: {len(cols)} genome-wide conditions, top-{S['cofitness_k']} "
+                f"neighbours, r >= {thr:.3f})")
+    else:
+        raise ValueError(f"unknown cofitness_profile {S['cofitness_profile']!r}")
     # Co-translation is the same construction over ribosome footprints that co-expression is over
     # transcripts, and it is a different layer rather than a copy: 97% of its edges are not
     # co-expression edges (Jaccard 0.003). What says it is measuring co-translation is that

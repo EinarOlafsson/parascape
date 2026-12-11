@@ -120,3 +120,26 @@ def test_recover_lift_is_accuracy_over_the_commonest_label():
     known = np.ones(5, bool)
     r = EL.recover_lift(np.array([0, 2]), np.array([1, 3]), labels, known, 5)
     assert r["answered"] == 4 and r["accuracy"] == 1.0 and r["lift"] == pytest.approx(1 - 0.6)
+
+
+def test_cofitness_layer_builds_v2_edges_from_the_genome_wide_conditions():
+    """The shipped layer (Einar chose v2, 2026-12-11): a planted module of co-fit genes is joined."""
+    rng = np.random.default_rng(3)
+    cols = ["fit_invitro_hff", "fit_invivo_PE", "fit_invivo_lung", "fit_invivo_liver", "fit_invivo_spleen",
+            "fit_lipid_rich_p8", "fit_no_glucose", "fit_density_low"]
+    n = 300
+    Z = rng.normal(size=(n, len(cols)))
+    Z[:8] += rng.normal(size=(1, len(cols))) * 4
+    nodes = pd.DataFrame(Z, columns=cols).assign(gene_id=[f"g{i}" for i in range(n)])
+    a, b, w, thr, core = FI.cofitness_layer(nodes, quantile=0.002, kmax=5)
+    assert set(core) == set(cols) and (a < b).all() and (w >= thr).all()
+    inside = ((a < 8) & (b < 8)).sum()
+    # 28 of 44,850 pairs are in the module (chance share 0.06 %); among the strongest edges they are common
+    assert inside >= 10 and inside / len(a) > 100 * 28 / 44850, "the planted module is joined"
+
+
+def test_build_graph_keeps_the_seven_screen_layer_reproducible():
+    from parascape import build_graph as BG
+    assert BG.edge_settings()["cofitness_profile"] == "v2"
+    assert BG.edge_settings({"cofitness_profile": "v1_7screens"})["cofitness_profile"] == "v1_7screens"
+    assert len(BG.FIT) == 7

@@ -462,6 +462,9 @@ def test_the_derived_layers_are_built_last(monkeypatch, tmp_path, quiet):
         nodes[c] = base + rng.normal(scale=0.01, size=n)
     for i in range(4):
         nodes[f"rna108740_{i}"] = base + rng.normal(scale=0.01, size=n)
+    # this graph is dense through the seven-screen co-fitness layer (v1, still reproducible by name); the
+    # shipped v2 layer keeps only the top 0.1 % of pairs, which on 60 genes is two edges
+    monkeypatch.setitem(BG.EDGE_SETTINGS, "cofitness_profile", "v1_7screens")
     edges = _build_edges(monkeypatch, nodes, tmp_path)
     assert "structural_hole" in edges
 

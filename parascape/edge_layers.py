@@ -42,12 +42,18 @@ WEIGHT = {
 REMEASURED = {
     "cofitness": (
         "item 135, 2026-12-11, /media/carruthers/mnt2/parascape/fitness_inference_2026_12_11 "
-        "(`parascape.fitness_inference`, `recover_lift`): the shipped 7-screen layer -0.025 for compartment "
-        "(accuracy 30.2 % against 32.7 % for the commonest compartment), -0.015 for CORUM complexes, -0.042 for "
-        "KEGG pathways; a layer rebuilt from all 25 genome-wide conditions (15,779 edges) -0.034, -0.029 and "
-        "+0.017. Neither recovers a compartment above guessing, and the rebuilt profiles did not beat the 7 "
-        "screens on the rule fixed beforehand (enrichment of CORUM and KEGG pairs in the top 1 % over a "
-        "shuffle of the same genes), so the layer was not rebuilt and its weight stays 0."),
+        "(`parascape.fitness_inference`, `recover_lift`). EINAR CHOSE v2 ON 2026-12-11: the layer is now built "
+        "from the 25 genome-wide conditions, raw profiles, top 0.1 % of pairs (15,779 edges; "
+        "`fitness_inference.cofitness_layer`); the seven-screen layer is rebuilt with "
+        "`build_edges(settings={'cofitness_profile': 'v1_7screens'})`. Why: v2 wins on pairs MEASURED in "
+        "Toxoplasma and over the whole ranking (raw vs raw, fold over a shuffle of each set's own genes: STRING "
+        "measured in Toxoplasma 2.35 vs 1.67 at the top 1 % and 1.68 vs 1.34 in AUPRC, crosslinks 2.75 vs 2.21 "
+        "and 1.68 vs 1.50, CORUM 1.44 vs 1.28 in AUPRC). Where v2 LOSES, at the top 1 % of pairs "
+        "(fold over the same shuffle, v2 raw vs v1 raw): CORUM copied by orthology 1.93 vs 2.03, KEGG same "
+        "pathway (orthology) 1.66 vs 1.81, IP-MS bait-prey 2.09 vs 2.77; on the rule fixed before the run "
+        "(CORUM+KEGG top 1 %) v1 whitened scored 0.94 log2 against 0.84. Worth for compartment: v1 -0.025, "
+        "v2 -0.034 (accuracy 29.4 % against 32.7 % for the commonest compartment), so WEIGHT stays 0; "
+        "complex -0.029, KEGG pathway +0.017."),
 }
 
 #: Built FROM the compartment labels, so it must never be used to recover a compartment.
