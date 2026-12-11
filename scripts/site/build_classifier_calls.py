@@ -25,14 +25,26 @@ from parascape import gene_graph_benchmark as B  # noqa: E402
 from parascape import gene_graph_dataset as G  # noqa: E402
 
 
+#: Labels every gene has one value of (a place, a cell-cycle phase). A membership label (KEGG pathway, CORUM
+#: complex) is held by a minority of genes, and its certainty -- the chance the call is right FOR A MEMBER --
+#: says nothing about a gene outside every pathway, so the page would show a confident pathway for a gene that
+#: has none (checked on the rendered card, 2026-12-11). Those labels are not written even when they pass.
+EVERY_GENE_HAS_ONE = ("hyperLOPIT niche", "compartment (papers)", "cell-cycle phase",
+                      "hyperLOPIT niche (copied by orthology)")
+
+
 def build(run: str, sealed: str, bundle: str) -> dict:
     gg = G.load(bundle)
     K = pd.read_csv(os.path.join(run, "kept_all_methods.csv"))
     kept = K[(K["method"] == "logreg") & K["kept"]]["label"].tolist()
     page = json.load(open(os.path.join(sealed, "labels.json")))
     page_labels = {x["name"] for x in page["labels"]}
-    kept = [lab for lab in kept if lab in gg.labels and lab in page_labels]
-    genes = [str(g) for g in page["genes"]]
+    kept = [lab for lab in kept if lab in gg.labels and lab in page_labels and lab in EVERY_GENE_HAS_ONE]
+    # gene order of the page: its gene table (assets/nodes.json, next to the sealed folder)
+    nodes = json.load(open(os.path.join(os.path.dirname(os.path.normpath(sealed)), "nodes.json")))
+    genes = [str(g) for g in nodes["cols"]["ids"]]
+    if len(genes) != page["genes"]:
+        raise ValueError(f"nodes.json has {len(genes)} genes, labels.json {page['genes']}")
     bins = B.certainty_bins(gg, run, "logreg", "held-out", kept)
     out = {"source": B.LOGISTIC_SOURCE,
            "how": ("per-label logistic regression on every data type (parascape.methods.logistic_proba); a "

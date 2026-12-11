@@ -401,13 +401,17 @@ def score_table(gg: G.GeneGraph, dirs, label_y: dict | None = None) -> pd.DataFr
 def kept(table: pd.DataFrame, method: str, incumbent: str = "infer") -> pd.DataFrame:
     """Labels where `method` beats Infer and the shuffled floor beyond its seed spread.
 
-    The rule (Einar, item 136): kept only where the WORST seed's AUPRC is above the incumbent's AUPRC and
+    The rule (Einar, item 136): kept only where the WORST seed's AUPRC is above the incumbent's AUPRC (its
+    mean over its seeds) and
     above the best shuffled-label AUPRC of the same method, on every split the label is scored on (the
     family split and the held-out genes; the dated-forward test for the dated labels).
     """
     rows = []
     for lab, g in table[table["method"] == method].groupby("label"):
-        inc = table[(table["method"] == incumbent) & (table["label"] == lab)].set_index("split")["auprc"]
+        # the incumbent's AUPRC: its mean over the seeds it has (Infer varies only through its inner folds)
+        inc_t = table[(table["method"] == incumbent) & (table["label"] == lab)]
+        inc = inc_t.groupby("split")["auprc"].mean()
+        inc_n = inc_t.groupby("split")["seed"].nunique()
         floor = g[g["split"] == "shuffled"]["auprc"].max()
         r = {"label": lab}
         ok, checked = True, 0
@@ -419,6 +423,7 @@ def kept(table: pd.DataFrame, method: str, incumbent: str = "infer") -> pd.DataF
             r[f"{s}: mean"] = v.mean()
             r[f"{s}: sd"] = v.std(ddof=1) if len(v) > 1 else np.nan
             r[f"{s}: {incumbent}"] = inc.get(s, np.nan)
+            r[f"{s}: {incumbent} seeds"] = int(inc_n.get(s, 0))
             # every split the label is scored on counts; the dated labels have no shuffled arm, their
             # floor is chance (no learner can be below a random ranking on average)
             ok &= bool(v.min() > inc.get(s, np.inf) and v.min() > (floor if np.isfinite(floor) else -1))
@@ -459,7 +464,7 @@ def ablations(table: pd.DataFrame, reference: str = "gt", split: str = "held-out
             base = ref.get((r["label"], r["seed"]), np.nan)
             rows.append({"ablation": m[len(reference) + 1:], "label": r["label"], "type": r["type"],
                          "seed": r["seed"], "auprc": r["auprc"], "full": base, "delta": r["auprc"] - base})
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows, columns=["ablation", "label", "type", "seed", "auprc", "full", "delta"])
 
 
 # ============================================================================================ stacking

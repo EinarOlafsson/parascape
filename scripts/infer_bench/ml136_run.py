@@ -89,12 +89,16 @@ def baselines(out, jobs, seeds=(0,)):
         if {"logreg", "infer"} <= set(T.columns):
             cand = set(T.index[T["logreg"] > T["infer"]].get_level_values(0))
     tasks = direct + ortho
+    # ML136_FIRST: labels whose Infer seeds are needed first (the ones the logistic arm would be shown for)
+    first = [x for x in os.environ.get("ML136_FIRST", "").split("|") if x]
 
     def cost(u):
         _o, seed, i, m = u
         if m in ("logreg", "esm_logreg", "lp:union") or not seed:
             return (0, seed)
         ortho_ = i >= n_direct
+        if m == "infer" and tasks[i].label in first:
+            return (0.5, first.index(tasks[i].label), seed)
         if m == "infer" and tasks[i].label in cand:
             return (1 + 2 * ortho_, seed)
         if m == "hgb":

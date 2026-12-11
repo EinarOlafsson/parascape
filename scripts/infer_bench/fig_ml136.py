@@ -45,9 +45,10 @@ def short_label(s: str) -> str:
              .replace("GO: interaction with host", "GO: host interaction"))
 
 
-def matrix(T: pd.DataFrame, split: str, labels: list) -> np.ndarray:
-    M = np.full((len(labels), len(METHODS)), np.nan)
-    for j, (m, src, _name) in enumerate(METHODS):
+def matrix(T: pd.DataFrame, split: str, labels: list, methods=None) -> np.ndarray:
+    methods = methods or METHODS
+    M = np.full((len(labels), len(methods)), np.nan)
+    for j, (m, src, _name) in enumerate(methods):
         if m == "shuffled":
             sub = T[(T["method"] == src) & (T["split"] == "shuffled")]
         else:
@@ -187,13 +188,156 @@ def draw(run: str, out: str, version: str) -> None:
     print("check_figure:", probs)
 
 
+METHODS_V2 = [("shuffled", "gt2", "shuffled labels (ref.)"), ("infer", None, "Infer (incumbent)"),
+              ("lp:union", None, "label propagation, weighted union"), ("hgb", None, "boosted trees"),
+              ("logreg", None, "logistic regression"), ("esm_logreg", None, "ESM-2 / structure only"),
+              ("gt", None, "graph transformer"), ("gt2", None, "graph transformer v2")]
+SHORT["graph transformer v2"] = "GT2"
+
+
+def pooled_calls(T: pd.DataFrame, methods, labels, split: str = "held-out") -> pd.DataFrame:
+    """Calls at certainty >= 0.8 pooled over labels and seeds: calls, wrong, error rate, coverage (from the
+    module's per-task `n_certain`, `error_at_0.8`, `n_test`)."""
+    t = T[(T["split"] == split) & T["label"].isin(labels) & T["method"].isin(methods)].copy()
+    t["wrong"] = t["n_certain"] * t["error_at_0.8"].fillna(0)
+    g = t.groupby("method")[["n_certain", "wrong", "n_test"]].sum()
+    g["error"] = g["wrong"] / g["n_certain"].clip(lower=1)
+    g["coverage"] = g["n_certain"] / g["n_test"]
+    return g.reindex(methods).reset_index()
+
+
+def draw_v2(run: str, out: str, version: str) -> None:
+    """v2: graph transformer v2 and the seeded keep rule for the logistic arm."""
+    T = pd.read_csv(os.path.join(run, "scores.csv"))
+    K2, KL = B.kept(T, "gt2"), B.kept(T, "logreg")
+    A = B.ablations(T, reference="gt2")
+    H = B.headline(T)
+    order_type = ["location", "host-facing", "function", "complex / module", "cell-cycle phase", "phenotype"]
+    lab = T[(T["split"] == "held-out") & (T["method"] == "gt2")][["label", "type", "group"]].drop_duplicates()
+    lab["o"] = lab["type"].map({t: i for i, t in enumerate(order_type)})
+    direct = lab[lab["group"] == "direct"].sort_values(["o", "label"])["label"].tolist()
+    ortho = lab[lab["group"] == "orthology"].sort_values(["o", "label"])["label"].tolist()
+    rows = direct + ortho
+    from matplotlib import font_manager
+    for fn in ("OpenSans-Regular.ttf", "OpenSans-Light.ttf", "OpenSans-SemiBold.ttf", "OpenSans-Bold.ttf"):
+        try:
+            font_manager.fontManager.addfont(os.path.join(FONT_DIR, fn))
+        except (OSError, RuntimeError):
+            pass
+    sfs.apply_style()
+    W, Hh = 7.2, 9.4
+    fig = sfs.figure(W, Hh)
+    cell, nr = 0.30, len(rows)
+    top = Hh - 1.0
+    bottom_a = top - cell * nr
+    M = matrix(T, "held-out", rows, METHODS_V2)
+    axA = sfs.heatmap_axes(fig, 2.3, bottom_a, len(METHODS_V2), nr, cell_in=cell)
+    axA.imshow(M, cmap="Blues", norm=Normalize(0, 1), alpha=sfs.ALPHA, aspect="auto")
+    for i in range(nr):
+        best = np.nanargmax(M[i, 1:]) + 1 if np.isfinite(M[i, 1:]).any() else -1
+        for j in range(len(METHODS_V2)):
+            if np.isfinite(M[i, j]):
+                axA.text(j, i, f"{M[i, j]:.2f}".lstrip("0") if M[i, j] < 1 else "1.0", ha="center", va="center",
+                         fontsize=8, fontweight="bold" if j == best else "light",
+                         color="white" if M[i, j] > 0.7 else "black")
+    axA.set_xticks(range(len(METHODS_V2)))
+    axA.set_xticklabels([SHORT[n] for *_r, n in METHODS_V2], rotation=90)
+    axA.get_xticklabels()[0].set_color(sfs.CONTROL)
+    axA.xaxis.set_ticks_position("top")
+    axA.set_yticks(range(nr))
+    axA.set_yticklabels([short_label(r) for r in rows])
+    axA.axhline(len(direct) - 0.5, color="black", lw=0.8)
+    sfs.panel_letter(fig, axA, "A", dx_in=2.25)
+
+    # B: GT2 and LR minus Infer per split (mean over 5 seeds); markers = passes the keep rule
+    cols = [("gt2", "family"), ("gt2", "held-out"), ("logreg", "family"), ("logreg", "held-out")]
+    D = np.full((nr, len(cols)), np.nan)
+    for j, (m, sp) in enumerate(cols):
+        g = T[(T["method"] == m) & (T["split"] == sp)].groupby("label")["auprc"].mean()
+        i_ = T[(T["method"] == "infer") & (T["split"] == sp)].groupby("label")["auprc"].mean()
+        D[:, j] = [g.get(r, np.nan) - i_.get(r, np.nan) for r in rows]
+    left_b = 2.3 + cell * len(METHODS_V2) + 0.3
+    axB = sfs.heatmap_axes(fig, left_b, bottom_a, len(cols), nr, cell_in=cell)
+    axB.imshow(D, cmap=sfs.diverging_cmap(), norm=sfs.centred_norm(-0.3, 0, 0.3), alpha=sfs.ALPHA, aspect="auto")
+    for i in range(nr):
+        for j in range(len(cols)):
+            if np.isfinite(D[i, j]):
+                axB.text(j, i, f"{D[i, j]:+.2f}".replace("0.", "."), ha="center", va="center", fontsize=8)
+    axB.set_xticks(range(len(cols)))
+    axB.set_xticklabels([f"{'GT2' if m == 'gt2' else 'LR'} {'families' if sp == 'family' else 'held-out'}"
+                         for m, sp in cols], rotation=90)
+    axB.xaxis.set_ticks_position("top")
+    k2, kl = set(K2.loc[K2["kept"], "label"]), set(KL.loc[KL["kept"], "label"])
+    axB.set_yticks(range(nr))
+    axB.set_yticklabels([" + ".join(x for x, s_ in (("GT2", k2), ("LR", kl)) if r in s_) for r in rows],
+                        color=sfs.BLUE)
+    axB.yaxis.set_ticks_position("right")
+    axB.axhline(len(direct) - 0.5, color="black", lw=0.8)
+    axB.axvline(1.5, color="black", lw=0.8)
+    sfs.panel_letter(fig, axB, "B", dx_in=0.15)
+    for k, r in enumerate(sorted(x for x in T["label"].unique() if x.startswith("dated: "))):
+        g = T[(T["method"] == "gt2") & (T["label"] == r)]["auprc"]
+        lr = T[(T["method"] == "logreg") & (T["label"] == r)]["auprc"]
+        i_ = T[(T["method"] == "infer") & (T["label"] == r)]["auprc"]
+        fig.text(2.3 / W, (bottom_a - 0.22 - 0.17 * k) / Hh,
+                 f"dated-forward (2020), {short_label(r)[7:]}: GT2 {g.mean():.2f} (sd {g.std(ddof=1):.2f}), "
+                 f"LR {lr.mean():.2f}, Infer {i_.mean():.2f}", fontsize=8)
+
+    # C: GT2 ablations; D / E: calls at certainty >= 0.8 pooled over the direct labels and seeds
+    row_h = 1.3
+    y2 = bottom_a - 2.25
+    Ad = A[A["label"].isin(direct)]
+    per_seed = Ad.groupby(["ablation", "seed"])["delta"].mean().reset_index()
+    order = per_seed.groupby("ablation")["delta"].mean().sort_values().index.tolist()
+    data = [per_seed[per_seed["ablation"] == a]["delta"].to_numpy() for a in order]
+    if not order:                                   # ablations not run yet: an empty slot keeps the layout
+        order, data = ["(not run)"], [np.zeros(0)]
+    axC = sfs.cond_axes(fig, 0.75, y2, len(order), row_h)
+    allv = np.concatenate(data + [np.zeros(1)])
+    axC.set_ylim(np.floor(min(allv.min(), -0.02) * 50) / 50, np.ceil(max(allv.max(), 0.02) * 50) / 50)
+    sfs.cond_plot(axC, data, colors=[sfs.NAVY] * len(order))
+    axC.axhline(0, color="black", lw=0.6, ls=":", alpha=0.6)
+    axC.set_xticks(range(len(order)))
+    axC.set_xticklabels([a.replace("no-", "no ").replace("cofitness", "co-fitness v2") for a in order], rotation=90)
+    axC.set_ylabel("change in AUPRC")
+    sfs.panel_letter(fig, axC, "C")
+    ms = [m for m, _s, _n in METHODS_V2[1:]]
+    names = [SHORT[n] for _m, _s, n in METHODS_V2[1:]]
+    P = pooled_calls(T, ms, direct)
+    x0 = 0.75 + sfs.SLOT_IN * len(order) + 0.95
+    for k, (letter, col, ylab) in enumerate((("D", "error", "error rate of calls"),
+                                             ("E", "coverage", "share of genes called"))):
+        ax = sfs.cond_axes(fig, x0 + k * (sfs.SLOT_IN * len(ms) + 0.8), y2, len(ms), row_h)
+        ax.set_ylim(0, 0.3 if col == "error" else 0.1)
+        sfs.cond_plot(ax, [np.array([v]) for v in P[col].to_numpy()],
+                      colors=[sfs.CONTROL] + [sfs.LIGHTBLUE] * (len(ms) - 3) + [sfs.BLUE, sfs.BLUE], control=0,
+                      points=False)
+        ax.set_xticks(range(len(ms)))
+        ax.set_xticklabels(names, rotation=90)
+        ax.set_ylabel(ylab)
+        sfs.panel_letter(fig, ax, letter)
+
+    os.makedirs(out, exist_ok=True)
+    stem = os.path.join(out, f"ml_inference_{version}")
+    probs = sfs.check_figure(fig)
+    fig.savefig(stem + ".png", dpi=300)
+    fig.savefig(stem + ".svg")
+    T.to_csv(stem + "_source_scores.csv", index=False)
+    H.to_csv(stem + "_source_headline.csv", index=False)
+    A.to_csv(stem + "_source_ablations.csv", index=False)
+    pd.concat([K2.assign(method="gt2"), KL.assign(method="logreg")]).to_csv(stem + "_source_kept.csv", index=False)
+    P.to_csv(stem + "_source_pooled_calls.csv", index=False)
+    B.by_type(T).to_csv(stem + "_source_by_type.csv", index=False)
+    print("check_figure:", probs)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--version", default="v1")
     a = ap.parse_args(argv)
-    draw(a.run, a.out, a.version)
+    (draw_v2 if a.version >= "v2" else draw)(a.run, a.out, a.version)
     return 0
 
 
