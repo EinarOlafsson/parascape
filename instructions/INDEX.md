@@ -121,6 +121,7 @@ whenever an action is completed, replacing its percentage with a green tick.
 | # | Task |
 |---|---|
 | 131 | [The same ParaScape figures for Plasmodium](open/131_plasmodium_figures.md) — **Einar 2026-12-09** · building |
+| 132 | [Second literature run: Toxoplasma new papers + Plasmodium first run](open/132_literature_run_toxo_and_plasmodium.md) — **Einar 2026-12-10** · stage 0/1 started |
 | 130 | [Next app = the web network page as software + own clustering](open/130_app_is_the_network_page.md) — **Einar 2026-12-08** · built 2026-12-08: Navigator + dataset dot + Toxoplasma / Plasmodium network views (the web page in QtWebEngine, one template), local compute + saved analyses (network_bridge, saved_analyses); everything else removed (tag pre-network-app-2026-12-08); animated field off (PySide crash with QtWebEngine), Pf live export missing |
 | 129 | [Dataset panel: per-modality QC tabs, QC summary, exclusion setting](open/129_dataset_panel_qc_tabs_and_filter.md) — **Einar 2026-12-08** · building |
 | 128 | [AF3 structures missing from the site: recover + refold](open/128_af3_missing_structures.md) — **2026-12-07** · 139 recovered; 223 to refold |
