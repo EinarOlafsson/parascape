@@ -101,6 +101,12 @@ GENE_THRESHOLD_KEYS = {"min_studies": (int, 0, 10_000), "min_runs": (int, 0, 1_0
 #: the RNA-seq run views the gene thresholds apply to (the presence view never decides which genes are placed)
 THRESHOLD_VIEWS = ("rna_centred", "rna_contrasts", "rna_samples", "rna_conditions", "rna_median_mad")
 GRAPH_KEYS = {"k", "resolution", "consensus", "seed"}
+#: seed runs of a re-cluster (Einar 2026-12-10): QUICK (seconds) is the default; EXACT is the seed count of the
+#: page default clustering (the paper's since p1208c500; about 7 min on 2 threads) and reproduces it. EXACT is the
+#: one allowed value above MAX_CONSENSUS: arbitrary large seed counts are refused.
+QUICK_CONSENSUS = 5
+EXACT_CONSENSUS = 500
+MAX_CONSENSUS = 10
 HDBSCAN_KEYS = {"min_cluster_size", "min_samples"}
 MAX_KNN = 50
 MAX_WEIGHT = 4.0
@@ -295,7 +301,7 @@ def inputs_version(directory: str) -> str:
 
 
 # ============================================================================================ spec
-def _number(name, x, kind, lo, hi):
+def _number(name, x, kind, lo, hi, hint=""):
     if kind == "auto_or_int":
         if x == "auto":
             return x
@@ -311,7 +317,7 @@ def _number(name, x, kind, lo, hi):
         if not math.isfinite(x):
             raise SpecError(f"{name} must be finite")
     if not lo <= x <= hi:
-        raise SpecError(f"{name} must be between {lo} and {hi}, got {x}")
+        raise SpecError(f"{name} must be between {lo} and {hi}{hint}, got {x}")
     return x
 
 
@@ -375,7 +381,10 @@ def validate(spec: dict, inputs: LiveInputs) -> dict:
         d = GRAPH_DEFAULTS[algorithm]
         out["k"] = _number("k", spec.get("k", d["k"]), int, 2, 100)
         out["resolution"] = _number("resolution", spec.get("resolution", d["resolution"]), float, 1e-6, 100.0)
-        out["consensus"] = _number("consensus", spec.get("consensus", PAPER_SPEC["consensus"]), int, 1, 10)
+        c = spec.get("consensus", PAPER_SPEC["consensus"])
+        out["consensus"] = (EXACT_CONSENSUS if isinstance(c, int) and not isinstance(c, bool) and c == EXACT_CONSENSUS
+                            else _number("consensus", c, int, 1, MAX_CONSENSUS, f" (or exactly {EXACT_CONSENSUS}, the "
+                                         "exact re-cluster)"))
         out["seed"] = _number("seed", spec.get("seed", 0), int, 0, 2 ** 31 - 1)
     else:
         out["min_cluster_size"] = _number("min_cluster_size", spec.get("min_cluster_size",
@@ -685,6 +694,19 @@ def neighbours(F: np.ndarray, k: int) -> tuple:
     return out_i, out_s
 
 
+def run_label(spec: dict) -> str:
+    """What a re-cluster is called on the page: quick (QUICK_CONSENSUS seeds), exact (EXACT_CONSENSUS, the seed count
+    of the page default) or a re-cluster with its seed count; a method without seed runs is just a re-cluster."""
+    c = spec.get("consensus")
+    if c is None or spec.get("algorithm") == "hdbscan":
+        return "re-cluster"
+    if c == EXACT_CONSENSUS:
+        return f"exact re-cluster ({EXACT_CONSENSUS} seeds)"
+    if c == QUICK_CONSENSUS:
+        return f"quick re-cluster ({QUICK_CONSENSUS} seeds)"
+    return f"re-cluster ({c} seed{'s' if c != 1 else ''})"
+
+
 def compute(spec: dict, inputs: LiveInputs, log=None, cancel=None) -> dict:
     """Clusters, map and nearest neighbours of the spec on the exported inputs (see the module docstring).
 
@@ -708,8 +730,14 @@ def compute(spec: dict, inputs: LiveInputs, log=None, cancel=None) -> dict:
         part_r = CA.consensus_of_runs([CS.infomap(A, spec["resolution"], spec["seed"] + 97 * b)
                                        for b in range(spec["consensus"])])
     elif spec["algorithm"] in GRAPH_ALGORITHMS:
+        every = max(1, spec["consensus"] // 20)            # ~20 progress lines, and a stop check after every run
+
+        def on_run(done, total):
+            _check(cancel, "the clustering")
+            if total > 1 and (done % every == 0 or done == total):
+                log(f"step 2 of 4: clustering, seed run {done} of {total} ({100 * done // total} %)")
         part_r, _conf, _coh = CA.consensus_partition(F, spec["k"], spec["resolution"], spec["consensus"], spec["seed"],
-                                                     spec["algorithm"])
+                                                     spec["algorithm"], on_run=on_run)
     else:
         Fn = F / np.linalg.norm(F, axis=1, keepdims=True)
         part_r = CS.hdbscan_partition(Fn, spec["min_cluster_size"], spec["min_samples"])
@@ -739,7 +767,7 @@ def compute(spec: dict, inputs: LiveInputs, log=None, cancel=None) -> dict:
             knn[int(rows[r])] = [[int(rows[j]), round(float(s), 4)] for j, s in zip(ii, ss)]
     t["knn"] = time.time()
     placed = part >= 0
-    meta = {"spec": spec, "cache_key": spec_key(spec, inputs.version), "genes": int(n), "genes_placed": int(placed.sum()),
+    meta = {"spec": spec, "cache_key": spec_key(spec, inputs.version), "run_label": run_label(spec), "genes": int(n), "genes_placed": int(placed.sum()),
             "genes_profiled": int(len(rows)), "clusters": int(len(np.unique(part[placed]))),
             "components": int(F.shape[1]), "rna_gene_filter": rna_gene_filter(spec, inputs), "views_used": {v: {"columns": ncols[v], "weight": w[v]} for v in w},
             "runtime_s": {"profile": round(t["profile"] - t["start"], 2), "cluster": round(t["cluster"] - t["profile"], 2),

@@ -37,7 +37,11 @@ INPUTS_REPO = os.environ.get("PARASCAPE_INPUTS_REPO", "einarolafsson/parascape-l
 CACHE_REPO = os.environ.get("PARASCAPE_CACHE_REPO", "einarolafsson/parascape-live-cache")
 ORIGIN = "https://einarolafsson.github.io"
 TIMEOUT_S = 120
+#: the exact re-cluster (live_compute.EXACT_CONSENSUS seeds, ~7 min on 2 threads) gets its own limit, and only ONE
+#: exact request may be running or waiting at a time (a second gets 409 "busy"), so they cannot pile up
+EXACT_TIMEOUT_S = 900
 MAX_QUEUE = 8
+EXACT = {"busy": False}
 LOCAL = os.environ.get("PARASCAPE_LOCAL_DIR", "/tmp/parascape")
 KEY_RE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -174,16 +178,17 @@ def _worker(spec, conn):
 
 
 def _run(spec):
-    """compute in a forked process so a request over TIMEOUT_S can be stopped."""
+    """compute in a forked process so a request over its time limit can be stopped."""
+    limit = EXACT_TIMEOUT_S if spec.get("consensus") == LC.EXACT_CONSENSUS else TIMEOUT_S
     ctx = mp.get_context("fork")
     a, b = ctx.Pipe(duplex=False)
     p = ctx.Process(target=_worker, args=(spec, b), daemon=True)
     p.start()
     b.close()
-    if not a.poll(TIMEOUT_S):
+    if not a.poll(limit):
         p.kill()
         p.join()
-        return ("timeout", f"the computation took longer than {TIMEOUT_S} s")
+        return ("timeout", f"the computation took longer than {limit} s")
     try:
         out = a.recv()
     except EOFError:
@@ -198,6 +203,7 @@ def health():
     return {"status": STATE["status"], "error": STATE["error"], "ready_after_s": STATE["ready_s"],
             "inputs_version": inp.version[:12] if inp else None, "waiting": STATE["waiting"],
             "computed": STATE["computed"], "cache_hits": STATE["hits"], "timeout_s": TIMEOUT_S,
+            "exact_timeout_s": EXACT_TIMEOUT_S, "exact_busy": EXACT["busy"],
             "map_methods": LC.available_map_methods()}
 
 
@@ -250,6 +256,12 @@ async def compute(request: Request, x_parascape_key: str | None = Header(None)):
         return _reply(blob, True, key)
     if STATE["waiting"] >= MAX_QUEUE:
         raise HTTPException(503, "too many requests waiting; try again shortly")
+    exact = spec.get("consensus") == LC.EXACT_CONSENSUS
+    if exact and EXACT["busy"]:
+        raise HTTPException(409, "busy: an exact re-cluster (about 7 min) is already running; try again later or "
+                                 "use the quick re-cluster")
+    if exact:
+        EXACT["busy"] = True
     STATE["waiting"] += 1
     try:
         async with LOCK:                                    # one computation at a time, the rest queue
@@ -260,6 +272,8 @@ async def compute(request: Request, x_parascape_key: str | None = Header(None)):
             kind, out = await asyncio.to_thread(_run, spec)
     finally:
         STATE["waiting"] -= 1
+        if exact:
+            EXACT["busy"] = False
     if kind == "spec":
         raise HTTPException(400, out)
     if kind == "timeout":

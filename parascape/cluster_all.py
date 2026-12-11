@@ -531,10 +531,12 @@ def consensus_of_runs(runs) -> np.ndarray:
 
 
 def consensus_partition(E: np.ndarray, knn: int | None = None, resolution: float | None = None,
-                        consensus: int = E15_CONSENSUS, seed: int = 0, method: str | None = None):
+                        consensus: int = E15_CONSENSUS, seed: int = 0, method: str | None = None,
+                        on_run=None):
     """E15 clustering: cosine kNN graph, communities (`method`, Louvain or Leiden) with `consensus` seeds,
     average-linkage cut of 1 - co-association at the median seed group count. Returns (partition,
-    confidence per gene, cohesion per cluster)."""
+    confidence per gene, cohesion per cluster). `on_run(done, total)`, when given, is called after every seed run
+    (progress of a long consensus; it may raise to stop the run). It does not change the result."""
     method = method or DEFAULT_METHOD
     if method not in METHODS:
         raise ValueError(f"unknown clustering method {method!r}; choose from {sorted(METHODS)}")
@@ -542,7 +544,12 @@ def consensus_partition(E: np.ndarray, knn: int | None = None, resolution: float
     knn = default_knn(method) if knn is None else knn
     n = len(E)
     A = knn_graph(E, min(knn, n - 1))
-    runs = [METHODS[method](A, resolution, seed + 97 * b) for b in range(max(consensus, 1))]
+    total = max(consensus, 1)
+    runs = []
+    for b in range(total):
+        runs.append(METHODS[method](A, resolution, seed + 97 * b))
+        if on_run is not None:
+            on_run(b + 1, total)
     C = coassociation(runs)
     part = consensus_cut(runs, C)
     confidence = np.full(n, np.nan)

@@ -233,3 +233,86 @@ def test_ms_and_chromatin_choices_swap_the_columns_of_their_view():
     assert ncols["chromatin"] == len(default)
     with pytest.raises(LC.SpecError, match="no choice_columns"):
         LC.validate({"ms_min_genes": 5}, base)
+
+
+# ------------------------------------------------------------------ quick and exact re-cluster (Einar 2026-12-10)
+@pytest.mark.parametrize("consensus", [0, 11, 499, 501, 5000, 500.5, True])
+def test_seed_count_is_capped_except_the_exact_setting(inp, consensus):
+    """Only 1-10 seed runs, or exactly EXACT_CONSENSUS (the page default): no arbitrary large seed counts."""
+    with pytest.raises(LC.SpecError):
+        LC.validate({"consensus": consensus}, inp)
+
+
+@pytest.mark.parametrize("consensus", [1, LC.QUICK_CONSENSUS, LC.MAX_CONSENSUS, LC.EXACT_CONSENSUS])
+def test_seed_counts_accepted(inp, consensus):
+    assert LC.validate({"consensus": consensus}, inp)["consensus"] == consensus
+
+
+def test_quick_is_the_default_and_exact_is_the_page_default_seed_count(inp):
+    assert LC.validate({}, inp)["consensus"] == LC.QUICK_CONSENSUS == 5
+    assert LC.EXACT_CONSENSUS == 500
+
+
+@pytest.mark.parametrize("spec, label", [
+    ({"algorithm": "leiden_cpm", "consensus": 5}, "quick re-cluster (5 seeds)"),
+    ({"algorithm": "leiden_cpm", "consensus": 500}, "exact re-cluster (500 seeds)"),
+    ({"algorithm": "leiden_cpm", "consensus": 3}, "re-cluster (3 seeds)"),
+    ({"algorithm": "leiden_cpm", "consensus": 1}, "re-cluster (1 seed)"),
+    ({"algorithm": "hdbscan", "min_cluster_size": 20}, "re-cluster"),
+])
+def test_run_label(spec, label):
+    assert LC.run_label(spec) == label
+
+
+def test_result_carries_the_label_and_consensus_reports_progress(inp):
+    lines = []
+    r = LC.compute({"consensus": 10, "map_method": "none", "knn": 0}, inp, log=lines.append)
+    assert r["meta"]["run_label"] == "re-cluster (10 seeds)"
+    runs = [x for x in lines if "seed run" in x]
+    assert runs and runs[-1].startswith("step 2 of 4: clustering, seed run 10 of 10 (100 %)")
+
+
+def test_a_long_consensus_stops_between_seed_runs(inp):
+    """Cancel is checked after every seed run, not only between the four steps."""
+    seen = []
+
+    def cancel():
+        seen.append(1)
+        return len(seen) > 3                          # profile + clustering checks pass, then two seed runs
+    with pytest.raises(LC.Cancelled):
+        LC.compute({"consensus": LC.EXACT_CONSENSUS, "map_method": "none", "knn": 0}, inp, cancel=cancel)
+    assert len(seen) < 10
+
+
+def test_on_run_does_not_change_the_partition():
+    from parascape import cluster_all as CA
+    E = synthetic().mats["translation"]
+    E = np.nan_to_num(E)
+    calls = []
+    a = CA.consensus_partition(E, 10, 0.05, 4, 0, "leiden_cpm")[0]
+    b = CA.consensus_partition(E, 10, 0.05, 4, 0, "leiden_cpm", on_run=lambda d, t: calls.append((d, t)))[0]
+    assert np.array_equal(a, b) and calls == [(1, 4), (2, 4), (3, 4), (4, 4)]
+
+
+EXACT_DEFAULT = os.environ.get("PARASCAPE_LIVE_DEFAULT_CLUSTERING",
+                               "/media/carruthers/mnt2/parascape/qc_sets/tg500/none/clustering.json.gz")
+
+
+@pytest.mark.skipif(os.environ.get("PARASCAPE_RUN_EXACT") != "1",
+                    reason="the exact re-cluster takes ~7 min; set PARASCAPE_RUN_EXACT=1")
+def test_exact_recluster_reproduces_the_page_default():
+    """The exact setting with nothing left out reproduces the 500-seed page default clustering (ARI 1.0)."""
+    import gzip
+    import json
+    from sklearn.metrics import adjusted_rand_score
+    if not os.path.exists(os.path.join(EXPORT, "manifest.json")) or not os.path.exists(EXACT_DEFAULT):
+        pytest.skip("the export or the page default clustering is not here")
+    inputs = LC.load_inputs(EXPORT)
+    if inputs.manifest.get("matches_paper") is False:
+        pytest.skip("the export is of current data, not the page inputs")
+    spec = {**LC.PAPER_SPEC, "consensus": LC.EXACT_CONSENSUS, "map_method": "none", "map_params": {}, "knn": 0}
+    spec.pop("map_feature_step")
+    part = np.asarray(LC.compute(spec, inputs)["partition"])
+    default = np.asarray(json.load(gzip.open(EXACT_DEFAULT, "rt"))["cl"])
+    assert np.array_equal(part < 0, default < 0)
+    assert adjusted_rand_score(default[default >= 0], part[default >= 0]) == 1.0

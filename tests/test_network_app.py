@@ -531,3 +531,48 @@ def test_the_website_password_variable_opens_a_page_without_asking(sealed, tmp_p
         assert w.open_network("pf").organism == "pf"
     finally:
         w.close()
+
+
+# ============================================================================ quick and exact re-cluster (2026-12-10)
+def test_bridge_offers_quick_and_exact_seed_runs(site):
+    from parascape import network_bridge as NB
+    root, live = site
+    info = json.loads(NB.NetworkBridge(NP.page("tg", str(root)), str(live)).info())
+    assert info["seeds"]["quick"] == 5 and info["seeds"]["exact"] == 500 and info["seeds"]["max"] == 10
+    assert info["paper"]["consensus"] == info["seeds"]["quick"]          # quick is the start setting
+
+
+def test_only_one_exact_run_at_a_time_and_it_stops(site, monkeypatch):
+    from parascape import network_bridge as NB
+    root, live = site
+    b = NB.NetworkBridge(NP.page("tg", str(root)), str(live))
+    msgs = []
+    b.failed.connect(lambda job, m: msgs.append(m))
+    real = LC.compute
+
+    def slow(spec, inputs, log=None, cancel=None):
+        for _ in range(500):
+            if cancel():
+                raise LC.Cancelled("stopped")
+            time.sleep(0.01)
+        return real(spec, inputs, log=log, cancel=cancel)
+    monkeypatch.setattr(LC, "compute", slow)
+    exact = {"spec": {"algorithm": "leiden_cpm", "consensus": LC.EXACT_CONSENSUS, "map_method": "none"}}
+    first = json.loads(b.compute(json.dumps(exact)))
+    second = json.loads(b.compute(json.dumps(exact)))
+    assert "job" in first and second.get("busy") and "already running" in second["error"]
+    b.cancel(first["job"])
+    assert b.wait(60) and msgs == ["Stopped."]
+    assert "job" in json.loads(b.compute(json.dumps({"spec": {"algorithm": "hdbscan", "map_method": "none"}})))
+    b.wait(60)
+
+
+def test_an_analysis_says_whether_it_is_a_quick_or_exact_re_cluster(site):
+    from parascape import network_bridge as NB
+    root, live = site
+    b = NB.NetworkBridge(NP.page("tg", str(root)), str(live))
+    done = []
+    b.finished.connect(lambda job, js: done.append(json.loads(js)))
+    b.compute(json.dumps({"spec": {"algorithm": "leiden_cpm", "map_method": "none"}}))
+    assert b.wait(120) and done[0]["run_label"] == "quick re-cluster (5 seeds)"
+    assert done[0]["summary"].startswith("Quick re-cluster (5 seeds), ")

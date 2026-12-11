@@ -73,7 +73,7 @@ def build_spec(request: dict, inputs: "LC.LiveInputs") -> tuple:
 def summary(spec: dict, meta: dict | None = None) -> str:
     """One line saying what an analysis is: method, settings, data left out and what came out."""
     alg = spec.get("algorithm", "")
-    words = [ALGORITHM_NAMES.get(alg, alg)]
+    words = [LC.run_label(spec).capitalize(), ALGORITHM_NAMES.get(alg, alg)]
     if "k" in spec:
         words.append(f"k {spec['k']}, resolution {spec['resolution']:g}")
     if "min_cluster_size" in spec:
@@ -141,7 +141,7 @@ def record(organism: str, name: str, spec: dict, request: dict, result: dict, ex
     return {"format": FORMAT, "id": uuid.uuid4().hex[:12], "name": str(name or summary(spec))[:120],
             "organism": organism, "created": datetime.datetime.now().isoformat(timespec="seconds"),
             "spec": spec, "selection": selection, "notes": list(notes),
-            "summary": summary(spec, meta), "map_summary": map_summary(spec),
+            "summary": summary(spec, meta), "map_summary": map_summary(spec), "run_label": LC.run_label(spec),
             "inputs": meta.get("inputs", {}), "runtime_s": meta.get("runtime_s", {}),
             "genes": [str(g) for g in page_ids], **{k: placed[k] for k in ("clustering", "map", "knn")}}
 

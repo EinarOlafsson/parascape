@@ -48,9 +48,14 @@ PAPER_RESULT = "/media/carruthers/mnt2/parascape/cluster_fig_v14/data/cluster_re
 #: 2026-12-10 (Einar): the page default is the same profile clustered as a 500-seed consensus (the paper's seed count
 #: since p1208c500; scripts/site/build_qc_sets.py '' set). The consensus only changes the partition, so the blocks /
 #: embedding checks still read PAPER_RESULT; paper_settings records the 500-seed partition of the page default.
-#: PAPER_SPEC keeps consensus 5: live_compute accepts at most 10 seeds (a 500-seed run takes ~7 min on 2 threads),
-#: so a live recompute with nothing removed is the 5-seed version of the page default, not the default itself.
+#: PAPER_SPEC keeps consensus 5 (the QUICK re-cluster, seconds); live_compute's EXACT re-cluster (500 seeds,
+#: ~7 min) with nothing removed reproduces the page default itself.
 PAGE_DEFAULT_CONSENSUS = 500
+#: the environment of the page default clustering (= scripts/site/build_qc_sets.py PAPER_ENV)
+PAGE_ENV = {"PARASCAPE_CACHE": "/media/carruthers/mnt1/parascape_data/data-0.0.13.1-hostslots",
+            "PARASCAPE_SELECT": "/media/carruthers/mnt2/parascape/infer_bench/cluster_all_select_curated_2026_12_01",
+            "PARASCAPE_DECISIONS": "/media/carruthers/mnt2/parascape/controls_curation/"
+                                   "contrast_reference_decisions_curated.tsv"}
 PAPER_DEFAULT_CLUSTERING = "/media/carruthers/mnt2/parascape/qc_sets/tg500/none/clustering.json.gz"
 DEFAULT_OUT = "/media/carruthers/mnt2/parascape/live_inputs"
 #: the paper map (cluster_fig_v14 provenance: E24 v14 best_map d_top50__UMAP__n_neighbors30_min_dist0.1)
@@ -140,7 +145,16 @@ def main(argv=None) -> int:
     # Einar 2026-12-05 "Export current data": the app computes on today's data; the paper result stays frozen
     # and the manifest records where the export differs from it. --require-paper restores the strict check.
     ap.add_argument("--require-paper", action="store_true")
+    # 2026-12-10 (Einar: quick + exact re-cluster): the exact re-cluster must reproduce the page default, so the
+    # export is made from the PAGE inputs (build_qc_sets.PAPER_ENV, the environment the page default clustering
+    # was computed in) unless --current-data asks for today's release data as on 2026-12-05
+    ap.add_argument("--current-data", action="store_true",
+                    help="export the current release data instead of the page inputs (then nothing reproduces the "
+                         "page default)")
     args = ap.parse_args(argv)
+    if not args.current_data:
+        for k, v in PAGE_ENV.items():
+            os.environ.setdefault(k, v)
     os.makedirs(args.out, exist_ok=True)
     log = lambda m: print(m, flush=True)  # noqa: E731
     t0 = time.time()

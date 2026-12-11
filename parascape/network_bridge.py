@@ -161,6 +161,9 @@ class NetworkBridge(QtCore.QObject):
             "map_params": {m: {k: [t if isinstance(t, str) else t.__name__, lo, hi, d] for k, (t, lo, hi, d) in p.items()}
                            for m, p in LC.MAP_PARAMS.items()},
             "graph_defaults": LC.GRAPH_DEFAULTS, "hdbscan_defaults": LC.HDBSCAN_DEFAULTS, "paper": self.paper_spec(inp),
+            # quick (default) and exact re-cluster (Einar 2026-12-10): exact = the seed count of the page default
+            "seeds": {"quick": LC.QUICK_CONSENSUS, "exact": LC.EXACT_CONSENSUS, "max": LC.MAX_CONSENSUS,
+                      "default": (inp.manifest.get("paper_settings") or {}).get("consensus")},
             "thresholds": ({k: v for k, v in inp.gene_thresholds().items() if k in LC.GENE_THRESHOLD_KEYS}
                            if inp.gene_stats is not None else None),
             "studies": [{"study": r.study, "name": r.study_name, "accession": r.accession or "",
@@ -178,8 +181,12 @@ class NetworkBridge(QtCore.QObject):
             spec, notes = SA.build_spec(request, inp)
         except Exception as error:
             return json.dumps({"error": str(error)})
+        exact = spec.get("consensus") == LC.EXACT_CONSENSUS
+        if exact and any(j.get("exact") for j in self._jobs.values()):
+            return json.dumps({"error": "An exact re-cluster is already running here; wait for it or stop it first.",
+                               "busy": True})
         job = uuid.uuid4().hex[:10]
-        state = {"cancel": False}
+        state = {"cancel": False, "exact": exact}
         self._jobs[job] = state
 
         def run():
