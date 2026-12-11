@@ -17,6 +17,10 @@ Two things the first version did not do:
   the reference (`phylo_distance` of the context table). It is computed on the CONTEXT rows rather
   than the per-gene labels, because a gene measured both here and elsewhere has an orthology context
   but a direct label, and those contexts are most of the evidence there is to check.
+- **Per context** (item 134, 2026-12-11): the same agreement on the context rows grouped by
+  distance class (every evidence type, so the reference strain is a row of its own), by strain and by
+  stage, each group beside its own shuffled baseline; written to
+  `tables/compartment_vs_hyperlopit_by_context.tsv` (groups of 5 rows or more are printed).
 - **A baseline.** An agreement rate means nothing without the rate the same comparison gives when
   the labels are shuffled: with a handful of large niches, guessing agrees often. The shuffled rate
   is computed over the same genes (`SHUFFLES` permutations, fixed seed) and printed beside the real
@@ -157,6 +161,53 @@ def by_distance(work: Path, nodes: pd.DataFrame, organism: str) -> dict:
     return out
 
 
+def context_agreement(contexts: pd.DataFrame, nodes: pd.DataFrame, organism: str, by: str,
+                      shuffles: int = SHUFFLES) -> pd.DataFrame:
+    """Organelle-level agreement of the CONTEXT rows (one per gene, species, strain and stage), grouped by `by`.
+
+    Item 134, 2026-12-11: once each finding carries the strain and stage its paper used, the question is
+    whether the paper labels agree with the map equally in every context -- in the reference strain
+    and in another, in one lineage and another, in the tachyzoite and the bradyzoite. Each group is
+    reported beside the same comparison with its labels shuffled among its own genes (`shuffles`
+    permutations, fixed seed), because a group of a few large compartments agrees often by chance.
+    `nodes` has `gene_id` and `hyperlopit`.
+    """
+    c = contexts[contexts["lit_compartment"].astype(str).ne("")]
+    t = c.merge(nodes, on="gene_id", how="inner")
+    t = t[t["hyperlopit"].notna() & t["hyperlopit"].astype(str).ne("unassigned")]
+    rows = []
+    for value, part in t.groupby(by, dropna=False):
+        same = [same_organelle(a, b, organism) for a, b in zip(part["lit_compartment"], part["hyperlopit"])]
+        null = shuffled_rate(part["lit_compartment"].to_numpy(), part["hyperlopit"].to_numpy(), organism,
+                             shuffles=shuffles)
+        rows.append({by: value, "contexts": len(part), "genes": int(part["gene_id"].nunique()),
+                     "same_organelle": int(sum(same)),
+                     "same_organelle_percent": round(100 * sum(same) / len(part), 1),
+                     "same_organelle_percent_shuffled": null["same_organelle"],
+                     "orthology_weight": float(part["orthology_weight"].max()) if "orthology_weight" in part else None})
+    return pd.DataFrame(rows)
+
+
+def _by_context(work: Path, nodes: pd.DataFrame, organism: str) -> dict:
+    """`context_agreement` by distance class (all evidence types), by strain and by stage; also written as TSV."""
+    path = work / "tables" / "literature_gene_contexts.parquet"
+    if not path.exists():
+        return {}
+    c = pd.read_parquet(path)
+    out, frames = {}, []
+    for by in ("phylo_distance", "strain", "stage"):
+        if by not in c:
+            continue
+        a = context_agreement(c, nodes, organism, by)
+        frames.append(a.rename(columns={by: "value"}).assign(grouped_by=by))
+        out[by] = {str(r["value"] if "value" in r else r[by]): {k: r[k] for k in ("contexts", "same_organelle_percent",
+                                                                                 "same_organelle_percent_shuffled")}
+                   for r in a.rename(columns={by: "value"}).to_dict("records") if r["contexts"] >= 5}
+    if frames:
+        pd.concat(frames).to_csv(work / "tables" / "compartment_vs_hyperlopit_by_context.tsv", sep="\t", index=False)
+    return out
+
+
 def main(argv=None) -> int:
     """Compare and write the table."""
     args = sys.argv[1:] if argv is None else argv
@@ -206,6 +257,7 @@ def main(argv=None) -> int:
            "by_evidence": {kind: rates(part) for kind, part in both.groupby("lit_evidence_type")},
            "orthology_by_distance": by_distance(
                work, nodes.rename(columns={column: "hyperlopit"}), organism),
+           "by_context": _by_context(work, nodes.rename(columns={column: "hyperlopit"}), organism),
            "papers_only": int((t["hyperlopit"] == "unassigned").sum()),
            "commonest_disagreements": {f"{a} | {b}": int(n) for (a, b), n in pairs.items()}}
     print(json.dumps(out, indent=1))

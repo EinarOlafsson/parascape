@@ -28,13 +28,28 @@ taken into account. And for Plasmodium, so should species." So every finding car
 the strain and the life-cycle stage it was measured in, contexts are never merged, and a gene with
 different results in different contexts keeps a row per context in `contexts()`.
 
+Where the context comes from (Einar, 2026-12-11: "Why are you looking at the abstract? You should
+look at the accession database metadata ... And if it is not there it should be in the methods
+section"). Abstracts name a strain in a few percent of papers, so a context stage reads, per paper,
+the deposits linked to it (GEO sample characteristics, SRA/BioSample attributes, PRIDE projects whose
+publication is that paper) and then the Methods of its full text (PMC), and records on each finding
+`strain_source` / `stage_source` / `species_source` (`accession: <ids>`, `methods: <PMCID>`,
+`abstract`, `unspecified`) and `strain_rule` (how a paper's strains were attached to this finding:
+`named in finding`, `only strain in paper`, `paper strain set` written "A|B", ...). The per-paper
+table is `paper_contexts.parquet` in each work folder (`scripts/literature_affinage/stage4_*`).
+
 `evidence_type` says how the finding reaches the gene it is filed under:
 
-- `direct` -- measured in the reference species, in any laboratory strain of it;
+- `direct` -- measured in the reference strain of the reference species: 3D7 for *P. falciparum*,
+  ME49 for Toxoplasma. Einar counts another strain of the same species as orthology (2026-12-11,
+  "every strain separate"), weighted high and ranked closer than any other species: NF54, the
+  parent of 3D7, 0.95 and every other falciparum line or isolate 0.9; another type II Toxoplasma
+  strain 0.95 and type I, III or atypical 0.9 (`phylo_distance`);
 - `orthology` -- measured on another species' orthologue, which Einar asked to be treated as a kind
   of orthology transfer (2026-12-10). It is a claim about the orthologue, so it is its own
   provenance group in the label catalogue and the benchmark, never pooled with the direct labels;
-- `unspecified` -- the abstract does not say, and nothing is guessed.
+- `unspecified` -- no source says (for Toxoplasma: no source names the strain), and nothing is
+  guessed.
 
 An orthology-transferred label also records WHERE it came from and how far that is (Einar,
 2026-12-10: "the closer the species is the more weight the orthology has"): `lit_source_species`,

@@ -25,9 +25,11 @@ audit.py. Outputs in <work>/tables/:
 
 Every finding carries its context and an `evidence_type`:
 
-- `direct`: measured in the reference species, any laboratory strain of it. For Plasmodium the
-  reference is *P. falciparum* and 3D7, NF54, Dd2, D10, K1 and the rest are lab lines of that
-  species, so they are direct and the strain stays in its own column. A *falciparum* sequence
+- `direct`: measured in the reference STRAIN of the reference species: 3D7 for *P. falciparum*, ME49
+  for *T. gondii* (Einar, 2026-12-11: "every strain separate"; until then every falciparum lab line
+  was direct). Another line of the same species (NF54, Dd2, HB3, field isolates; RH, PRU, VEG) is
+  `orthology` with a high weight, ranked closest of all (see `PF_STRAIN_ORDER`, `TOXO_STRAIN_ORDER`),
+  and a finding whose strain no source states is `unspecified`. A *falciparum* sequence
   expressed in another Plasmodium (a transgenic complementation line) is direct too: the protein
   measured is the *falciparum* protein.
 - `orthology`: measured on another species' orthologue (*P. berghei*, *yoelii*, *knowlesi*,
@@ -37,7 +39,40 @@ Every finding carries its context and an `evidence_type`:
   (`parascape.label_catalogue`, evidence `ORTHOLOGY_PAPERS`), never mixed with direct ones.
 - `unspecified`: the abstract does not say which species, and nothing is guessed.
 
-Toxoplasma findings record no strain, so their strain is `unspecified` and they are `direct`.
+WHERE THE CONTEXT COMES FROM (Einar, 2026-12-11: "Why are you looking at the abstract? You should
+look at the accession database metadata ... And if it is not there it should be in the methods
+section"). The readers saw abstracts only, which name a strain in a few percent of papers. Stage 4
+(`stage4_context_fetch.py`, `stage4_context_extract.py`) reads, per paper, the deposits linked to it
+(GEO, SRA/BioSample, PRIDE) and then the Methods of its full text, and writes
+`tables/paper_contexts.parquet`. Here each finding takes (`resolve_context`):
+
+- species: the reader's (abstract) value; when that is missing, the paper's species;
+- strain, by the first rule that applies, recorded in `strain_rule`:
+  1. `named in finding`: the finding's own text names one of the paper's strains;
+  2. `abstract, in paper set`: the reader's abstract strain, when the paper's set contains it;
+  3. `abstract only`: the reader's strain when the paper has no set; `abstract, not in paper set`
+     when the two disagree (the abstract speaks about this finding, the set about the whole paper);
+  4. `only strain in paper`: the paper names one strain of the finding's species;
+  5. `paper strain set`: several, written "A|B" (most mentioned first), because the text does not
+     say which experiment used which;
+  6. `unspecified`.
+  `strain_source` is `accession: <ids>`, `methods: <PMCID>`, `abstract` or `unspecified`;
+- stage: the reader's (abstract) value, which speaks about the finding; else the paper's stages,
+  with `stage_source` saying from where.
+
+Toxoplasma strains, Einar 2026-12-11: "Toxo cross-strain counts as orthology, but rank strains of the
+same species as closest". The reference is the genome strain ME49 (type II), so ME49 and its
+derivatives are `direct`; every other strain is `orthology`, classed by LINEAGE, the population
+structure of the species: the three clonal lineages I, II and III of Europe and North America (Howe &
+Sibley, J Infect Dis 1995; Sibley & Ajioka, Annu Rev Microbiol 2008, PMID 18338467) and the atypical
+isolates of haplogroups 4-16 (Su et al., PNAS 2012, PMID 22431627). The classes, closest first: same
+strain (ME49); same lineage (type II: PRU, PLK, ...); another lineage (type I, type III or atypical;
+not ordered among themselves, because the published trees do not put I, III and the atypical
+haplogroups at one agreed distance from II); a strain whose lineage the strain table does not place
+(`parascape.strain_labels.UNPLACED_STRAINS`) sits with them. All of these are closer than any other
+species. A finding whose strain is a set takes its FARTHEST member's class (cautious, as elsewhere).
+A Toxoplasma finding whose strain no source states is `unspecified`: without the strain it cannot be
+called measured in the reference strain.
 
 Beside the evidence type, three columns say WHERE a transferred label came from and how far that is
 (Einar, 2026-12-10: "the closer the species is the more weight the orthology has"):
@@ -59,6 +94,7 @@ attention depth) is excluded when scoring these labels.
 from __future__ import annotations
 
 import json
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -67,6 +103,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).parent))
 import audit as A  # noqa: E402
+import stage4_context_extract as X  # noqa: E402
 
 SOURCE_GROUP = "literature_affinage"
 #: Kinds of finding that show where a protein is: imaging or fractionation, and secretion to the PV,
@@ -127,6 +164,122 @@ DISTANCE_CLASSES = {
 ORTHOLOGY_WEIGHT = {SAME: 1.0, SUBGENUS: 0.8, PRIMATE: 0.6, RODENT: 0.4, OUTSIDE: 0.2,
                     UNKNOWN_DISTANCE: 0.2}
 
+#: Toxoplasma strain classes (module docstring): within the species, so all above the 0.8 of the
+#: closest other genus. Ordered, not calibrated, like the species classes.
+TOXO_REFERENCE_STRAIN = "ME49"
+SAME_STRAIN, SAME_LINEAGE, OTHER_LINEAGE, LINEAGE_NOT_PLACED, STRAIN_UNKNOWN = (
+    "same strain (ME49 reference)", "same lineage (type II)",
+    "other T. gondii lineage (type I, III or atypical)", "T. gondii, lineage not placed",
+    "T. gondii, strain not stated")
+ORTHOLOGY_WEIGHT.update({SAME_STRAIN: 1.0, SAME_LINEAGE: 0.95, OTHER_LINEAGE: 0.9,
+                         LINEAGE_NOT_PLACED: 0.9, STRAIN_UNKNOWN: 0.9})
+#: The order of the Toxoplasma strain classes, closest first.
+TOXO_STRAIN_ORDER = (SAME_STRAIN, SAME_LINEAGE, OTHER_LINEAGE, LINEAGE_NOT_PLACED, STRAIN_UNKNOWN)
+
+
+def strain_class(strains: list[str]) -> str:
+    """The distance class of a Toxoplasma strain set: its farthest member's."""
+    if not strains:
+        return STRAIN_UNKNOWN
+    classes = []
+    for s in strains:
+        lin = X.lineage(s)
+        classes.append(SAME_STRAIN if s == TOXO_REFERENCE_STRAIN else SAME_LINEAGE if lin == "II"
+                       else OTHER_LINEAGE if lin else LINEAGE_NOT_PLACED)
+    return max(classes, key=TOXO_STRAIN_ORDER.index)
+
+
+#: P. falciparum lines (Einar, 2026-12-11: "every strain separate"). The reference genome is 3D7, a
+#: clone of NF54 (Walliker et al., Science 1987, PMID 3299700), so NF54 and its lines rank next; every
+#: other laboratory line or field isolate (Dd2, W2, HB3, 7G8, K1, Cam3.II, ...) is one class after
+#: them. Those are not ordered among themselves: they come from different continents and decades and
+#: no single published distance to 3D7 is agreed for them, so only the order 3D7 > NF54 > the rest is
+#: claimed. All are closer than any other species (0.8 and below).
+PF_REFERENCE_STRAIN, PF_PARENT_STRAIN = "3D7", "NF54"
+PF_SAME_STRAIN, PF_PARENT, PF_OTHER_LINE, PF_STRAIN_UNKNOWN = (
+    "same line (3D7 reference)", "parent line (NF54)", "other P. falciparum line or isolate",
+    "P. falciparum, line not stated")
+ORTHOLOGY_WEIGHT.update({PF_SAME_STRAIN: 1.0, PF_PARENT: 0.95, PF_OTHER_LINE: 0.9, PF_STRAIN_UNKNOWN: 0.9})
+PF_STRAIN_ORDER = (PF_SAME_STRAIN, PF_PARENT, PF_OTHER_LINE, PF_STRAIN_UNKNOWN)
+
+
+def pf_strain_class(strains: list[str]) -> str:
+    """The distance class of a P. falciparum line set: its farthest member's."""
+    if not strains:
+        return PF_STRAIN_UNKNOWN
+    classes = [PF_SAME_STRAIN if s == PF_REFERENCE_STRAIN else PF_PARENT if s == PF_PARENT_STRAIN
+               else PF_OTHER_LINE for s in strains]
+    return max(classes, key=PF_STRAIN_ORDER.index)
+
+
+def _split(value) -> list[str]:
+    text = str(value or "").strip()
+    if not text or text == UNSPECIFIED:
+        return []
+    return [v.strip() for v in re.split(r"\s*\|\s*", text) if v.strip()]
+
+
+def resolve_context(r: dict, paper: dict | None, organism: str) -> dict:
+    """Species, strain and stage of one finding from the reader's abstract values and the paper's context.
+
+    The rules and their order are in the module docstring; every value says where it came from.
+    """
+    paper = paper or {}
+    reference = REFERENCE_SPECIES[organism]
+    out = {"species_abstract": str(r.get("species") or ""), "strain_abstract": str(r.get("strain") or ""),
+           "stage_abstract": str(r.get("stage") or "")}
+    # species
+    species = str(r.get("species") or "").strip()
+    paper_species = _split(paper.get("species"))
+    if species and "species not stated" not in species.lower():
+        out["species_source"] = "abstract"
+    elif organism == "toxo" and not species:
+        species, out["species_source"] = reference, "corpus (T. gondii throughout)"
+    elif len(paper_species) == 1:
+        species, out["species_source"] = paper_species[0], paper.get("species_source", "")
+    else:
+        out["species_source"] = UNSPECIFIED
+    out["species"] = species
+    # strain: the paper's strains of the species this finding was measured in
+    of = dict(kv.split("=", 1) for kv in _split(paper.get("strain_species")) if "=" in kv)
+    measured = species.split("expressing", 1)[0] if species else reference
+    candidates = [s for s in _split(paper.get("strains"))
+                  if of.get(s, reference).split(". ")[-1].lower() in measured.lower()
+                  or (not species and of.get(s) == reference)]
+    paper_source = paper.get("source", UNSPECIFIED) or UNSPECIFIED
+    text = f"{r.get('finding') or ''} {r.get('method') or ''}"
+    named = [n for n in dict.fromkeys(n for n, _, _ in X.strain_mentions(text, organism)) if n in candidates]
+    reader = str(r.get("strain") or "").strip()
+    reader_set = list(dict.fromkeys(n for n, _, _ in X.strain_mentions(reader, organism, field_context=True))) \
+        if reader and reader != UNSPECIFIED else []
+    if reader and reader != UNSPECIFIED and not reader_set:
+        reader_set = [reader]
+    if named:
+        strains, rule, source = named, "named in finding", paper_source
+    elif reader_set and candidates and set(reader_set) <= set(candidates):
+        strains, rule, source = reader_set, "abstract, in paper set", paper_source
+    elif reader_set:
+        strains, source = reader_set, "abstract"
+        rule = "abstract only" if not candidates else "abstract, not in paper set"
+    elif len(candidates) == 1:
+        strains, rule, source = candidates, "only strain in paper", paper_source
+    elif candidates:
+        strains, rule, source = sorted(candidates), "paper strain set", paper_source
+    else:
+        strains, rule, source = [], UNSPECIFIED, UNSPECIFIED
+    out.update(strain="|".join(strains) or UNSPECIFIED, strain_rule=rule, strain_source=source)
+    # stage
+    stage = str(r.get("stage") or "").strip()
+    if stage and stage != UNSPECIFIED:
+        out.update(stage=stage, stage_source="abstract")
+    elif _split(paper.get("stages")):
+        out.update(stage="|".join(_split(paper.get("stages"))), stage_source=paper.get("stage_source", ""))
+    else:
+        out.update(stage=UNSPECIFIED, stage_source=UNSPECIFIED)
+    if organism == "toxo":
+        out["lineage"] = "|".join(sorted({X.lineage(s) or "not placed" for s in strains})) or UNSPECIFIED
+    return out
+
 
 def distance_class(species: str, organism: str) -> str:
     """The ordered distance class of the species a finding was measured in."""
@@ -146,24 +299,28 @@ def distance_class(species: str, organism: str) -> str:
 DUPLICATE_ABSTRACTS = (("41256475", "41309594"), ("41415367", "42144948"))
 
 
-def context(r: dict, organism: str) -> dict:
-    """Species, strain, stage and evidence type of one finding.
+def context(r: dict, organism: str, paper: dict | None = None) -> dict:
+    """Species, strain, stage and evidence type of one finding, with where each came from.
 
     A reader wrote the species as the abstract gave it, so the field holds a few compound values
     ("P. falciparum; P. berghei", a transgenic line, a strain name written in the species field).
     They are read here, once, rather than left for every consumer to parse.
     """
     reference = REFERENCE_SPECIES[organism]
-    raw = str(r.get("species") or "").strip()
-    strain = str(r.get("strain") or "").strip() or UNSPECIFIED
-    stage = str(r.get("stage") or "").strip() or UNSPECIFIED
+    resolved = resolve_context(r, paper, organism)
+    raw = str(resolved["species"] or "").strip()
+    strain = resolved["strain"]
+    stage = resolved["stage"]
     if not raw:
         # The Toxoplasma readers never wrote a species: the whole corpus is T. gondii.
         species, evidence = (reference, DIRECT) if organism == "toxo" else (UNSPECIFIED, "unspecified")
     elif raw.lower() in {"3d7", "nf54"}:
         # A strain written in the species field: still the reference species.
         species, evidence = reference, DIRECT
-        strain = raw if strain == UNSPECIFIED else strain
+        if strain == UNSPECIFIED:
+            strain = raw.upper()
+            resolved.update(strain=strain, strain_rule="abstract (written in the species field)",
+                            strain_source="abstract")
     elif "species not stated" in raw.lower():
         species, evidence = UNSPECIFIED, "unspecified"
     else:
@@ -179,7 +336,17 @@ def context(r: dict, organism: str) -> dict:
         tail = raw.split("expressing", 1)[1].strip(" )")
         measured = reference if reference.lower() in tail.lower() else tail
     distance = SAME if evidence == DIRECT else distance_class(measured, organism)
-    return {"species": species, "strain": strain, "stage": stage, "evidence_type": evidence,
+    if organism == "toxo" and species == reference:
+        # Cross-strain is orthology for Toxoplasma (Einar, 2026-12-11), ranked by lineage.
+        distance = strain_class(_split(strain))
+        evidence = DIRECT if distance == SAME_STRAIN else "unspecified" if distance == STRAIN_UNKNOWN else ORTHOLOGY
+    elif organism == "pf" and species == reference:
+        # The same for falciparum lines (Einar, 2026-12-11: "every strain separate"). A falciparum
+        # sequence carried in another species (a transgenic line) keeps the species rule above.
+        distance = pf_strain_class(_split(strain))
+        evidence = DIRECT if distance == PF_SAME_STRAIN else "unspecified" if distance == PF_STRAIN_UNKNOWN \
+            else ORTHOLOGY
+    return {**resolved, "species": species, "strain": strain, "stage": stage, "evidence_type": evidence,
             "source_species": measured, "phylo_distance": distance,
             "orthology_weight": ORTHOLOGY_WEIGHT[distance]}
 
@@ -216,6 +383,8 @@ def load(work: Path, organism: str = "toxo") -> tuple[pd.DataFrame, pd.DataFrame
     excl = pd.read_csv(work / "exclusions.tsv", sep="\t", dtype=str) if (work / "exclusions.tsv").exists() \
         else pd.DataFrame(columns=["pmid", "gene_id"])
     excluded = set(zip(excl.pmid, excl.gene_id))
+    pc = work / "tables" / "paper_contexts.parquet"
+    paper_ctx = pd.read_parquet(pc).set_index("pmid").to_dict("index") if pc.exists() else {}
     rows, doubts = [], []
     for f in A.findings_files(work):
         fails = checks[checks.batch == f.stem].set_index("line").fails.to_dict()
@@ -235,7 +404,7 @@ def load(work: Path, organism: str = "toxo") -> tuple[pd.DataFrame, pd.DataFrame
                          "named_in_abstract": "A7" not in why,
                          "year": int(str(p["year"])[:4]) if str(p["year"])[:4].isdigit() else None,
                          "journal": p["journal"], "batch": f.stem, "source_group": SOURCE_GROUP,
-                         **context(r, organism)})
+                         **context(r, organism, paper_ctx.get(str(r["pmid"])))})
         d = f.with_suffix(".doubts.jsonl")
         if d.exists():
             doubts += [{**json.loads(l), "batch": f.stem} for l in open(d) if l.strip()]

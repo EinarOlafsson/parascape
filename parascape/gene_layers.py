@@ -24,6 +24,9 @@ UNSPECIFIED = "unspecified"
 #: Said in front of a finding that was not measured in this species: the finding is real, and it is a
 #: finding about the orthologue.
 ORTHOLOGY_LEAD = "In another species"
+#: The same for a Toxoplasma finding measured in another strain than the reference ME49 (Einar,
+#: 2026-12-11: cross-strain counts as orthology, weighted high): same species, another strain.
+STRAIN_LEAD = "In another strain"
 
 
 #: The order kinds of finding are read in: where it is, what it does, what loses it, what it binds.
@@ -97,7 +100,8 @@ def observed_lines(gene: str, findings: pd.DataFrame | None = None, per_kind: in
             refuted = str(getattr(r, "status", "")) == "refuted"
             lead = "<b>Ruled out:</b> " if refuted else ""
             if str(getattr(r, "evidence_type", "direct")) == "orthology":
-                lead += f"<b>{ORTHOLOGY_LEAD}:</b> "
+                other_strain = str(getattr(r, "source_species", "")) == "T. gondii"
+                lead += f"<b>{STRAIN_LEAD if other_strain else ORTHOLOGY_LEAD}:</b> "
             year = _year(getattr(r, "year", None))
             where = context_phrase(r)
             items.append(f"{lead}{escape(str(r.finding))} <span style='color:#999'>"

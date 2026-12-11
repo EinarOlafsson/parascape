@@ -173,8 +173,10 @@ def literature_labels(nodes: pd.DataFrame) -> dict:
     """Compartment and host-facing from the literature findings, in the label format.
 
     Labels are trained and scored WITHIN an evidence type (Einar, item 134, 2026-12-10). A label
-    whose only finding was measured on another species' orthologue is a claim about the orthologue,
-    so it is a label of its own -- `compartment (papers, another species)` -- and is emitted only
+    whose only finding was measured on another species' orthologue, or for Toxoplasma in another strain
+    than the reference ME49 (Einar, 2026-12-11: cross-strain is orthology, weighted high), is a claim
+    about that orthologue or strain,
+    so it is a label of its own -- `compartment (papers, another strain or species)` -- and is emitted only
     when enough genes carry it to score. Pooling the two would let one species' localisation be
     graded as another's and would read as though it had been measured here.
     """
@@ -198,7 +200,7 @@ def literature_labels(nodes: pd.DataFrame) -> dict:
            "host-facing (papers)": (hf, "binary", [])}
     other = big_enough(transferred)
     if other.notna().sum() >= MIN_CLASS:
-        out["compartment (papers, another species)"] = (other.to_numpy(object), "categorical", ["__place__"])
+        out["compartment (papers, another strain or species)"] = (other.to_numpy(object), "categorical", ["__place__"])
     return out
 
 

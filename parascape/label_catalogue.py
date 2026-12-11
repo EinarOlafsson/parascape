@@ -17,7 +17,8 @@ Evidence types:
   claim about the ortholog, not about the Toxoplasma protein; never mixed with observed labels;
 - **read from papers** - experimental findings read from Toxoplasma papers by the literature run;
 - **read from papers, another species** - the same reading, but the experiment was done on another
-  species' orthologue of the gene. Einar, 2026-12-10: "you can treat cross species and cross strain
+  species' orthologue of the gene, or (Toxoplasma) in another strain than the reference ME49; its
+  label is `compartment (papers, another strain or species)`. Einar, 2026-12-10: "you can treat cross species and cross strain
   labels as a type of orthology", so these are a provenance group of their own: the finding is
   trusted as a finding, and is still a claim about the orthologue. Mixing it with the direct
   readings would let one species' biology be scored as another's, which is the whole point of
@@ -98,14 +99,15 @@ ENTRIES: dict = {
         made=("Compartment found experimentally in single-gene papers (place findings only); genes with "
               "several compartments are unlabelled; classes under 10 genes dropped."),
         left_out="the whole place view and every lopit column"),
-    "compartment (papers, another species)": dict(
-        evidence=ORTHOLOGY_PAPERS, sources=("literature_affinage_pf",),
+    "compartment (papers, another strain or species)": dict(
+        evidence=ORTHOLOGY_PAPERS, sources=("literature_affinage", "literature_affinage_pf"),
         column="lit_compartment where lit_evidence_type == 'orthology'",
         made=("The same reading as `compartment (papers)`, for the genes whose only place finding was "
-              "measured on another Plasmodium or Toxoplasma orthologue (`evidence_type` of "
-              "`literature_findings.parquet`). Its own group, never pooled with the direct labels: at "
-              "2026-12-10 it is 14 genes on the falciparum arm and none on the Toxoplasma one, which "
-              "is far too few to score and is carried so that the provenance is recorded rather than "
+              "measured on another Plasmodium or Toxoplasma orthologue, or, on the Toxoplasma arm, in "
+              "another strain than the reference ME49 (Einar, 2026-12-11: cross-strain is orthology, "
+              "weighted 0.95 for type II and 0.9 for other lineages) -- `evidence_type` of "
+              "`literature_findings.parquet`, strain read from the paper's deposits or Methods. Its own "
+              "group, never pooled with the direct labels, so the provenance is recorded rather than "
               "quietly folded in."),
         left_out="the whole place view and every lopit column"),
     "host-facing (papers)": dict(

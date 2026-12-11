@@ -33,11 +33,26 @@ def test_every_finding_carries_the_context_it_was_measured_in():
         for field in ("species", "strain", "stage", "evidence_type"):
             assert f[field].astype(str).str.strip().ne("").all(), (organism, field)
         assert set(f.evidence_type) <= {"direct", "orthology", "unspecified"}
-    # Toxoplasma abstracts record no strain, and nothing is guessed from them.
-    assert (L.findings(organism="Tg").strain == "unspecified").all()
-    # Every falciparum lab strain is the reference species, so a strain never makes a finding orthology.
+    # Item 134, 2026-12-11: the strain comes from the paper's deposits or Methods (or its abstract), and
+    # every value says where it came from; a strain with no source is never written.
+    for organism in ("Tg", "Pf"):
+        f = L.findings(organism=organism)
+        named = f[f.strain != "unspecified"]
+        assert len(named) > 0.3 * len(f), organism
+        assert named.strain_source.ne("unspecified").all() and named.strain_rule.ne("unspecified").all()
+        assert (f[f.strain == "unspecified"].strain_source == "unspecified").all()
+    # Toxoplasma: only the reference strain is direct; another strain is orthology; no strain, unspecified.
+    tg = L.findings(organism="Tg")
+    assert (tg[tg.evidence_type == "direct"].strain == "ME49").all()
+    assert (tg[tg.strain == "unspecified"].evidence_type == "unspecified").all()
+    assert (tg[tg.strain.isin(["RH", "PRU", "VEG", "GT1"])].evidence_type == "orthology").all()
+    # Every strain separate (Einar, 2026-12-11): only 3D7 is direct on the falciparum arm.
     pf = L.findings(organism="Pf")
-    assert (pf[pf.species == "P. falciparum"].evidence_type == "direct").all()
+    # (a falciparum sequence carried in another species, or a finding the abstract gives for two species,
+    # keeps the species rule.)
+    direct = pf[pf.evidence_type == "direct"]
+    assert (direct.strain.eq("3D7") | direct.species.str.contains("expressing|;")).all()
+    assert (pf[pf.strain.isin(["NF54", "Dd2", "HB3"])].evidence_type == "orthology").all()
     assert (pf[pf.species == "P. berghei"].evidence_type == "orthology").all()
 
 
@@ -132,6 +147,51 @@ def test_a_transferred_label_records_the_species_it_came_from_and_how_far_that_i
     # A falciparum sequence carried in a rodent parasite is a measurement of the falciparum protein.
     transgenic = f[f.species.str.contains("expressing P. falciparum")]
     assert len(transgenic) and (transgenic.evidence_type == "direct").all()
+
+
+def test_toxoplasma_strains_are_ranked_by_lineage_and_closer_than_any_other_species():
+    """Einar, 2026-12-11: cross-strain is orthology, but strains of the same species rank closest."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "stage3_tables", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                      "scripts", "literature_affinage", "stage3_tables.py"))
+    S3 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(S3)
+    assert S3.strain_class(["ME49"]) == S3.SAME_STRAIN
+    assert S3.strain_class(["PRU"]) == S3.SAME_LINEAGE
+    assert S3.strain_class(["RH"]) == S3.OTHER_LINEAGE
+    assert S3.strain_class(["VEG"]) == S3.OTHER_LINEAGE
+    # A set takes its farthest member, and no strain is the cautious class.
+    assert S3.strain_class(["ME49", "RH"]) == S3.OTHER_LINEAGE
+    assert S3.strain_class([]) == S3.STRAIN_UNKNOWN
+    w = S3.ORTHOLOGY_WEIGHT
+    assert w[S3.SAME_STRAIN] > w[S3.SAME_LINEAGE] > w[S3.OTHER_LINEAGE] > w[S3.SUBGENUS]
+    # The falciparum lines: 3D7 the reference, NF54 its parent, then every other line.
+    assert S3.pf_strain_class(["3D7"]) == S3.PF_SAME_STRAIN
+    assert S3.pf_strain_class(["NF54"]) == S3.PF_PARENT
+    assert S3.pf_strain_class(["3D7", "Dd2"]) == S3.PF_OTHER_LINE
+    assert w[S3.PF_SAME_STRAIN] > w[S3.PF_PARENT] > w[S3.PF_OTHER_LINE] > w[S3.SUBGENUS]
+
+
+def test_the_context_patterns_skip_search_databases_and_keep_derivatives():
+    """A proteomics deposit searches "ME49" whatever it grew; RHΔku80 is RH."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "stage4_context_extract", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                               "scripts", "literature_affinage", "stage4_context_extract.py"))
+    X = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(X)
+    names = lambda text, org="toxo": [n for n, _, _ in X.strain_mentions(text, org)]  # noqa: E731
+    assert names("RHΔku80 parasites were grown in HFF") == ["RH"]
+    assert names("PruΔku80Δhxgprt tachyzoites") == ["PRU"]
+    assert names("searched against the ToxoDB ME49 protein database") == []
+    assert names("against the T. gondii GT1 genome (release 68)") == []
+    assert names("TGME49_227280") == []
+    # Short names need the parasite in view; Plasmodium names are not read in Toxoplasma text.
+    assert names("the CTG codon") == [] and names("type III CTG strain") == ["CTG"]
+    assert names("PfRH5 binds basigin") == []
+    assert names("3D7 and Dd2 parasites", "pf") == ["3D7", "Dd2"]
+    assert names("P. berghei ANKA", "pf") == ["ANKA"]
 
 
 def test_the_weight_is_recorded_and_applied_nowhere():
