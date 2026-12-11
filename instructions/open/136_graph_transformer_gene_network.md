@@ -1,0 +1,10 @@
+# 136 Machine learning for gene annotation: graph transformer over the T. gondii gene network, multi-task
+Einar 2026-12-11, asked to propose ML strategies (label catalogue as ground truth, annotation as classification). He chose: the recommended staged set, PLUS the multi-task model, PLUS graph learning first, and: "I want to test using a graph transformer to learn the toxoplasma gene network so it can do inference".
+UNDERSTOOD AS: build and benchmark a graph transformer that learns the T. gondii gene network (genes = nodes with all feature views incl. ESM-2/structure; the 13 edge layers as typed edges) and predicts all label types jointly (compartment multi-class, complex/pathway/function/host-facing binary, positive-unlabelled aware), trained on direct-evidence labels only (orthology labels separate, item 134), with the circularity exclusions. Graph learning first: label propagation baseline, then the graph transformer; per-label gradient boosting / logistic as the non-graph baseline; Infer as the incumbent; stacking only if parts add; cross-species later. Everything scored on the same splits: gene-family/orthogroup split, held-out 1,626 genes, dated-forward (E21), shuffled-label floor; AUPRC, calibration error, FDR at certainty. Kept only where it beats Infer and the floor. Fitness-specific work is item 135 (its co-fitness v2 layer feeds in here).
+Prior design to look for: ToxoNet v2 ARCHITECTURE_V2.md (July 2026, multi-task graph transformer, observed labels only; likely on the Home machine - ask "(home) spacr master" if needed).
+STATE 2026-12-11: started.
+- [ ] graph + features + labels dataset (one ParaScape module), leakage audit
+- [ ] baselines: Infer, label propagation per edge layer / weighted union, per-label boosted trees + logistic
+- [ ] graph transformer v1 (typed edges, multi-task heads, PU loss), GPU via sched behind spaCR
+- [ ] benchmark + calibration + ablations (edge layers, feature views)
+- [ ] figure; calls into Infer/gene card only where it wins
