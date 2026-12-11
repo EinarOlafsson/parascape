@@ -6,7 +6,7 @@ STATE 2026-12-10: literature run 132 readers now record species/strain/stage on 
 - [x] schema: context columns on every label table; orthologue mapping for non-falciparum species -- DONE for the literature tables (species/strain/stage/evidence_type/source_species/phylo_distance/orthology_weight on every finding, a literature_gene_contexts table per arm, lit_* context columns on the gene labels); the other label tables still to do
 - [x] gene card / information slots: per-context display -- gene_layers.observed_lines says the context of every finding and leads a transferred one with "In another species"; gene_layers.context_lines lists the contexts where they disagree; the Pf literature slot is filled (slots.json, generate_slot_table.py)
 - [ ] gene maps: context filter (species/strain/stage) on the network pages and app
-- [x] Infer / benchmarks: train and score within context -- infer_benchmark.literature_labels keeps the paper labels to the direct findings and emits "compartment (papers, another species)" separately when it reaches MIN_CLASS genes; label_catalogue has the ORTHOLOGY_PAPERS evidence group. Cross-context disagreement as its own output: still to do
+- [x] Infer / benchmarks: train and score within context -- infer_benchmark.literature_labels keeps the paper labels to the direct findings and emits "compartment (papers, another strain or species)" separately when it reaches MIN_CLASS genes; label_catalogue has the ORTHOLOGY_PAPERS evidence group. Cross-context disagreement as its own output: still to do
 - [x] literature 132: context fields loaded; re-pass of Pf batches 000-011 (v2 files read and preferred by audit.findings_files; the `st` key normalised)
 
 Einar 2026-12-10 (later): "You can treat cross species and cross strain labels as a type of orthology."
@@ -28,3 +28,6 @@ UNDERSTOOD AS: each orthology-transferred label gets a weight that falls with ev
 Einar 2026-12-11: "Why are you looking at the abstract? You should look at the accession database metadata. The information should be there. And if it is not there it should be in the methods section or ncbi for nih funded research."
 UNDERSTOOD AS: literature findings got strain (and stage) only from abstracts, leaving all 2,612 Toxo and 3,472 Pf findings strain-unspecified. Resolve context per paper in order: linked accession metadata (NCBI elink pubmed->gds/sra/bioproject/biosample; PRIDE/MassIVE), then the Methods section of the full text (PMC / Europe PMC; NIH-funded papers are in PMC), only then unspecified; record the source of each value; then recompute evidence_type/orthology for strain.
 - [ ] per-paper context table from accession metadata + Methods, with source  [ ] re-tag findings  [ ] report how many resolved per source
+
+Einar 2026-12-11 ~00:00: Toxo cross-strain = orthology, high weight (ME49 direct 1.0; type II 0.95; RH/other 0.9). P. falciparum: "every strain separate" - 3D7 direct, other lines/isolates orthology high weight (NF54 0.95, others 0.9), other species 0.4-0.8.
+Einar 2026-12-11: cut release 0.0.17.0 as soon as the 22 SOLiD runs and the literature strain lookup are finished and checked.
