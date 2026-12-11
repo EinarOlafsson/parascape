@@ -12,6 +12,12 @@ Writes, in the gene order of `nodes.json` (the release's nodes table):
 every partition of a `cluster_search` run directory (parts/*.npy, meta.pkl for its gene rows).
 
     python scripts/site/build_site_inference.py --out DIR [--grid SEARCH_DIR]
+    python scripts/site/build_site_inference.py --out SEALED_DIR --update-default   (default clustering only, in place)
+
+Default clustering (Einar, 2026-12-10): the paper clustering recipe on the page's own inputs as a 500-SEED
+consensus (`DEFAULT_CLUSTERING`, the all-samples set of scripts/site/build_qc_sets.py; the paper's seed count
+since p1208c500), so the page default, the Data quality sets and the paper agree. Until then it was the 5-seed
+cluster figure v14 partition (7,687 genes, 48 clusters; between re-runs at 5 seeds ARI only 0.74).
 """
 from __future__ import annotations
 
@@ -140,14 +146,24 @@ def extra_labels(ids: list) -> list:
     return rows
 
 
+#: the page default: build_qc_sets.py '' set at 500 seeds (same inputs, gene order and names as cluster figure v14)
+DEFAULT_CLUSTERING = "/media/carruthers/mnt2/parascape/qc_sets/tg500/none/clustering.json.gz"
+DEFAULT_CONSENSUS = 500
+
+
 def default_clustering(ids: list) -> tuple:
-    g = pd.read_csv(f"{V14}/data/genes.csv").set_index("gene_id")["cluster"]
-    cl = g.reindex(ids).fillna(-1).astype(int).to_numpy()
-    nm = pd.read_csv(f"{V14}/supp_table_S1_cluster_names.csv").set_index("cluster")["unique_name"].to_dict()
+    import gzip
+    d = json.load(gzip.open(DEFAULT_CLUSTERING, "rt"))
+    if len(d["cl"]) != len(ids) or d["meta"].get("qc_key") not in ("", None):
+        raise SystemExit(f"{DEFAULT_CLUSTERING} is not an all-samples clustering in the page gene order")
+    cl = np.asarray(d["cl"], int)
     meta = {"id": "parascape", "name": "ParaScape clusters", "input": "ParaScape", "algorithm": "ParaScape",
-            "input_name": "ParaScape", "algorithm_name": "ParaScape", "setting": "paper settings",
-            "settings": "the clustering used in the paper (cluster figure v14)", "default": True}
-    return cl, {str(k): v for k, v in nm.items()}, meta
+            "input_name": "ParaScape", "algorithm_name": "ParaScape",
+            "setting": f"paper settings, {DEFAULT_CONSENSUS}-seed consensus",
+            "settings": f"the paper clustering recipe (cluster figure v14: Leiden-CPM 0.005, 15 neighbours, whitened "
+                        f"profile) as a {DEFAULT_CONSENSUS}-seed consensus, the seed count the paper uses",
+            "consensus": DEFAULT_CONSENSUS, "default": True}
+    return cl, {str(k): v for k, v in d["names"].items()}, meta
 
 
 INPUT_NAME = {"a_whitened424": "PCA 99 %, whitened", "b_pca99": "PCA 99 %", "c_tvn": "typical-variation normalisation",
@@ -256,6 +272,8 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", required=True)
     ap.add_argument("--grid", default=None, help="a cluster_search run directory to add every partition of")
+    ap.add_argument("--update-default", action="store_true",
+                    help="rewrite only clusterings/parascape.json.gz and its row of clusterings/index.json in --out")
     a = ap.parse_args(argv)
     import gzip
     for d in ("clusterings", "maps"):
@@ -271,6 +289,18 @@ def main(argv=None) -> int:
                        "sources": [{k: s.get(k) for k in ("name", "citation", "pmid", "url")}
                                    for s in side.get("sources", []) if isinstance(s, dict)]})
         print("label", key, len(r["values"]), "values", int((r["known"] >= 0).sum()), "genes", flush=True)
+    if a.update_default:
+        cl, names, meta = default_clustering(ids)
+        row = write_clustering(a.out, cl, names, meta, values, labels, check=True)
+        ip = os.path.join(a.out, "clusterings", "index.json")
+        index = json.load(open(ip))
+        at = [i for i, r in enumerate(index) if r.get("id") == "parascape"]
+        if len(at) != 1:
+            raise SystemExit("clusterings/index.json has no single 'parascape' row")
+        index[at[0]] = row
+        json.dump(index, open(ip, "w"), separators=(",", ":"))
+        print(json.dumps(row, indent=1), flush=True)
+        return 0
     json.dump({"genes": len(ids), "labels": labels}, open(os.path.join(a.out, "labels.json"), "w"),
               separators=(",", ":"))
     index = []

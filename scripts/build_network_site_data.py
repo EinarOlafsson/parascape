@@ -27,6 +27,9 @@ scripts/build_gene_expression_n.py; keys ns, nr, nc, and nsm = studies measuring
 
     python scripts/build_network_site_data.py --umap UMAP.csv --out DIR
     python scripts/build_network_site_data.py --add-gene-n DIR/nodes.json    (item 124 counts only)
+    python scripts/build_network_site_data.py --set-default-cluster CLUSTERING.json.gz DIR/nodes.json
+        (2026-12-10: the per-gene cluster `k` = the page default clustering, the 500-seed consensus; `k` is
+        what the page colours by before the default clustering file is loaded, and was the E22 partition)
 """
 from __future__ import annotations
 
@@ -198,6 +201,22 @@ def add_gene_n(path: str) -> dict:
     return d["meta"]
 
 
+def set_default_cluster(clustering: str, path: str) -> dict:
+    """Set `k` of an existing nodes.json (in place) to the partition of a page clustering file (same gene order)."""
+    import gzip
+    d = json.load(open(path))
+    c = json.load(gzip.open(clustering, "rt"))
+    if len(c["cl"]) != len(d["cols"]["ids"]):
+        raise SystemExit(f"{clustering}: {len(c['cl'])} genes, nodes.json has {len(d['cols']['ids'])}")
+    d["cols"]["k"] = [int(x) for x in c["cl"]]
+    d["meta"]["clusters"] = len({int(x) for x in c["cl"] if x >= 0})
+    d["meta"]["cluster_source"] = (f"the page default clustering ({c['meta'].get('setting', '')}; "
+                                   f"{os.path.basename(os.path.dirname(clustering)) or clustering})")
+    with open(path, "w") as fh:
+        json.dump(d, fh, separators=(",", ":"))
+    return d["meta"]
+
+
 def _gene_n_meta() -> dict | None:
     """The snapshot the n were counted on and the thresholds of the precomputed clusterings (gene_expression_n.json)."""
     try:
@@ -216,7 +235,14 @@ def main(argv=None) -> int:
     ap.add_argument("--out")
     ap.add_argument("--add-gene-n", metavar="NODES_JSON",
                     help="only add the per-gene RNA-seq n (item 124) to an existing nodes.json")
+    ap.add_argument("--set-default-cluster", nargs=2, metavar=("CLUSTERING_JSON_GZ", "NODES_JSON"),
+                    help="only set the per-gene cluster k of an existing nodes.json to a page clustering file")
     a = ap.parse_args(argv)
+    if a.set_default_cluster:
+        clustering, path = a.set_default_cluster
+        meta = set_default_cluster(clustering, path)
+        print(json.dumps({k: meta[k] for k in ("clusters", "cluster_source")}, indent=1))
+        return 0
     if a.add_gene_n:
         print(json.dumps(add_gene_n(a.add_gene_n)["gene_n"], indent=1))
         return 0

@@ -45,6 +45,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..", "..")))
 
 PAPER_RESULT = "/media/carruthers/mnt2/parascape/cluster_fig_v14/data/cluster_result.pkl"
+#: 2026-12-10 (Einar): the page default is the same profile clustered as a 500-seed consensus (the paper's seed count
+#: since p1208c500; scripts/site/build_qc_sets.py '' set). The consensus only changes the partition, so the blocks /
+#: embedding checks still read PAPER_RESULT; paper_settings records the 500-seed partition of the page default.
+#: PAPER_SPEC keeps consensus 5: live_compute accepts at most 10 seeds (a 500-seed run takes ~7 min on 2 threads),
+#: so a live recompute with nothing removed is the 5-seed version of the page default, not the default itself.
+PAGE_DEFAULT_CONSENSUS = 500
+PAPER_DEFAULT_CLUSTERING = "/media/carruthers/mnt2/parascape/qc_sets/tg500/none/clustering.json.gz"
 DEFAULT_OUT = "/media/carruthers/mnt2/parascape/live_inputs"
 #: the paper map (cluster_fig_v14 provenance: E24 v14 best_map d_top50__UMAP__n_neighbors30_min_dist0.1)
 PAPER_SPEC = {"views": "all", "exclude_studies": [], "feature_step": "a_whitened424", "algorithm": "leiden_cpm",
@@ -113,6 +120,17 @@ def choice_columns(ids, exported_views, DS, organisms, CA) -> tuple:
         mats[v] = full[list(g["column"])].to_numpy(np.float32)
     cols = pd.concat([cols[cols.view == v] for v in mats], ignore_index=True)
     return mats, cols
+
+
+def paper_settings(res) -> dict:
+    """The settings of the paper result, with the consensus, clusters and genes of the 500-seed page default."""
+    import gzip
+    out = {k: v for k, v in res.settings.items() if k != "source"}
+    if os.path.exists(PAPER_DEFAULT_CLUSTERING):
+        cl = np.asarray(json.load(gzip.open(PAPER_DEFAULT_CLUSTERING, "rt"))["cl"])
+        out.update(consensus=PAGE_DEFAULT_CONSENSUS, live_consensus=PAPER_SPEC["consensus"], clusters=int(len(np.unique(cl[cl >= 0]))),
+                   genes_clustered=int((cl >= 0).sum()), default_clustering=PAPER_DEFAULT_CLUSTERING)
+    return out
 
 
 def main(argv=None) -> int:
@@ -221,7 +239,7 @@ def main(argv=None) -> int:
                 "source_commit": commit, "strategy": ctx.cfg, "min_genes": CA.MIN_GENES,
                 "genes": int(len(ids)), "views": views, "studies": int(cols["study"].nunique()),
                 "paper_spec": PAPER_SPEC, "paper_result": args.paper_result,
-                "paper_settings": {k: v for k, v in res.settings.items() if k != "source"}, "checks": checks, "matches_paper": not drift, "differs_from_paper": drift,
+                "paper_settings": paper_settings(res), "checks": checks, "matches_paper": not drift, "differs_from_paper": drift,
                 "gene_filter": gene_filter.get("report") if rna_all else None, "gene_filter_checks": extra_checks}
     json.dump(manifest, open(os.path.join(args.out, "manifest.json"), "w"), indent=1, default=str)
     size = sum(os.path.getsize(os.path.join(args.out, f)) for f in ("blocks.npz", "genes.parquet", "columns.parquet",

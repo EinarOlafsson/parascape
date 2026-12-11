@@ -62,8 +62,12 @@ E24 = "/media/carruthers/mnt2/parascape/infer_bench/E24_v14_2026_12_02/run"
 DEFAULT_FILES = ("clusterings/parascape.json.gz", "maps/d_top50__UMAP__n_neighbors30_min_dist0.1.json.gz")
 MAP = ("d_top50", "UMAP", {"n_neighbors": 30, "min_dist": 0.1})
 IDENTITY = os.path.join(ROOT, "parascape", "data", "toxodb_identity.tsv")
-#: seeds of the T. gondii consensus (2026-12-10: 500 as the paper clustering p1208c500; the page default is 5)
+#: seeds of the T. gondii consensus (2026-12-10: 500 as the paper clustering p1208c500)
 TG_CONSENSUS = 500
+#: the T. gondii page default clustering; since 2026-12-10 (Einar) it IS the 500-seed '' set of this grid
+#: (scripts/site/build_site_inference.py --update-default), so '' and its aliases keep the default map and the
+#: index records the check (none == page default, ARI 1.0)
+TG_PAGE_DEFAULT = "/media/carruthers/mnt3/claude/site-src/protected/parascape-network/assets/sealed/" + DEFAULT_FILES[0]
 
 
 def log(m):
@@ -255,10 +259,14 @@ def stage_index(out: str, organism: str, include_none: bool) -> dict:
     base = None
     if os.path.exists(os.path.join(out, "none", "stats.json")):
         base = json.load(open(os.path.join(out, "none", "stats.json")))
-    base_part = None
+    base_part, page_check = None, None
     if organism == "tg" and os.path.exists(os.path.join(out, "none", "clustering.json.gz")):
         base_part = np.asarray(json.load(gzip.open(os.path.join(out, "none", "clustering.json.gz"), "rt"))["cl"])
         include_none = include_none or (base or {}).get("consensus", 5) != 5
+        if os.path.exists(TG_PAGE_DEFAULT):
+            page = np.asarray(json.load(gzip.open(TG_PAGE_DEFAULT, "rt"))["cl"])
+            page_check = {"page_default": DEFAULT_FILES[0], "none_equals_page_default": bool(np.array_equal(page, base_part)),
+                          "ari_none_vs_page_default": _ari_files(page, os.path.join(out, "none", "clustering.json.gz"))}
     flags = {r: set(f) for r, f in plan["flags"].items()}
     by_study = {}
     for r, st_ in plan["study_of"].items():
@@ -272,7 +280,10 @@ def stage_index(out: str, organism: str, include_none: bool) -> dict:
         if k == "" and not include_none:
             continue                              # the page default is this set
         st = json.load(open(sp))
-        if c == "" and organism == "tg" and st.get("consensus", 5) != 5:
+        if c == "" and organism == "tg" and page_check and page_check["none_equals_page_default"]:
+            # the page default IS this set (2026-12-10): ship it, keep the default map so nothing moves
+            files = {"clustering": "qc_sets/none/clustering.json.gz", "map": DEFAULT_FILES[1]}
+        elif c == "" and organism == "tg" and st.get("consensus", 5) != 5:
             # the 500-seed all-samples set differs from the 5-seed page default: ship it, aliases point at it
             files = {"clustering": "qc_sets/none/clustering.json.gz", "map": "qc_sets/none/map.json.gz"}
         elif c == "":                               # changes nothing the clustering reads: the page default files
@@ -291,6 +302,8 @@ def stage_index(out: str, organism: str, include_none: bool) -> dict:
              "ari_vs_default": st["ari_vs_default"]}
         if organism == "tg" and base_part is not None:
             e["ari_vs_all_samples"] = _ari_files(base_part, os.path.join(out, Q.slug(c), "clustering.json.gz"))
+            if page_check:                         # against the CURRENT page default, not the one stats.json saw
+                e["ari_vs_default"] = _ari_files(page, os.path.join(out, Q.slug(c), "clustering.json.gz"))
         if c != k:
             e["alias_of"] = c
         sets[k] = e
@@ -302,7 +315,7 @@ def stage_index(out: str, organism: str, include_none: bool) -> dict:
                      "30 neighbours, min. distance 0.1 on the first 50 PCs), flagged RNA-seq runs left out of the "
                      "RNA views; other data types unchanged",
            "consensus": None if base is None else base.get("consensus", 5),
-           "baseline_check": None if base is None else {"ari_vs_default": base["ari_vs_default"]},
+           "baseline_check": page_check or (None if base is None else {"ari_vs_default": base["ari_vs_default"]}),
            "not_built": missing, "sets": sets}
     json.dump(idx, open(os.path.join(out, "index.json"), "w"), separators=(",", ":"))
     log(f"index: {len(sets)} sets ({sum(1 for e in sets.values() if 'alias_of' in e)} aliases), "
