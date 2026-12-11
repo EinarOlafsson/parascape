@@ -1,0 +1,29 @@
+# 133 AB SOLiD colour-space RNA-seq: install the tools, quantify the 22 skipped runs, route future ones
+Einar 2026-12-10: "Install the software for reading and analyzing the AB SOLiD colour space reads. We want to include all datasets we can. If you run into this problem again, always install the new software and analyze the new data."
+UNDERSTOOD AS: the 22 Toxoplasma runs recorded 'not quantified' (colour_space.json; PRJNA257998 RH/PLK/CTG pH 7 vs pH 8, 18 single-end SOLiD 4 runs; PRJEB7935 CZ merozoite/tachyzoite, 4 paired SOLiD 3 runs) are quantified with a colour-space aligner into the same gene x run matrices, checked against base-space studies first; the RNA worker routes every future colour-space run (Toxoplasma and Plasmodium) to the same pipeline instead of skipping it. Standing rule (memory install-software-to-include-datasets): a missing reader/aligner is never a reason to skip data.
+
+## Tools (env `parascape-solid`, recipe envs/parascape-solid.yml)
+- bowtie 1.1.2 (last bowtie with colour space `-C`), samtools 1.18, subread 2.0.6 (featureCounts), sra-tools 3.4.1, pigz 2.8; python 3.5 is only bowtie's own dependency. Built with micromamba (root prefix ~/.local/share/micromamba/root) at ~/anaconda3/envs/parascape-solid. Installing samtools on its own afterwards downgraded bowtie to 1.0.0, so the yml pins them together.
+
+## Pipeline (scripts/colour_space_quant.py, standard-library Python)
+- Reads: ENA FASTQ when it is colour space (PRJNA257998: primer + colours, '.' for no call, one quality per character, used as served). PRJEB7935: ENA FASTQ is a base-space conversion with every quality 0, from the submitter's SHRiMP2 (gmapper-cs) BAM against ToxoDB 8.1 ME49; the original colour reads are in its CS:Z tags and are recovered (samtools collate; one record per read and mate). The BAM keeps unaligned reads too (ERR2194456: 97.3 M aligned + 69.6 M unaligned records); a test on 609,756 colour reads of a chrX region aligned 65.5 % to the ME49 transcripts.
+- Index: colour-space bowtie index of exactly the transcript set of each salmon/kallisto reference (ME49, ME49_host = ME49 + human/mouse cDNA + ncRNA, GT1, VEG), checked id-for-id against tx2gene.tsv; references/<ref>/bowtie1_cs/ (build.json, lengths.tsv, targets.saf).
+- Alignment `bowtie -C -k 1 --best -n 2 -l 22 -e 180`, calibrated on 200,000 SRR1542919 reads against ME49 and a base-shuffled ME49: defaults (-n 2 -l 28 -e 70) 21.9 % aligned; chosen 40.8 % with 0.05 % to the shuffled reference; looser settings gained reads but also shuffled hits (-n 3 -l 20 -e 200: 45.2 / 0.66 %; -e 1000: 56.1 / 9.7 %). Paired SOLiD mates are aligned as single reads and both counted.
+- Counting featureCounts (SAF, one feature per transcript). TPM = reads / effective length closed to 1e6, effective length as salmon computes it for single reads (fragment mean 250, sd 25).
+- Output per run: rnaseq/<study>/<run>/colourspace_<ref>/quant.sf.gz (salmon columns) + featureCounts summary + bowtie log; done.json with `"quantifier": "colour-space"`, `colour_space_aligner`, `counter`, source, per-reference mapping. The old colour_space.json is copied to colour_space.not_quantified-<time>.json and rewritten with status 'quantified' and its history.
+- Readers: queue supervisor verifies colourspace_<ref>/quant.sf.gz for such receipts (verified, not skipped); build_rna_snapshot.py / extend_rna_references.py / expression_contrast.matrices read the one table for both quantifier slots (`X.run_table`), samples rows carry `quantified_by`, manifest inputs `quantifier: colour-space`. enrich_rna_samples.py then labels them verified from the snapshot inputs.
+
+## Positive controls (scripts/colour_space_control.py -> /media/carruthers/mnt2/parascape/solid_control)
+- profiles: colour-space mean log2(TPM+1) vs base-space salmon of the same strain/stage in the snapshot (RH tachyzoite GSE159515, GSE217226; Pru pH 7.4 PRJNA819218), Spearman rho and fold_top10 over 1,000 gene shuffles;
+- contrasts: pH 8 / pH 7 log2 fold changes vs Pru pH 8.2 / 7.4 (PRJNA819218) and ME49 pH 8.2 / 7.0 (GSE208647); CZ merozoite / tachyzoite vs AP2XII-1 depletion 60 h / 0 h (GSE228580);
+- bradyzoite markers BAG1, LDH2, ENO1, SRS9 up at pH 8 in RH, PLK, CTG; mapping rates.
+
+## State
+- [x] env parascape-solid built and checked (bowtie 1.1.2 -C, samtools 1.18, featureCounts 2.0.6, fastq-dump 3.4.1)
+- [x] colour-space indexes ME49, GT1, VEG (sched); ME49_host (2.6 Gbp, 1,156,469 transcripts; --packed --bmaxdivn 32, 3.5 h, peak 2.0 GB) outside the queue in a 6 GB scope because the real-RAM rule blocked it at 3-8 GB declared (lease line)
+- [x] pilot SRR1542920 (RH pH 7.2, 43.1 M reads; sched P2 8 threads, 49 min, peak RSS 3.0 GB -> 5 GB declared for the rest): aligned ME49 46.4 %, ME49_host 44.7 % (host share 1.3 %), GT1 25.6 %, VEG 25.0 % (the GT1/VEG cDNA sets are smaller/shorter); per-gene log2(TPM+1) vs base-space RH tachyzoites: GSE159515 rho 0.76 (shuffled mean 0.00, q97.5 0.02), fold_top10 6.7; GSE217226 rho 0.80, fold_top10 7.1 -- as close as the two base-space RH studies are to each other (rho 0.73, fold_top10 6.4). The queue supervisor verifies it (5 tables hashed).
+- [ ] the other 21 runs via sched (scripts/colour_space_chain.sh; marker watchdog/chains/solid_colour_space.DONE)
+- [ ] positive controls pass; runs enter the next RNA snapshot (2,948 of 2,948 verified)
+- [x] supervisor counts colour-space receipts with their tables as verified (deployed 2026-12-10)
+- [x] RNA worker routes colour-space runs to the pipeline (tools missing or 3 failures: recorded 'not quantified'); not requantified with salmon; deployed by the chain once the batch is done
+- [x] tests: tests/test_colour_space_quant.py (real bowtie on simulated colour reads), test_omics_quant_colour_space.py, test_omics_queue_supervisor.py, test_rna_snapshot.py

@@ -127,6 +127,40 @@ class Supervisor(unittest.TestCase):
         self.assertEqual(Q.read_json(self.state / 'skipped.json')['fixture/SRR1']['reason'], 'colour-space reads')
         self.assertEqual(Q.read_json(self.state / 'verified.json'), {})
 
+    def colour_space_run(self):
+        """A run quantified by scripts/colour_space_quant.py, with its old 'not quantified' receipt superseded."""
+        folder = self.outputs / 'fixture' / 'SRR1'
+        (folder / 'colourspace_reference').mkdir(parents=True)
+        Q.save(folder / 'done.json', {**self.row, 'quantifier': 'colour-space', 'finished': 'fixture',
+                                     'colour_space_aligner': 'bowtie 1.1.2 -C', 'counter': 'featureCounts'})
+        with gzip.open(folder / 'colourspace_reference' / 'quant.sf.gz', 'wb') as stream:
+            stream.write(Q.HEADERS['salmon'] + b'\ntx\t1000\t751\t1000000\t5\n')
+        Q.save(folder / 'colour_space.json', {**self.row, 'status': 'quantified', 'receipt': 'done.json'})
+        return folder
+
+    def test_colour_space_run_with_its_tables_counts_as_verified_not_skipped(self):
+        self.colour_space_run()
+        status = Q.tick(self.plan, self.outputs, self.state, FakeServices())
+        self.assertEqual((status['phase'], status['verified_complete'], status['skipped'], status['remaining']),
+                         ('complete', 1, 0, 0))
+        evidence = Q.read_json(self.state / 'verified.json')['fixture/SRR1']['sha256']
+        self.assertTrue(any(path.endswith('colourspace_reference/quant.sf.gz') for path in evidence))
+
+    def test_colour_space_receipt_without_its_table_is_requeued(self):
+        folder = self.colour_space_run()
+        (folder / 'colourspace_reference' / 'quant.sf.gz').unlink()
+        accepted, pending = Q.audit([self.row], self.outputs, {}, None, skipped={})
+        self.assertFalse(accepted)
+        self.assertEqual(len(pending), 1)
+        self.assertFalse((folder / 'done.json').exists())
+
+    def test_colour_space_receipt_needs_aligner_provenance(self):
+        folder = self.colour_space_run()
+        meta = Q.read_json(folder / 'done.json')
+        del meta['colour_space_aligner']
+        Q.save(folder / 'done.json', meta)
+        self.assertFalse(Q.inspect_run(self.row, self.outputs, None)['valid'])
+
     def test_false_completion_is_removed_when_results_go_missing(self):
         folder = self.complete_run()
         Q.tick(self.plan, self.outputs, self.state, FakeServices())

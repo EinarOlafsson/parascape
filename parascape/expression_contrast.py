@@ -92,6 +92,23 @@ def tx2gene(reference: str = "ME49", root: str = NAS) -> pd.Series:
     return t.set_index("tx")["gene"]
 
 
+#: done.json `quantifier` of runs of AB SOLiD colour-space reads (scripts/colour_space_quant.py, 2026-12-10): one
+#: table per reference, colourspace_<ref>/quant.sf.gz in salmon's columns (bowtie 1.1.2 -C + featureCounts, TPM as
+#: salmon computes it), read for either quantifier so such a study is complete in the salmon and kallisto matrices.
+COLOUR_SPACE = "colour-space"
+
+
+def run_table(run_dir: str, quantifier: str, reference: str, meta: dict | None = None) -> tuple:
+    """(folder, table format) of one run's quantification against one reference."""
+    if (meta or {}).get("quantifier") == COLOUR_SPACE:
+        return os.path.join(run_dir, f"colourspace_{reference}"), "salmon"
+    return os.path.join(run_dir, f"{quantifier}_{reference}"), quantifier
+
+
+def table_file(folder: str, fmt: str) -> str:
+    return os.path.join(folder, "quant.sf.gz" if fmt == "salmon" else "abundance.tsv.gz")
+
+
 def read_run(path: str, quantifier: str) -> pd.DataFrame:
     """One run's transcript table as (tx, count, tpm, length)."""
     if quantifier == "salmon":
@@ -143,11 +160,12 @@ def matrices(study: str, quantifier: str = "salmon", reference: str = "ME49",
         raise ValueError(f"no quantified runs for {study}")
     t2g = tx2gene(reference, root)
     counts, tpm, length = {}, {}, {}
-    for run in samples["run_accession"]:
-        path = os.path.join(root, "rnaseq", study, run, f"{quantifier}_{reference}")
+    for meta in samples.to_dict("records"):
+        run = meta["run_accession"]
+        path, fmt = run_table(os.path.join(root, "rnaseq", study, run), quantifier, reference, meta)
         if not os.path.isdir(path):
             continue
-        f = read_run(path, quantifier)
+        f = read_run(path, fmt)
         f["gene"] = f["tx"].map(t2g).fillna(f["tx"])
         g = f.groupby("gene")
         counts[run] = g["count"].sum()

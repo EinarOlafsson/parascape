@@ -70,3 +70,31 @@ def test_snapshot_rejects_changed_compressed_source(inputs):
     with pytest.raises(ValueError, match='Changed quantification'):
         build(root, verified, plan, out)
     assert not (out / 'snapshot.json').exists()
+
+
+def test_a_colour_space_run_fills_both_quantifier_matrices_from_its_one_table(inputs):
+    """AB SOLiD runs (scripts/colour_space_quant.py): colourspace_<ref>/quant.sf.gz, read for salmon and kallisto."""
+    root, verified, plan, out = inputs
+    folder = root / 'rnaseq' / 'study' / 'SRR2'
+    (folder / 'colourspace_ME49_host').mkdir(parents=True)
+    row = {'study': 'study', 'run_accession': 'SRR2', 'references': ['ME49_host'], 'sample_title': 'control rep1'}
+    (folder / 'done.json').write_text(json.dumps({**row, 'quantifier': 'colour-space', 'finished': 'x',
+                                                  'colour_space_aligner': 'bowtie 1.1.2 colour space',
+                                                  'counter': 'featureCounts'}))
+    table = folder / 'colourspace_ME49_host' / 'quant.sf.gz'
+    with gzip.open(table, 'wt') as f:
+        f.write('Name\tLength\tEffectiveLength\tTPM\tNumReads\n'
+                'tx1\t100\t100\t200\t4\ntx2\t300\t300\t200\t4\ntx3\t200\t200\t200\t4\nhost\t500\t500\t400\t8\n')
+    evidence = json.loads(verified.read_text())
+    evidence['study/SRR2'] = {'sha256': {str(table): sha256(table)}}
+    verified.write_text(json.dumps(evidence))
+    build(root, verified, plan, out)
+    manifest = json.loads((out / 'snapshot.json').read_text())
+    for q in X.QUANTIFIERS:
+        c, t, _lengths, samples = X.load('study', q, 'ME49_host', str(out))
+        assert c.loc['TGME49_1', 'SRR2'] == 8 and t.loc['TGME49_2', 'SRR2'] == pytest.approx(1e6 / 3)
+        assert manifest['inputs'][f'study/SRR2/{q}']['quantifier'] == 'colour-space'
+        assert samples.set_index('run_accession').loc['SRR2', 'quantified_by'].startswith('bowtie')
+    # the matrices of the gene x run expression module read the same table
+    counts, *_ = X.matrices('study', 'kallisto', 'ME49_host', str(root))
+    assert counts.loc['TGME49_1', 'SRR2'] == 8

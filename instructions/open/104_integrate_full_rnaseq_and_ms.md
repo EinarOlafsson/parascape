@@ -116,6 +116,8 @@ Einar's words: "Check the literature for more rna seq, ms, etc. after the releas
     ROCY1 eCLIP does not (46.9th). Figure: parascape-paper rip_merip/fig_rip_enrichment_v1 (scripts/rip/fig_rip_enrichment.py).
     Value = median over replicate pairs (not mean); replicate consistency is per column (replicate Spearman 0.35-0.83, shuffled 0),
     not per gene. Sample design: the 22 SOLiD runs now read 'skipped' (enrich_rna_samples.py reads the queue's skipped.json).
+    2026-12-10 later (Einar: install the colour-space software, include every dataset): the 22 SOLiD runs are being quantified
+    with bowtie 1.1.2 -C + featureCounts -> item 133; once verified they count as verified, not skipped (2,948 of 2,948).
 - 2026-11-29 late, Einar:
   - Paper notebooks: "Switch, drop 2 low-quality (Recommended)". Use today's snapshot with the own-host studies but without PRJNA394179 (hamster) and PRJNA785130 (cow), which are almost all host reads; re-run as the paper versions (suffix _hosts_q_2026_11_29).
   - Chromatin env: "Allow micromamba (Recommended)". micromamba 2.10.0 at ~/.local/share/micromamba builds parascape-chromatin, capped at 12 GB, after conda 4.12's solver went past 30 GB of RAM.

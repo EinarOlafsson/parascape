@@ -620,7 +620,7 @@ def single_overhang_todo() -> list:
                 record = json.load(fh)
         except (OSError, ValueError):
             continue
-        if record.get("library_layout") != "SINGLE":
+        if record.get("library_layout") != "SINGLE" or record.get("quantifier") == "colour-space":
             continue
         if not record.get("kallisto_single_overhang", False):
             todo.append(r)
@@ -640,8 +640,9 @@ def requant_todo() -> list:
             continue
         try:
             with open(done) as fh:
-                if "trimming" in json.load(fh):
-                    continue
+                record = json.load(fh)
+            if "trimming" in record or record.get("quantifier") == "colour-space":
+                continue                             # colour-space runs have no salmon pass to redo
         except (OSError, ValueError):
             continue
         mapped = salmon_mapped(os.path.join(run_dir, f"salmon_{r['references'][0]}"))
@@ -868,12 +869,91 @@ def _trim(run_acc: str, local: list) -> tuple:
 #: salmon with 0 of 47 million reads mapped before this was seen (instruction 89).
 COLOUR_SPACE_INSTRUMENTS = ("SOLiD",)
 COLOUR_SPACE_FILE = "colour_space.json"
+#: Since 2026-12-10 (Einar: "always install the new software and analyze the new data") colour-space runs are
+#: routed to scripts/colour_space_quant.py -- bowtie 1.1.2 in colour space + featureCounts, from the separate
+#: `parascape-solid` environment -- which writes colourspace_<ref>/quant.sf.gz (salmon's columns) and a done.json
+#: with `"quantifier": "colour-space"`. Only when those tools are missing, or the pipeline failed this many times
+#: on a run, is the run recorded 'not quantified' and left alone.
+COLOUR_SPACE_MAX_ATTEMPTS = int(os.environ.get("PARASCAPE_COLOUR_SPACE_MAX_ATTEMPTS", "3"))
+COLOUR_SPACE_ATTEMPTS_FILE = "colour_space_attempts.json"
 
 
 def colour_space(r: dict) -> bool:
     """Whether a planned run's reads are colour-space SOLiD reads."""
     model = str(r.get("instrument_model", "") or "")
     return any(name.lower() in model.lower() for name in COLOUR_SPACE_INSTRUMENTS)
+
+
+def _colour_module():
+    """The colour-space pipeline (scripts/colour_space_quant.py beside this file), or None when absent."""
+    try:
+        try:
+            from . import colour_space_quant
+        except ImportError:
+            import colour_space_quant
+        return colour_space_quant
+    except ImportError:
+        return None
+
+
+def _colour_space_ready() -> bool:
+    cs = _colour_module()
+    return bool(cs and cs.available())
+
+
+def _colour_space_held(path: str) -> bool:
+    """A colour-space run this worker leaves alone: recorded 'not quantified' and either the colour-space tools
+    are missing or the pipeline already failed COLOUR_SPACE_MAX_ATTEMPTS times on it."""
+    try:
+        with open(os.path.join(path, COLOUR_SPACE_FILE)) as fh:
+            record = json.load(fh)
+    except (OSError, ValueError):
+        return False
+    if record.get("status") != "not quantified":
+        return False
+    return not _colour_space_ready() or len(record.get("attempts", [])) >= COLOUR_SPACE_MAX_ATTEMPTS
+
+
+def _record_colour_space(r: dict, out_dir: str, reason: str, attempts: list | None = None) -> None:
+    record = {**r, "status": "not quantified", "reason": reason, "recorded": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    if attempts:
+        record["attempts"] = attempts
+    _cache_module().save(Path(out_dir) / COLOUR_SPACE_FILE, record)
+
+
+def _colour_space_route(r: dict, out_dir: str) -> None:
+    """Quantify one colour-space run with the colour-space pipeline, or record why it cannot be."""
+    os.makedirs(out_dir, exist_ok=True)
+    cs = _colour_module()
+    if cs is None or not cs.available():
+        if not os.path.exists(os.path.join(out_dir, COLOUR_SPACE_FILE)):
+            _record_colour_space(r, out_dir, "colour-space reads (AB SOLiD); kallisto and salmon cannot read them, "
+                                             "and the colour-space tools (envs/parascape-solid.yml) are not installed")
+            log(f"{r['run_accession']} ({r['study']}): colour-space SOLiD reads; colour-space tools missing, recorded")
+        return
+    if DOWNLOAD_CACHE:
+        _cache_module().save(Path(DOWNLOAD_CACHE) / ACTIVE_NAME,
+                             {'run': r['run_accession'], 'study': r['study'], 'pid': os.getpid()})
+    log(f"{r['run_accession']} ({r['study']}): colour-space SOLiD reads; quantifying with bowtie -C")
+    try:
+        cs.quantify_run(r, out_dir, threads=THREADS, nas=NAS, scratch=os.path.join(SCRATCH, "colourspace"))
+    except cs.RunBusy:
+        log(f"{r['run_accession']}: colour-space quantification already running elsewhere")
+    except Exception as e:                     # recorded; retried up to COLOUR_SPACE_MAX_ATTEMPTS, then held
+        log(f"{r['run_accession']} ({r['study']}): colour-space FAILED {e}")
+        path = Path(out_dir) / COLOUR_SPACE_ATTEMPTS_FILE
+        try:
+            attempts = json.loads(path.read_text())
+        except (OSError, ValueError):
+            attempts = []
+        attempts.append({"failed": time.strftime("%Y-%m-%dT%H:%M:%S"), "error": str(e)[:500]})
+        _cache_module().save(path, attempts)
+        if len(attempts) >= COLOUR_SPACE_MAX_ATTEMPTS:
+            _record_colour_space(r, out_dir, f"colour-space pipeline failed {len(attempts)} times; last: "
+                                             f"{str(e)[:300]}", attempts)
+    finally:
+        if DOWNLOAD_CACHE:
+            (Path(DOWNLOAD_CACHE) / ACTIVE_NAME).unlink(missing_ok=True)
 
 
 def salmon_mapped(s_out: str) -> int | None:
@@ -970,9 +1050,10 @@ def _deferred_study(study: str) -> bool:
 
 
 def _skip(phase: str, run_dir: str, out_dir: str, study: str = "") -> bool:
-    """Whether this pass leaves a run alone: finished, colour space, or not at this pass's stage. A run left
-    waiting for host salmon whose study is no longer deferred finishes in the first pass."""
-    if os.path.exists(os.path.join(out_dir, "done.json")) or os.path.exists(os.path.join(run_dir, COLOUR_SPACE_FILE)):
+    """Whether this pass leaves a run alone: finished, colour space held (tools missing or failed too often), or
+    not at this pass's stage. A run left waiting for host salmon whose study is no longer deferred finishes in
+    the first pass."""
+    if os.path.exists(os.path.join(out_dir, "done.json")) or _colour_space_held(run_dir) or _colour_space_held(out_dir):
         return True
     staged = os.path.exists(os.path.join(out_dir, STAGES_FILE))
     if phase == CHEAP:
@@ -995,14 +1076,10 @@ def _quantify_pass(todo: list, limit: int | None, count: int, phase: str = ALL):
         if _draining():
             log(f"drain marker {DRAIN_FILE} present: no new run taken")
             return None
-        if colour_space(r):
-            os.makedirs(out_dir, exist_ok=True)
-            _cache_module().save(Path(out_dir) / COLOUR_SPACE_FILE, {
-                **r, "status": "not quantified",
-                "reason": "colour-space reads (AB SOLiD); kallisto and salmon cannot read them -- "
-                          "needs a colour-space aligner or the study's processed table",
-                "recorded": time.strftime("%Y-%m-%dT%H:%M:%S")})
-            log(f"{r['run_accession']} ({r['study']}): colour-space SOLiD reads; recorded, not retried")
+        if colour_space(r) and (REQUANT["subdir"] == REQUANT_DIR or not _colour_space_ready()):
+            # No salmon pass to redo for a colour-space run; without the tools it is recorded before any download.
+            if REQUANT["subdir"] != REQUANT_DIR:
+                _colour_space_route(r, out_dir)
             continue
         if not _still_planned(r["run_accession"]):
             continue                                 # removed from the plan after this worker started
@@ -1020,6 +1097,15 @@ def _quantify_pass(todo: list, limit: int | None, count: int, phase: str = ALL):
             continue                                 # another worker has this run
         if _skip(phase, run_dir, out_dir, r["study"]):
             _release(r["run_accession"])             # moved on by another worker after the check above
+            continue
+        if colour_space(r):                          # bowtie -C + featureCounts (scripts/colour_space_quant.py)
+            try:
+                _colour_space_route(r, out_dir)
+            finally:
+                _release(r["run_accession"])
+            count += 1
+            if limit and count >= limit:
+                return None
             continue
         local = []
         if DOWNLOAD_CACHE:

@@ -32,6 +32,13 @@ def sha256(path):
     return h.hexdigest()
 
 
+#: Runs of AB SOLiD colour-space reads (scripts/colour_space_quant.py, 2026-12-10) have ONE quantification per
+#: reference -- bowtie 1.1.2 -C + featureCounts, TPM as salmon computes it -- in colourspace_<ref>/quant.sf.gz
+#: (salmon's columns). It enters both the salmon and the kallisto matrix of its study, so the study is complete
+#: in either; its samples rows name the tool (`quantified_by`) and its manifest inputs say `quantifier`.
+COLOUR_SPACE = X.COLOUR_SPACE
+
+
 def competitive_reference(row, organism=TOXOPLASMA):
     """The one competitive parasite + host build a planned run was quantified against, or None.
 
@@ -132,11 +139,13 @@ def build(root: Path, verified: Path, plan: Path, out: Path, compact: bool = Fal
                 meta = json.loads(before)
                 if meta['study'] != study or meta['run_accession'] != run or ref not in meta['references']:
                     raise ValueError(f'Receipt mismatch: {key}')
-                table = folder / f'{q}_{ref}' / ('quant.sf.gz' if q == 'salmon' else 'abundance.tsv.gz')
+                colour = meta.get('quantifier') == COLOUR_SPACE   # one table fills both slots (see COLOUR_SPACE)
+                place, fmt = X.run_table(str(folder), q, ref, meta)
+                table = Path(X.table_file(place, fmt))
                 expected = evidence[key]['sha256'][str(table)]
                 if sha256(table) != expected:
                     raise ValueError(f'Changed quantification: {table}')
-                f = X.read_run(str(table.parent), q)
+                f = X.read_run(str(table.parent), fmt)
                 f['gene'] = f.tx.map(mapping)
                 if f.gene.isna().any():
                     raise ValueError(f'Unmapped transcripts: {table}')
@@ -164,6 +173,7 @@ def build(root: Path, verified: Path, plan: Path, out: Path, compact: bool = Fal
                     t[:] = np.nan
                 counts[run], tpms[run], lengths[run] = c, t, length
                 samples.append({**meta, 'references': ','.join(meta['references']),
+                                **({'quantified_by': meta['colour_space_aligner']} if colour else {}),
                                 'condition': X._condition(meta), 'host_share': share,
                                 'host_reference': ref, 'host_species': o.host_label(ref)})
                 if receipt.read_bytes() != before:
@@ -171,7 +181,8 @@ def build(root: Path, verified: Path, plan: Path, out: Path, compact: bool = Fal
                 manifest['inputs'][f'{key}/{q}'] = {
                     'quantification_sha256': expected,
                     'receipt_sha256': hashlib.sha256(before).hexdigest(),
-                    'tool_version': meta[q], 'reference': ref}
+                    'tool_version': meta['colour_space_aligner'] if colour else meta[q], 'reference': ref,
+                    **({'quantifier': COLOUR_SPACE} if colour else {})}
                 gene_ids.update(c.index)
             outputs = [(destination / f'{q}_{ref}', counts, tpms, lengths)]
             if own_species:

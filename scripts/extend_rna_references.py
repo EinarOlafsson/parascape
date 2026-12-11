@@ -45,13 +45,16 @@ def main():
                 meta = json.loads(receipt.read_text())
                 if reference in meta['references']:
                     allowed.append(run)
+                    colour = meta.get('quantifier') == X.COLOUR_SPACE   # colour-space runs: one table, both slots
                     for q in X.QUANTIFIERS:
-                        table = receipt.parent / f'{q}_{reference}' / ('quant.sf.gz' if q == 'salmon' else 'abundance.tsv.gz')
+                        table = Path(X.table_file(*X.run_table(str(receipt.parent), q, reference, meta)))
                         expected = evidence[f'{study}/{run}']['sha256'][str(table)]
                         if sha256(table) != expected:
                             raise ValueError(f'Changed verified input: {table}')
                         manifest['inputs'][f'{study}/{run}/{reference}/{q}'] = {
-                            'quantification_sha256': expected, 'receipt_sha256': sha256(receipt), 'tool_version': meta[q]}
+                            'quantification_sha256': expected, 'receipt_sha256': sha256(receipt),
+                            'tool_version': meta['colour_space_aligner'] if colour else meta[q],
+                            **({'quantifier': X.COLOUR_SPACE} if colour else {})}
             if not allowed:
                 continue
             for q in X.QUANTIFIERS:

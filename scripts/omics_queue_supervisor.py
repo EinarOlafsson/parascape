@@ -89,6 +89,29 @@ def verify_table(path: Path, header: bytes) -> str:
     return digest(path)
 
 
+#: done.json of a run quantified by scripts/colour_space_quant.py (AB SOLiD colour-space reads, 2026-12-10).
+COLOUR_SPACE = 'colour-space'
+COLOUR_SPACE_PREFIX = 'colourspace_'
+
+
+def expected_tables(metadata: dict, row: dict, folder: Path) -> list:
+    """The tables a completion receipt promises, with their headers.
+
+    salmon + kallisto runs: salmon_<ref>/quant.sf.gz and kallisto_<ref>/abundance.tsv.gz per reference.
+    Colour-space runs (bowtie -C + featureCounts): colourspace_<ref>/quant.sf.gz in salmon's columns.
+    """
+    if metadata.get('quantifier') == COLOUR_SPACE:
+        if not all(metadata.get(key) for key in ('finished', 'colour_space_aligner', 'counter')):
+            raise ValueError('colour-space receipt lacks completion/tool provenance')
+        return [(folder / f'{COLOUR_SPACE_PREFIX}{ref}' / 'quant.sf.gz', HEADERS['salmon'])
+                for ref in row['references']]
+    if not all(metadata.get(key) for key in ('finished', 'salmon', 'kallisto')):
+        raise ValueError('completion receipt lacks completion/tool provenance')
+    return [(folder / f'{tool}_{ref}' / filename, HEADERS[tool])
+            for ref in row['references']
+            for tool, filename in (('salmon', 'quant.sf.gz'), ('kallisto', 'abundance.tsv.gz'))]
+
+
 def inspect_run(row: dict, outputs: Path, cached: dict | None) -> dict:
     """Verify one run's identity and all requested tool/reference outputs."""
     folder = outputs / row['study'] / row['run_accession']
@@ -101,11 +124,7 @@ def inspect_run(row: dict, outputs: Path, cached: dict | None) -> dict:
             raise ValueError('completion receipt must be a JSON object')
         if any(metadata.get(key) != value for key, value in row.items()):
             raise ValueError('completion receipt does not match the frozen plan')
-        if not all(metadata.get(key) for key in ('finished', 'salmon', 'kallisto')):
-            raise ValueError('completion receipt lacks completion/tool provenance')
-        tables = [(folder / f'{tool}_{ref}' / filename, HEADERS[tool])
-                  for ref in row['references']
-                  for tool, filename in (('salmon', 'quant.sf.gz'), ('kallisto', 'abundance.tsv.gz'))]
+        tables = expected_tables(metadata, row, folder)
         paths = [receipt] + [path for path, _ in tables]
         stamp = signature(paths)
         if isinstance(cached, dict) and cached.get('signature') == stamp:

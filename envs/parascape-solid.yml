@@ -1,0 +1,20 @@
+# AB SOLiD colour-space RNA-seq (scripts/colour_space_quant.py; Einar 2026-12-10: include every dataset).
+# bowtie 1.1.2 is the last bowtie with colour-space (-C) support; it pins python 3.5 for its wrapper scripts,
+# so this env holds the tools only -- the pipeline itself is standard-library Python run from any env.
+# Built on the WS 2026-12-10 with the existing micromamba (root prefix ~/.local/share/micromamba/root):
+#   MAMBA_ROOT_PREFIX=~/.local/share/micromamba/root ~/.local/share/micromamba/bin/micromamba create -y \
+#     -p ~/anaconda3/envs/parascape-solid -f envs/parascape-solid.yml
+# Keep the pins together: installing samtools on its own afterwards downgraded bowtie to 1.0.0.
+# Check: bowtie --version -> 1.1.2; bowtie --help | grep -- '-C ' -> "reads and index are in colorspace".
+name: parascape-solid
+channels:
+  - conda-forge
+  - bioconda
+  - defaults
+dependencies:
+  - bowtie=1.1.2      # colour-space index + alignment (-C)
+  - python=3.5        # required by the bowtie 1.1.2 package
+  - samtools>=1.18    # 1.18 solved here; SAM -> BAM, collate of submitted BAMs (CS:Z colour reads)
+  - subread=2.0.6     # featureCounts, one SAF feature per transcript
+  - sra-tools=3.4.1   # fastq-dump (default output of a SOLiD SRR is colour space)
+  - pigz=2.8
