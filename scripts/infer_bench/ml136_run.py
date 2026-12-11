@@ -357,6 +357,39 @@ def cofit(out, seeds):
     open(os.path.join(out, "cofit.DONE"), "w").write(time.ctime() + "\n")
 
 
+def mofa(out):
+    """Item 11, step 1 (env ml136-tabpfn, which has mofapy2): MOFA+ factors -> OUT/mofa_factors.npy."""
+    import numpy as np
+    from parascape import gene_graph_benchmark as B
+    gg = G.load(BUNDLE)
+    np.save(os.path.join(out, "mofa_factors.npy"), B.mofa_factors(gg))
+    log("MOFA+ factors written")
+
+
+def gene_map(out):
+    """Item 11, step 2 (starplast): both maps clustered and scored -> OUT/gene_map_compare.csv."""
+    import numpy as np
+    from parascape import gene_graph_benchmark as B
+    gg = G.load(BUNDLE)
+    T = B.map_partitions(gg, np.load(os.path.join(out, "mofa_factors.npy")))
+    T.to_csv(os.path.join(out, "gene_map_compare.csv"), index=False)
+    open(os.path.join(out, "gene_map.DONE"), "w").write(time.ctime() + "\n")
+    log(T.groupby("map")[["mean recovery F1", "largest cluster share", "clusters"]].mean().to_string())
+
+
+def tabpfn_units(out, seeds):
+    """Item 7 (env ml136-tabpfn, GPU): TabPFN on every task and seed it supports."""
+    from parascape import gene_graph_benchmark as B
+    gg = G.load(BUNDLE)
+    for seed in range(seeds):
+        d, o = all_tasks(gg, seed)
+        for t in d + o:
+            t0 = time.time()
+            B.run_all(gg, out, [t], ["tabpfn"], log=lambda *a: None, seed=seed)
+            log(f"tabpfn | {t.split} | {t.label} | seed {seed}: {time.time() - t0:.0f} s")
+    open(os.path.join(out, "tabpfn.DONE"), "w").write(time.ctime() + "\n")
+
+
 # ============================================================================================ score
 def score(out):
     from parascape import gene_graph_benchmark as B
@@ -382,7 +415,7 @@ def score(out):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=("baselines", "gt", "gt2", "gt2s", "xgb", "stack", "review", "cofit", "score"))
+    ap.add_argument("stage", choices=("baselines", "gt", "gt2", "gt2s", "xgb", "stack", "review", "cofit", "mofa", "gene_map", "tabpfn", "score"))
     ap.add_argument("--out", required=True)
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--seeds", type=int, default=5)
@@ -406,6 +439,12 @@ def main(argv=None):
         review(a.out, a.jobs, a.seeds)
     elif a.stage == "cofit":
         cofit(a.out, a.seeds)
+    elif a.stage == "mofa":
+        mofa(a.out)
+    elif a.stage == "gene_map":
+        gene_map(a.out)
+    elif a.stage == "tabpfn":
+        tabpfn_units(a.out, a.seeds)
     else:
         score(a.out)
     return 0

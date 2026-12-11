@@ -377,6 +377,29 @@ def review_arm(gg: G.GeneGraph, task: G.Task, method: str, seed: int = 0):
             return correct_and_smooth(gg, task, P_all, tr, classes)[te]
     elif method == "late":
         fit = late_fusion_fit(gg, task, classes, seed)
+    elif method in ("tagm_only", "tagm_lr", "knn_tl"):
+        if task.label not in LOCALISATION_LABELS and not task.label.startswith("dated: localisation"):
+            return {}
+        if task.split == "dated-forward":        # the hyperLOPIT map was published in 2020, inside the window
+            return {}
+        Tg = tagm_view(gg)
+        if method == "tagm_only":
+            fit = _lr_task(np.c_[Tg, np.isnan(Tg).any(axis=1)], task, seed, classes)
+        elif method == "tagm_lr":
+            fit = _lr_task(np.c_[_design(gg, task.cols), Tg, np.isnan(Tg).any(axis=1)], task, seed, classes)
+        else:
+            fit = knn_tl(gg, task, classes, seed)
+    elif method == "tabpfn":
+        from . import methods as MT2
+        blocks = {v: gg.X[:, task.cols & (gg.col_view == v)] for v in pd.unique(gg.col_view[task.cols])}
+        Z = np.hstack(list(MT2.view_components(blocks, dtype=np.float32).values()))
+        pu = task.positive if (task.kind == "binary" and task.pu) else None
+        if len(classes) > MT2.TABPFN_MAX["classes"]:
+            return {}
+
+        def fit(tr, te):
+            return MT2.tabpfn_proba(Z, task.y, tr, te, classes, seed=seed, pu_positive=pu,
+                                    device=os.environ.get("ML136_TABPFN_DEVICE", "cpu"))
     elif method == "logreg_nogo":
         if not (task.kind == "binary" and task.pu):
             return {}
@@ -480,7 +503,82 @@ def confirmed_negative_scores(gg: G.GeneGraph, table_dirs, labels=("effect on ho
     return pd.DataFrame(rows)
 
 
-REVIEW_METHODS = ("logreg_nogo", "esm_knn", "esm_knn_h20", "bias:study", "bias:degree", "bias:all", "logreg_noind", "ind_only", "lr_adj", "lr_adj_feat",
+TAGM_CSV = os.path.join(G.DEFAULT_OUT, "tagm", "tagm_posteriors.csv")
+#: labels the localisation module is scored on: places not read from the hyperLOPIT markers themselves
+LOCALISATION_LABELS = ("compartment (papers)", "hyperLOPIT niche (copied by orthology)", "host-facing (papers)")
+
+
+def tagm_view(gg: G.GeneGraph, path: str = TAGM_CSV) -> np.ndarray:
+    """The hyperLOPIT view as TAGM-MCMC posteriors (Barylyuk 2020, as published; 26 niches + outlier) per
+    gene; genes not in the map, and every hyperLOPIT MARKER gene, are NaN -- markers are kept out of the
+    features (literature review item 6), so a marker's own label never reaches a model through its profile."""
+    if "tagm" not in _HOMOLOGS:
+        t = pd.read_csv(path)
+        cols = [c for c in t.columns if c.startswith("tagm:")] + ["outlier"]
+        t = t[t["marker"].astype(str) == "unknown"].set_index("protein")[cols]
+        _HOMOLOGS["tagm"] = t.reindex(pd.Index(gg.ids).astype(str)).to_numpy(float)
+    return _HOMOLOGS["tagm"]
+
+
+def knn_tl(gg: G.GeneGraph, task: G.Task, classes, seed: int, k: int = 15, grid=(0.0, 0.25, 0.5, 0.75, 1.0)):
+    """Breckels et al. 2016 kNN transfer learning: votes of the k nearest training genes in the PRIMARY data
+    (TAGM posteriors) and in the AUXILIARY data (every other feature view, per-view components), mixed per
+    class as theta_c * primary + (1 - theta_c) * auxiliary; theta chosen per class by coordinate ascent on
+    macro-F1 over inner folds of gene families inside the training genes. Genes without hyperLOPIT data
+    use the auxiliary votes alone."""
+    from . import methods as MT
+    Tg = tagm_view(gg)
+    A = _design(gg, task.cols)
+    from sklearn.decomposition import PCA
+    from sklearn.impute import SimpleImputer
+    Aa = PCA(n_components=50, random_state=seed).fit_transform(
+        SimpleImputer(strategy="median", keep_empty_features=True).fit_transform(A))
+    has_p = ~np.isnan(Tg).any(axis=1)
+    y = task.y
+
+    def votes(tr, te):
+        Vp = MT.knn_votes(Tg, y, tr & has_p, te, classes, k=k)
+        Va = MT.knn_votes(Aa, y, tr, te, classes, k=k)
+        return Vp, Va, has_p[te]
+
+    def mix(Vp, Va, hp, theta):
+        P = np.where(hp[:, None], theta[None, :] * Vp + (1 - theta[None, :]) * Va, Va)
+        return P / np.maximum(P.sum(axis=1, keepdims=True), 1e-12)
+
+    def macro_f1(P, yt):
+        pred = np.array(classes, object)[P.argmax(axis=1)]
+        f = []
+        for c in classes:
+            tp = ((pred == c) & (yt == c)).sum()
+            d = (pred == c).sum() + (yt == c).sum()
+            f.append(2 * tp / d if d else 0.0)
+        return float(np.mean(f))
+
+    def fit(tr, te):
+        inner = _fam_folds(gg.fam, 3, 3000 + seed)
+        tri = np.flatnonzero(tr & pd.notna(y))
+        parts = []
+        for f in range(3):
+            m_te = np.zeros(len(y), bool)
+            m_te[tri[inner[tri] == f]] = True
+            parts.append(votes(tr & ~m_te, m_te) + (y[m_te],))
+        theta = np.full(len(classes), 0.5)
+        for _round in range(2):
+            for j in range(len(classes)):
+                best, bt = -1, theta[j]
+                for v in grid:
+                    th = theta.copy()
+                    th[j] = v
+                    sc = np.mean([macro_f1(mix(Vp, Va, hp, th), yt) for Vp, Va, hp, yt in parts])
+                    if sc > best:
+                        best, bt = sc, v
+                theta[j] = bt
+        Vp, Va, hp = votes(tr, te)
+        return mix(Vp, Va, hp, theta)
+    return fit
+
+
+REVIEW_METHODS = ("tagm_only", "tagm_lr", "knn_tl", "logreg_nogo", "esm_knn", "esm_knn_h20", "bias:study", "bias:degree", "bias:all", "logreg_noind", "ind_only", "lr_adj", "lr_adj_feat",
                   "lr_cs", "late")
 
 
@@ -1085,3 +1183,46 @@ def stack_weights(out: str, method: str = "stack_nn", split: str = "held-out") -
         rows += [{"label": r["label"], "seed": r["seed"], "base": k, "weight": v} for k, v in w.items()]
     t = pd.DataFrame(rows)
     return t.groupby(["label", "base"])["weight"].mean().unstack("base") if len(t) else t
+
+
+# ============================================================================================ item 11: gene map
+def mofa_factors(gg: G.GeneGraph, factors: int = 15, seed: int = 0) -> np.ndarray:
+    """MOFA+ (Argelaguet et al. 2020; mofapy2) on the feature views as separate views, genes as samples:
+    a missing view (or value) is left missing, never imputed. Returns genes x factors."""
+    from mofapy2.run.entry_point import entry_point
+    views = [v for v in pd.unique(gg.col_view)]
+    data = [[np.asarray(gg.X[:, gg.col_view == v], float)] for v in views]
+    ent = entry_point()
+    ent.set_data_options(scale_views=True)
+    ent.set_data_matrix(data, views_names=[str(v) for v in views], groups_names=["genes"])
+    ent.set_model_options(factors=factors)
+    ent.set_train_options(convergence_mode="medium", seed=seed, verbose=False, quiet=True)
+    ent.build()
+    ent.run()
+    return np.asarray(ent.model.nodes["Z"].getExpectation(), float)
+
+
+def map_partitions(gg: G.GeneGraph, E_mofa: np.ndarray, seeds=(0, 1, 2, 3, 4)) -> pd.DataFrame:
+    """Unsupervised gene map from (a) the imputed, weighted, whitened embedding the map uses (cluster_all.embed
+    on the same blocks, Infer's view weights) and (b) MOFA+ factors with missing views left missing; each
+    clustered by the same consensus Leiden (cluster_all.consensus_partition). Scored by label recovery
+    (infer_benchmark.score_partition: clusters named on development genes, F1 on held-out genes) per seed."""
+    from . import cluster_all as CA
+    from . import infer_benchmark as IB
+    blocks = {f"view:{v}": gg.X[:, gg.col_view == v].astype(np.float32) for v in pd.unique(gg.col_view)}
+    blocks = {k: b for k, b in blocks.items() if (~np.isnan(b).any(axis=1)).sum() >= CA.MIN_GENES}
+    w = {k: float(gg.curated_weights.get(k.split(":", 1)[1], 0.0)) or 1.0 for k in blocks}
+    E_imp, rows = CA.embed(blocks, w)
+    labels = {n: (gg.labels[n].y, gg.labels[n].kind) for n in G.training_labels(gg)}
+    out = []
+    for name, (E, r) in (("imputed embedding (current map)", (E_imp, rows)),
+                         ("MOFA+ factors (missing left missing)", (E_mofa, np.arange(gg.n)))):
+        for seed in seeds:
+            part = CA.consensus_partition(np.asarray(E, float), seed=seed)
+            full = np.full(gg.n, -1)
+            full[r] = part
+            mean_f1, per, largest = IB.score_partition(full, labels, gg.dev, gg.fin)
+            out.append({"map": name, "seed": seed, "mean recovery F1": mean_f1, "largest cluster share": largest,
+                        "clusters": int(len(set(full[full >= 0]))), "genes clustered": int((full >= 0).sum()),
+                        **{f"F1: {k}": v for k, v in per.items()}})
+    return pd.DataFrame(out)

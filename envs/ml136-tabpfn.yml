@@ -10,4 +10,5 @@ dependencies:
   - scikit-learn
   - pip
   - pip:
-      - tabpfn
+      - tabpfn==2.0.9   # 2.x reads open weights from Hugging Face; 10.x needs a Prior Labs licence token
+      - mofapy2        # literature-review item 11: MOFA+ factors with missing views

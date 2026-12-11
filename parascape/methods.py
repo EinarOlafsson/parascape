@@ -978,6 +978,50 @@ def xgboost_proba(X, y, train, test, classes, families, seed: int = 0, pu_positi
     return P
 
 
+#: TabPFN v2 limits (Hollmann et al. 2025): training samples, features, classes
+TABPFN_MAX = {"samples": 10000, "features": 500, "classes": 10}
+
+
+def tabpfn_proba(X, y, train, test, classes, seed: int = 0, pu_positive=None, device: str = "cpu"):
+    """TabPFN v2 (tabpfn 2.0.9, env ml136-tabpfn): a pretrained tabular transformer, no fitting beyond
+    conditioning on the training genes; NaN native. Labels with more than 10 classes are not supported
+    (TABPFN_MAX) and get None. `pu_positive`: PU bagging as `logistic_proba` (3 bags)."""
+    from tabpfn import TabPFNClassifier
+    if len(classes) > TABPFN_MAX["classes"] or X.shape[1] > TABPFN_MAX["features"]:
+        return None
+    y = np.asarray(y, object)
+    X = np.asarray(X, np.float32)
+    idx = np.flatnonzero(np.asarray(train) & pd.notna(y))
+    te = np.flatnonzero(np.asarray(test))
+    rng = np.random.default_rng(seed)
+
+    def one(ii, target):
+        if len(ii) > TABPFN_MAX["samples"]:
+            ii = rng.choice(ii, TABPFN_MAX["samples"], replace=False)
+        m = TabPFNClassifier(device=device, random_state=seed, n_estimators=4)
+        m.fit(X[ii], target[ii])
+        return m.predict_proba(X[te]), list(m.classes_)
+    if pu_positive is not None:
+        pos, unl = idx[y[idx] == pu_positive], idx[y[idx] != pu_positive]
+        P = np.zeros(len(te))
+        yi = (y == pu_positive).astype(int)
+        for _b in range(3):
+            u = rng.choice(unl, min(len(unl), PU_RATIO * len(pos)), replace=False)
+            Q, cl = one(np.r_[pos, u], yi)
+            P += Q[:, cl.index(1)]
+        P /= 3
+        out = np.zeros((len(te), len(classes)))
+        j = classes.index(pu_positive)
+        out[:, j], out[:, 1 - j] = P, 1 - P
+        return out
+    Q, cl = one(idx, y.astype(str))
+    P = np.zeros((len(te), len(classes)))
+    for j, c in enumerate(cl):
+        if c in classes:
+            P[:, classes.index(c)] = Q[:, j]
+    return P
+
+
 def stack_proba(Z, y, train, test, classes):
     """Logistic regression (balanced, C 0.5) on meta features or one-hot columns (the stacker)."""
     from sklearn.linear_model import LogisticRegression
