@@ -45,10 +45,27 @@ COMPARTMENTS_BY_ORGANISM = {"toxo": COMPARTMENTS, "pf": PF_COMPARTMENTS}
 
 
 def findings_files(work: Path) -> list:
-    """The findings of the first pass (batch_NNN), the supplement pass (supp_NNN) and the second run (inc_NNN)."""
-    return sorted(f for pat in ("batch_[0-9][0-9][0-9].jsonl", "supp_[0-9][0-9][0-9].jsonl",
-                                "inc_[0-9][0-9][0-9].jsonl")
-                  for f in (work / "findings").glob(pat))
+    """The findings of the first pass (batch_NNN), the supplement pass (supp_NNN) and the second run (inc_NNN).
+
+    Where a second-pass file `<batch>.v2.jsonl` exists it replaces the first: the Plasmodium batches
+    000-011 were read again under the context rules (species, strain, stage; 2026-12-10).
+    """
+    out = []
+    for pat in ("batch_[0-9][0-9][0-9].jsonl", "supp_[0-9][0-9][0-9].jsonl", "inc_[0-9][0-9][0-9].jsonl"):
+        for f in (work / "findings").glob(pat):
+            v2 = f.with_name(f.stem + ".v2.jsonl")
+            out.append(v2 if v2.exists() else f)
+    return sorted(out)
+
+
+def batch_file(work: Path, f: Path) -> Path:
+    """The batch a findings file was read from: batch_000.v2.jsonl -> batches/batch_000.json."""
+    return work / "batches" / (f.name.split(".")[0] + ".json")
+
+
+def status_of(r: dict) -> str:
+    """Some first-pass Plasmodium lines wrote `st` for `status`."""
+    return r.get("status", r.get("st"))
 
 
 def audit(work: Path, organism: str = "toxo") -> pd.DataFrame:
@@ -56,7 +73,7 @@ def audit(work: Path, organism: str = "toxo") -> pd.DataFrame:
     compartments = COMPARTMENTS_BY_ORGANISM[organism]
     rows = []
     for f in findings_files(work):
-        batch = {p["pmid"]: p for p in json.load(open(work / "batches" / f.name.replace(".jsonl", ".json")))}
+        batch = {p["pmid"]: p for p in json.load(open(batch_file(work, f)))}
         for i, line in enumerate(open(f)):
             if not line.strip():
                 continue
@@ -73,7 +90,7 @@ def audit(work: Path, organism: str = "toxo") -> pd.DataFrame:
             known = set(listed) | set((paper or {}).get("already_read", []))
             if any(p not in known for p in r.get("partner_gene_ids", []) or []):
                 fails.append("A2")
-            if (r.get("kind") not in KINDS or r.get("status") not in {"established", "refuted"}
+            if (r.get("kind") not in KINDS or status_of(r) not in {"established", "refuted"}
                     or r.get("method_tier") not in (1, 2, 3) or r.get("compartment", "") not in compartments):
                 fails.append("A3")
             g = listed.get(r.get("gene_id"), {})
@@ -107,7 +124,7 @@ if __name__ == "__main__":
         print(rule, int(a.fails.str.contains(rule).sum()))
     print(a[a.fails != ""].head(12).to_string(max_colwidth=90))
     for f in findings_files(work):
-        papers = [p["pmid"] for p in json.load(open(work / "batches" / f.name.replace(".jsonl", ".json")))]
+        papers = [p["pmid"] for p in json.load(open(batch_file(work, f)))]
         seen = {json.loads(l)["pmid"] for g in (f, f.with_suffix(".doubts.jsonl")) if g.exists()
                 for l in open(g) if l.strip()}
         last = max([i for i, p in enumerate(papers) if p in seen], default=-1)

@@ -1653,9 +1653,13 @@ SLOTS = [
 
     # ---------------------------------------------------------------- observed in papers
     # What single-gene papers show by direct experiment (literature_affinage, 2026-11-24): observed
-    # LABELS, never features -- the same papers give co-mention and attention depth.
+    # LABELS, never features -- the same papers give co-mention and attention depth. The context
+    # columns of 2026-12-10 (item 134) are claimed by the same slot: the species, strain and stage a
+    # finding was measured in belong to the finding, and a column no slot claims can never be held
+    # out, audited or reported.
     ("literature findings", "NEVER a feature", "PubMed abstracts, read under fixed rules", "gene",
-     ["lit_compartment", "lit_host_facing", "lit_n_"], "one", []),
+     ["lit_compartment", "lit_host_facing", "lit_n_", "lit_evidence_type", "lit_species",
+      "lit_strains", "lit_stages"], "one", []),
     # Instruction 103: interaction modules from STRING and CORUM -- observed LABELS to recover, never features.
     ("interaction module labels", "NEVER a feature", "STRING v12 / CORUM via orthology", "gene",
      ["string_module_", "corum_complex_"], "one", []),
@@ -2094,6 +2098,11 @@ PF_PATTERNS = {
     "paralogy": ["paralog_number", "has_paralog"],
     "strain variation": ["snp_"],
     "membrane topology": ["n_tm", "is_tm", "has_signal_peptide"],
+    # Filled on 2026-12-10: the reading run that had covered the Toxoplasma literature only was run
+    # over the falciparum papers too (`data/literature_affinage_pf/`), so the Pf slot has the same
+    # columns as the Tg one, context included.
+    "literature findings": ["lit_compartment", "lit_host_facing", "lit_n_", "lit_evidence_type",
+                            "lit_species", "lit_strains", "lit_stages"],
     # The piggyBac saturation screen is an asexual-blood-stage screen and nothing else. Naming the
     # stage in the slot keeps it from being read as fitness anywhere in the life cycle.
     "fitness · asexual blood stage": ["piggybac_"],
@@ -2409,10 +2418,12 @@ BLOCKED = {
         "shipped at the next data release.",
         "The next data release (0.0.17.0; 0.0.16.0 shipped without them)."),
     "Pf_literature findings": (
-        "missing",
-        "The free reading of single-gene papers (scripts/literature_affinage) has been run on the "
-        "Toxoplasma literature only (2026-11-24).",
-        "The same reading run over the Plasmodium papers of the release corpus."),
+        "unreachable",
+        "Read on 2026-12-10: 3,729 findings for 887 genes in 1,977 single-gene papers, under the "
+        "falciparum reading rules, joined by plasmodium.build_all from "
+        "parascape/data/literature_affinage_pf/; they reach the shipped node table at the next "
+        "data release.",
+        "The next data release (0.0.17.0)."),
     # --- Plasmodium, swept 2026-08-19 through GEO, PRIDE and PubMed with the axis's assay terms.
     # The sweep is recorded per slot because of what it returned: the SAME six chromatin and RNA-seq
     # series for `thermal stability` and for `protein turnover`, which is a search saying the assay

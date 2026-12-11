@@ -170,18 +170,36 @@ def information_labels(nodes: pd.DataFrame, imap: pd.DataFrame) -> dict:
 
 
 def literature_labels(nodes: pd.DataFrame) -> dict:
-    """Compartment and host-facing from the literature findings, in the label format."""
+    """Compartment and host-facing from the literature findings, in the label format.
+
+    Labels are trained and scored WITHIN an evidence type (Einar, item 134, 2026-12-10). A label
+    whose only finding was measured on another species' orthologue is a claim about the orthologue,
+    so it is a label of its own -- `compartment (papers, another species)` -- and is emitted only
+    when enough genes carry it to score. Pooling the two would let one species' localisation be
+    graded as another's and would read as though it had been measured here.
+    """
     from . import literature_findings as LF
     t = LF.labels(log=lambda *a: None).reindex(nodes["gene_id"].astype(str))
     comp = t["lit_compartment"].fillna("").astype(str)
     comp = comp.where(comp.ne("") & ~comp.str.contains(r"\|"))
-    counts = comp.value_counts()
-    comp = comp.where(comp.map(counts).fillna(0) >= MIN_CLASS)
+    evidence = t.get("lit_evidence_type", pd.Series("direct", index=t.index)).fillna("").astype(str)
+    transferred = comp.where(evidence.eq("orthology"))
+    comp = comp.where(~evidence.eq("orthology"))
+
+    def big_enough(series: pd.Series) -> pd.Series:
+        """Classes with fewer than `MIN_CLASS` genes are dropped, not scored on a handful."""
+        counts = series.value_counts()
+        return series.where(series.map(counts).fillna(0) >= MIN_CLASS)
+
     studied = t["lit_n_papers"].fillna(0) > 0
     hf = np.where(t["lit_host_facing"].fillna(False).astype(bool), "host-facing",
                   np.where(studied, "not host-facing", None)).astype(object)
-    return {"compartment (papers)": (comp.to_numpy(object), "categorical", ["__place__"]),
-            "host-facing (papers)": (hf, "binary", [])}
+    out = {"compartment (papers)": (big_enough(comp).to_numpy(object), "categorical", ["__place__"]),
+           "host-facing (papers)": (hf, "binary", [])}
+    other = big_enough(transferred)
+    if other.notna().sum() >= MIN_CLASS:
+        out["compartment (papers, another species)"] = (other.to_numpy(object), "categorical", ["__place__"])
+    return out
 
 
 def interaction_labels(nodes: pd.DataFrame) -> dict:

@@ -228,6 +228,9 @@ DATASET_CATEGORIES = {
     "literature_affinage": (("place", "host_response", "phenotype", "interaction"),
                             "experimental findings read from single-gene papers: location, acting on "
                             "the host, phenotypes and partners. Same papers as literature co-mention"),
+    "literature_affinage_pf": (("place", "host_response", "phenotype", "interaction"),
+                               "the same reading of the P. falciparum literature, with that organism's "
+                               "compartments and reading rules. Same papers as the Pf co-mention columns"),
     "curated_enteric_fitness": (("fitness",),
                                 "literature-curated oocyst yield of gene disruptions through the "
                                 "feline stage: fitness, though its level is reference/literature"),

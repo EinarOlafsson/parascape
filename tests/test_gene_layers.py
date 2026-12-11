@@ -83,3 +83,42 @@ def test_the_shipped_findings_load_and_read_for_a_known_effector():
     """ROP18 (TGME49_205250) was missing from its papers before the second reading pass."""
     lines = GL.observed_lines("TGME49_205250")
     assert lines, "ROP18 has no observed findings in the shipped table"
+
+
+def _contexts():
+    return pd.DataFrame([
+        {"gene_id": "G1", "species": "P. falciparum", "strain": "unspecified", "stage": "schizont",
+         "evidence_type": "direct", "lit_n_findings": 3, "lit_compartment": "rhoptries", "lit_n_papers": 2},
+        {"gene_id": "G1", "species": "P. falciparum", "strain": "3D7", "stage": "gametocyte",
+         "evidence_type": "direct", "lit_n_findings": 1, "lit_compartment": "osmiophilic bodies",
+         "lit_n_papers": 1},
+        {"gene_id": "G2", "species": "P. falciparum", "strain": "unspecified", "stage": "unspecified",
+         "evidence_type": "direct", "lit_n_findings": 1, "lit_compartment": "PVM", "lit_n_papers": 1},
+    ])
+
+
+def test_a_finding_says_the_context_it_was_measured_in_and_omits_what_was_not_recorded():
+    """Item 134: the card carries species, strain and stage, and never invents one."""
+    f = _findings().assign(species="T. gondii", strain="unspecified", stage="tachyzoite",
+                           evidence_type="direct")
+    text = " ".join(GL.observed_lines("G1", f))
+    assert "T. gondii" in text and "tachyzoite" in text and "unspecified" not in text
+
+
+def test_a_finding_measured_on_another_species_says_so_before_it_says_anything_else():
+    f = _findings()
+    f.loc[f.pmid == "1", ["species", "strain", "stage", "evidence_type"]] = \
+        ["P. berghei", "ANKA", "schizont", "orthology"]
+    f[["species", "strain", "stage", "evidence_type"]] = \
+        f[["species", "strain", "stage", "evidence_type"]].fillna(
+            {"species": "P. falciparum", "strain": "unspecified", "stage": "unspecified",
+             "evidence_type": "direct"})
+    line = next(l for l in GL.observed_lines("G1", f) if "rhoptries" in l)
+    assert GL.ORTHOLOGY_LEAD in line and "P. berghei" in line and "strain ANKA" in line
+
+
+def test_contexts_are_shown_only_where_they_disagree():
+    c = _contexts()
+    lines = GL.context_lines("G1", c)
+    assert len(lines) == 2 and "schizont" in lines[0] and "osmiophilic bodies" in " ".join(lines)
+    assert GL.context_lines("G2", c) == []

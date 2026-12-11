@@ -12,8 +12,60 @@ from parascape import datasets, literature_findings as L  # noqa: E402
 def test_the_shipped_tables_load_and_match_the_registry():
     t = L.labels(log=lambda *_: None)
     assert len(t) > 500 and t.index.is_unique
-    assert tuple(t.columns) == L.COLUMNS == datasets.get("literature_affinage").columns
+    assert tuple(t.columns) == L.COLUMNS + L.CONTEXT_COLUMNS == datasets.get("literature_affinage").columns
     assert t.index.str.startswith("TGME49_").all()
+
+
+def test_the_plasmodium_arm_ships_the_same_columns_for_its_own_genes():
+    """The second arm (2026-12-10): one implementation, two folders, the same columns."""
+    t = L.labels(log=lambda *_: None, organism="Pf")
+    assert len(t) > 500 and t.index.is_unique
+    assert tuple(t.columns) == L.COLUMNS + L.CONTEXT_COLUMNS == datasets.get("literature_affinage_pf").columns
+    assert t.index.str.startswith("PF3D7_").all()
+    # The two arms are separate tables and must stay so: the compartment vocabularies are different maps.
+    assert not set(t.index) & set(L.labels(log=lambda *_: None).index)
+
+
+def test_every_finding_carries_the_context_it_was_measured_in():
+    """Item 134: a label without its species, strain and stage quietly claims to hold everywhere."""
+    for organism in ("Tg", "Pf"):
+        f = L.findings(organism=organism)
+        for field in ("species", "strain", "stage", "evidence_type"):
+            assert f[field].astype(str).str.strip().ne("").all(), (organism, field)
+        assert set(f.evidence_type) <= {"direct", "orthology", "unspecified"}
+    # Toxoplasma abstracts record no strain, and nothing is guessed from them.
+    assert (L.findings(organism="Tg").strain == "unspecified").all()
+    # Every falciparum lab strain is the reference species, so a strain never makes a finding orthology.
+    pf = L.findings(organism="Pf")
+    assert (pf[pf.species == "P. falciparum"].evidence_type == "direct").all()
+    assert (pf[pf.species == "P. berghei"].evidence_type == "orthology").all()
+
+
+def test_a_label_rests_on_the_direct_findings_when_the_gene_has_any():
+    """An orthologue measurement is a claim about the orthologue, so it never outvotes a direct one."""
+    for organism in ("Tg", "Pf"):
+        t = L.labels(log=lambda *_: None, organism=organism)
+        assert ((t.lit_evidence_type == "direct") == (t.lit_n_direct > 0)).all(), organism
+        transferred = t[t.lit_evidence_type == "orthology"]
+        assert (transferred.lit_n_direct == 0).all() and (transferred.lit_n_orthology > 0).all()
+
+
+def test_contexts_are_kept_apart_rather_than_merged():
+    c = L.contexts(organism="Pf")
+    assert len(c) > len(L.labels(log=lambda *_: None, organism="Pf"))
+    assert not c.duplicated(["gene_id", "species", "strain", "stage"]).any()
+    # A gene whose contexts disagree keeps both answers; this is the case item 134 exists for.
+    placed = c[c.lit_compartment.ne("")]
+    assert placed.groupby("gene_id").lit_compartment.nunique().max() > 1
+
+
+def test_findings_read_from_one_shared_abstract_are_one_finding_with_two_papers():
+    """Two PubMed records can carry the same abstract; counting both would inflate the evidence."""
+    f = L.findings(organism="Pf")
+    for first, second in (("41256475", "41309594"), ("41415367", "42144948")):
+        rows = f[f.pmids.str.contains(first) | f.pmids.str.contains(second)]
+        assert len(rows) and rows.pmids.eq(f"{first};{second}").all()
+        assert rows.pmid.nunique() == 1
 
 
 def test_labels_rest_only_on_established_findings_whose_protein_the_abstract_names():
@@ -53,3 +105,41 @@ def test_each_label_carries_both_axes_of_confidence():
     assert (placed["lit_compartment_papers"] >= 1).all()
     hf = t[t["lit_host_facing"]]
     assert hf["lit_host_facing_tier"].notna().all() and (hf["lit_host_facing_papers"] >= 1).all()
+
+
+def test_a_transferred_label_records_the_species_it_came_from_and_how_far_that_is():
+    """Einar, 2026-12-10: "the closer the species is the more weight the orthology has"."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "stage3_tables", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                      "scripts", "literature_affinage", "stage3_tables.py"))
+    S3 = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(S3)
+    # The order itself: own subgenus, other primate parasites, rodent parasites, outside the genus.
+    assert S3.distance_class("P. reichenowi", "pf") == S3.SUBGENUS
+    assert S3.distance_class("P. vivax", "pf") == S3.PRIMATE
+    assert S3.distance_class("P. berghei", "pf") == S3.RODENT
+    assert S3.distance_class("T. gondii", "pf") == S3.OUTSIDE
+    assert S3.distance_class("P. falciparum", "pf") == S3.SAME
+    # A species nobody classed is the most cautious case, never the most favourable one.
+    assert S3.distance_class("some unnamed parasite", "pf") == S3.UNKNOWN_DISTANCE
+    weights = [S3.ORTHOLOGY_WEIGHT[c] for c in (S3.SAME, S3.SUBGENUS, S3.PRIMATE, S3.RODENT, S3.OUTSIDE)]
+    assert weights == sorted(weights, reverse=True) and weights[0] == 1.0
+
+    f = L.findings(organism="Pf")
+    assert (f[f.evidence_type == "direct"].orthology_weight == 1).all()
+    assert (f[f.evidence_type == "orthology"].orthology_weight < 1).all()
+    # A falciparum sequence carried in a rodent parasite is a measurement of the falciparum protein.
+    transgenic = f[f.species.str.contains("expressing P. falciparum")]
+    assert len(transgenic) and (transgenic.evidence_type == "direct").all()
+
+
+def test_the_weight_is_recorded_and_applied_nowhere():
+    """It is a record, not a default: the benchmark decides what a transferred label is worth."""
+    import subprocess
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    hits = subprocess.run(["git", "grep", "-l", "lit_orthology_weight", "--", "parascape/*.py"],
+                          cwd=root, capture_output=True, text=True).stdout.split()
+    # The loader that ships the column and the registry that declares it, and no consumer: nothing
+    # multiplies a score, a vote or a probability by it until the benchmark says what it is worth.
+    assert sorted(hits) == ["parascape/datasets.py", "parascape/literature_findings.py"], hits

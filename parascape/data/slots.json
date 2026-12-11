@@ -4901,7 +4901,11 @@
     "patterns": [
       "lit_compartment",
       "lit_host_facing",
-      "lit_n_"
+      "lit_n_",
+      "lit_evidence_type",
+      "lit_species",
+      "lit_strains",
+      "lit_stages"
     ],
     "policy": "one",
     "candidates": [],
@@ -10722,7 +10726,15 @@
     "axis": "NEVER a feature",
     "context": "PubMed abstracts, read under fixed rules",
     "unit": "gene",
-    "patterns": [],
+    "patterns": [
+      "lit_compartment",
+      "lit_host_facing",
+      "lit_n_",
+      "lit_evidence_type",
+      "lit_species",
+      "lit_strains",
+      "lit_stages"
+    ],
     "policy": "one",
     "candidates": [],
     "evidence_path": [

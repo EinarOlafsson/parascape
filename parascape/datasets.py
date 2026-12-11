@@ -215,7 +215,7 @@ OOCYST_ITRAQ_COLUMNS = (
 #: next data release. Rewriting `parascape/data/nodes.parquet` between releases broke the frozen
 #: functional benchmarks bound to its bytes and its column manifest (2026-11-25), so the table is
 #: rebuilt at a release and nowhere else. Key -> the release that ships the columns.
-JOINED_AT_NEXT_RELEASE = {"rip_merip_enrichment": "0.0.17.0", "pulldown_reprocessed": "0.0.14.0", "literature_affinage": "0.0.14.0", "ms_uniform_research": "0.0.14.0",
+JOINED_AT_NEXT_RELEASE = {"rip_merip_enrichment": "0.0.17.0", "pulldown_reprocessed": "0.0.14.0", "literature_affinage": "0.0.14.0", "literature_affinage_pf": "0.0.17.0", "ms_uniform_research": "0.0.14.0",
                           "string_tgon_measured": "0.0.14.0",
                           "string_tgon_transferred": "0.0.14.0", "corum_human_by_orthology": "0.0.14.0",
                           "chromatin_atac_promoter": "0.0.16.0", "chromatin_histone_promoter": "0.0.16.0"}
@@ -1574,8 +1574,11 @@ REGISTRY = [
             "Per gene: the compartment shown by experiment, whether it is shown to act on the host, "
             "and how many papers report location, phenotype, activity, partners, complexes and structure",
             ("lit_compartment", "lit_host_facing", "lit_n_papers", "lit_n_localisation", "lit_n_phenotype",
-             "lit_n_activity", "lit_n_partner", "lit_n_complex", "lit_n_host_facing", "lit_n_structure"),
-            "751 genes, 1,058 papers", accession="PubMed abstracts via NCBI E-utilities",
+             "lit_n_activity", "lit_n_partner", "lit_n_complex", "lit_n_host_facing", "lit_n_structure",
+             "lit_evidence_type", "lit_species", "lit_strains", "lit_stages", "lit_n_direct",
+             "lit_n_orthology", "lit_n_contexts", "lit_source_species", "lit_phylo_distance",
+             "lit_orthology_weight"),
+            "766 genes, 1,094 papers", accession="PubMed abstracts via NCBI E-utilities",
             url="https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi",
             path="parascape/data/literature_affinage/literature_gene_labels.parquet",
             note="READ, not deposited: 2,963 abstracts linked to genes by the release literature scan "
@@ -1587,11 +1590,56 @@ REGISTRY = [
                  "screened the output; seven ATP synthase subunits credited from their product names "
                  "were excluded by hand, and 46 findings whose protein the abstract names only as a "
                  "family are kept in the findings table but not used here. Where hyperLOPIT also "
-                 "places the gene, 59.5% of 333 agree on the compartment and 63.4% on the organelle "
-                 "(a secreted destination counts as its organelle of origin). These labels come from the same papers as literature co-mention and "
+                 "places the gene, 64.7% of 340 agree on the compartment and 68.5% on the organelle "
+                 "against 9.6% and 10.7% for the same comparison with the labels shuffled between the "
+                 "genes (a secreted destination counts as its organelle of origin). SECOND RUN, "
+                 "2026-12-10: the papers published since were read the same way (+104 findings) and "
+                 "every finding now carries the context it was measured in -- strain and life-cycle "
+                 "stage, Einar's item 134. Toxoplasma abstracts record no strain, so the strain of "
+                 "all 2,612 findings is `unspecified` and nothing is guessed; the stage is "
+                 "tachyzoite for 2,234, bradyzoite for 168, sexual or sporozoite for 20 and "
+                 "unspecified for 197. `lit_evidence_type` is `direct` throughout on this arm: the "
+                 "corpus is T. gondii. These labels come from the same papers as literature co-mention and "
                  "attention depth, so those must never be used to score them. Method after Di Bernardo "
                  "and Cheeseman, arXiv 2607.02217 (2026).",
             organism=organisms.TOXOPLASMA),
+    Dataset("literature_affinage_pf", "Experimental findings read from single-gene papers (Plasmodium)",
+            "reference", "literature",
+            "Per gene: the compartment shown by experiment, whether it is shown to act on the host, "
+            "and how many papers report location, phenotype, activity, partners, complexes and structure",
+            ("lit_compartment", "lit_host_facing", "lit_n_papers", "lit_n_localisation", "lit_n_phenotype",
+             "lit_n_activity", "lit_n_partner", "lit_n_complex", "lit_n_host_facing", "lit_n_structure",
+             "lit_evidence_type", "lit_species", "lit_strains", "lit_stages", "lit_n_direct",
+             "lit_n_orthology", "lit_n_contexts", "lit_source_species", "lit_phylo_distance",
+             "lit_orthology_weight"),
+            "882 genes, 1,977 papers", accession="PubMed abstracts via NCBI E-utilities",
+            url="https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi",
+            path="parascape/data/literature_affinage_pf/literature_gene_labels.parquet",
+            note="READ, not deposited, 2026-12-10: the same run as the Toxoplasma arm over the "
+                 "P. falciparum literature, with that organism's reading rules "
+                 "(scripts/literature_affinage/READING_RULES_PF.md): the compartments are the 24 "
+                 "niches of the falciparum schizont hyperLOPIT map plus the places a schizont map "
+                 "has no niche for (the food vacuole, exonemes, osmiophilic bodies), and the rules "
+                 "turn away the two kinds of paper that dominate this corpus but say nothing about "
+                 "a protein -- resistance-allele frequency surveys and vaccine-antigen "
+                 "immunogenicity. 3,729 findings, 887 genes, 1,977 papers. EVERY finding carries "
+                 "its context (item 134): species, strain and life-cycle stage. 3,505 findings were "
+                 "measured in P. falciparum (evidence_type `direct`, whatever the lab strain -- "
+                 "3D7, NF54, Dd2, D10 and the rest are lines of the same species and the strain "
+                 "stays in its own column), 222 on another Plasmodium or Toxoplasma orthologue "
+                 "(`orthology`, Einar 2026-12-10: 'treat cross species and cross strain labels as "
+                 "a type of orthology'), and 2 in a paper that does not say which species. A "
+                 "falciparum sequence expressed in P. berghei is direct; another species' sequence "
+                 "carried in a falciparum line is orthology, because what was measured is the other "
+                 "protein. 14 genes rest on orthology alone. Where the falciparum schizont "
+                 "hyperLOPIT map also places the gene, 65.9% of 220 direct labels agree on the "
+                 "compartment and 67.3% on the organelle, against 10.4% and 11.0% with the labels "
+                 "shuffled; the 2 orthology-only genes with a compartment both disagree, which at "
+                 "n=2 is a number to report and not to read. 242 genes are placed by a paper and "
+                 "not by the map at all. These labels come from the same papers as the Pf "
+                 "literature co-mention and attention columns, so those must never be used to "
+                 "score them.",
+            organism=organisms.FALCIPARUM),
     Dataset("curated_enteric_fitness", "Enteric / sexual-cycle fitness per gene (CURATED)",
             "reference", "literature",
             "Gene disruptions carried through the feline stage with oocyst output measured",

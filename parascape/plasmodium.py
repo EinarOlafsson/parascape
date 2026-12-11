@@ -40,6 +40,9 @@ TABLE = "pf_nodes.parquet"
 #: The organism this table is built for. PlasmoDB serves many; one table holds one.
 ORGANISM = "Plasmodium falciparum 3D7"
 
+#: Its code in the organism registry, for the per-organism tables that are keyed by code.
+ORGANISM_CODE = "Pf"
+
 #: PlasmoDB's report header -> the column name in this table. Names mirror the Toxoplasma table
 #: where the quantity is the same, so a slot pattern reads the same on both arms.
 COLUMNS = {
@@ -423,6 +426,14 @@ def build_all(dataset_root: str, log=print, return_mentions: bool = False):
                                                 log=log)
     if not columns.empty:
         nodes = nodes.merge(columns, on="gene_id", how="left")
+    # The findings READ from single-gene papers, which is a different thing from the co-mention scan
+    # above: that one counts how studied a gene is, this one records what was shown about it. Joined
+    # here so the Pf information slots and the Pf gene card see them exactly as the Toxoplasma arm
+    # does, with the label's context and evidence type beside it (item 134).
+    from . import literature_findings
+    read = literature_findings.labels(log=log, organism=ORGANISM_CODE)
+    if not read.empty:
+        nodes = nodes.join(read.reindex(nodes["gene_id"].astype(str)).set_index(nodes.index))
     codons_here = codon_usage(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), log=log)
     if not codons_here.empty:
         nodes = nodes.merge(codons_here, left_on="gene_id", right_index=True, how="left")
