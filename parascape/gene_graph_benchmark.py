@@ -354,7 +354,8 @@ def run_all(gg: G.GeneGraph, out: str, tasks: list, methods, log=print, seed: in
                     continue
                 r.update({"method": m, "split": task.split, "label": task.label, "fold": f, "seed": seed,
                           "kind": task.kind, "type": task.type})
-                pickle.dump(r, open(p + ".tmp", "wb"), protocol=4)
+                with open(p + ".tmp", "wb") as fh:
+                    pickle.dump(r, fh, protocol=4)
                 os.replace(p + ".tmp", p)
             log(f"{m} | {task.split} | {task.label}: done")
 
@@ -392,16 +393,16 @@ def score_table(gg: G.GeneGraph, dirs, label_y: dict | None = None) -> pd.DataFr
 def kept(table: pd.DataFrame, method: str, incumbent: str = "infer") -> pd.DataFrame:
     """Labels where `method` beats Infer and the shuffled floor beyond its seed spread.
 
-    The rule (Einar, item 136): kept only where the WORST seed's AUPRC on a split is above the incumbent's
-    AUPRC and above the best shuffled-label AUPRC of the same method (held-out split), on both the
-    family split and the held-out genes.
+    The rule (Einar, item 136): kept only where the WORST seed's AUPRC is above the incumbent's AUPRC and
+    above the best shuffled-label AUPRC of the same method, on every split the label is scored on (the
+    family split and the held-out genes; the dated-forward test for the dated labels).
     """
     rows = []
     for lab, g in table[table["method"] == method].groupby("label"):
         inc = table[(table["method"] == incumbent) & (table["label"] == lab)].set_index("split")["auprc"]
         floor = g[g["split"] == "shuffled"]["auprc"].max()
         r = {"label": lab}
-        ok = True
+        ok, checked = True, 0
         for s in ("family", "held-out", "dated-forward"):
             v = g[g["split"] == s]["auprc"]
             if not len(v):
@@ -410,9 +411,115 @@ def kept(table: pd.DataFrame, method: str, incumbent: str = "infer") -> pd.DataF
             r[f"{s}: mean"] = v.mean()
             r[f"{s}: sd"] = v.std(ddof=1) if len(v) > 1 else np.nan
             r[f"{s}: {incumbent}"] = inc.get(s, np.nan)
-            if s in ("family", "held-out"):
-                ok &= bool(v.min() > inc.get(s, np.inf) and v.min() > (floor if np.isfinite(floor) else -1))
+            # every split the label is scored on counts; the dated labels have no shuffled arm, their
+            # floor is chance (no learner can be below a random ranking on average)
+            ok &= bool(v.min() > inc.get(s, np.inf) and v.min() > (floor if np.isfinite(floor) else -1))
+            checked += 1
         r["shuffled floor"] = floor
-        r["kept"] = ok
+        r["kept"] = ok and checked > 0
         rows.append(r)
     return pd.DataFrame(rows)
+
+
+# ============================================================================================ summaries
+def headline(table: pd.DataFrame, methods=None, splits=("family", "held-out", "dated-forward", "shuffled")) -> pd.DataFrame:
+    """Mean over seeds (and sd) of every metric per (method, split, label): the baseline table."""
+    t = table if methods is None else table[table["method"].isin(methods)]
+    t = t[t["split"].isin(splits)]
+    keys = ["method", "split", "label", "type", "group"]
+    m = t.groupby(keys)[["auprc", "chance", "ece", "coverage_at_0.8", "error_at_0.8", "n_test"]].mean()
+    sd = t.groupby(keys)["auprc"].std(ddof=1).rename("auprc_sd")
+    n = t.groupby(keys)["seed"].nunique().rename("seeds")
+    return m.join(sd).join(n).reset_index()
+
+
+def by_type(table: pd.DataFrame) -> pd.DataFrame:
+    """Per (method, split, label type): mean AUPRC, mean AUPRC above chance, ECE, error and coverage at 0.8."""
+    h = headline(table)
+    h["auprc_above_chance"] = h["auprc"] - h["chance"]
+    return (h.groupby(["method", "split", "type"])[["auprc", "auprc_above_chance", "ece", "error_at_0.8",
+                                                    "coverage_at_0.8"]].mean().reset_index())
+
+
+def ablations(table: pd.DataFrame, reference: str = "gt", split: str = "held-out") -> pd.DataFrame:
+    """Change in AUPRC per label when one edge layer, one feature view or every edge is removed, against the
+    full model with the same seeds: one row per (ablation, label, seed); `delta` < 0 = the part helped."""
+    ref = table[(table["method"] == reference) & (table["split"] == split)].set_index(["label", "seed"])["auprc"]
+    rows = []
+    for m, g in table[table["method"].str.startswith(reference + "-") & (table["split"] == split)].groupby("method"):
+        for _, r in g.iterrows():
+            base = ref.get((r["label"], r["seed"]), np.nan)
+            rows.append({"ablation": m[len(reference) + 1:], "label": r["label"], "type": r["type"],
+                         "seed": r["seed"], "auprc": r["auprc"], "full": base, "delta": r["auprc"] - base})
+    return pd.DataFrame(rows)
+
+
+# ============================================================================================ stacking
+def pooled(run: str, method: str, split: str, label: str, idx: pd.DataFrame | None = None):
+    """(gene indices, P averaged over seeds, classes, fold of each gene) of one method on one split."""
+    idx = read_preds(run) if idx is None else idx
+    g = idx[(idx["method"] == method) & (idx["split"] == split) & (idx["label"] == label)]
+    if g.empty:
+        return None
+    acc, classes, fold = {}, None, {}
+    for p in g["path"]:
+        r = pickle.load(open(p, "rb"))
+        classes = classes or r["classes"]
+        P = _align(r["P"], r["classes"], classes)
+        for i, gi in enumerate(r["test_idx"]):
+            acc.setdefault(gi, []).append(P[i])
+            fold[gi] = -1 if r.get("fold") is None or (isinstance(r.get("fold"), float) and np.isnan(r["fold"])) \
+                else int(r["fold"])
+    genes = np.array(sorted(acc))
+    return genes, np.stack([np.mean(acc[i], axis=0) for i in genes]), classes, np.array([fold[i] for i in genes])
+
+
+def stack_check(gg: G.GeneGraph, run: str, label: str, parts=("infer", "gt", "hgb", "logreg"),
+                idx: pd.DataFrame | None = None) -> dict:
+    """Does stacking add, and does EVERY part add? Logistic stacker on the parts' family-split predictions
+    (trained on four folds, scored on the fifth). A part adds when the stack without it scores lower.
+    When all parts add, the stacker trained on every family prediction is applied to the held-out genes."""
+    from sklearn.linear_model import LogisticRegression
+    idx = read_preds(run) if idx is None else idx
+    lab = gg.labels[label]
+    fam = {m: pooled(run, m, "family", label, idx) for m in parts}
+    held = {m: pooled(run, m, "held-out", label, idx) for m in parts}
+    if any(v is None for v in list(fam.values()) + list(held.values())):
+        return {"label": label, "stack": "parts missing"}
+    genes = set.intersection(*[set(v[0]) for v in fam.values()])
+    genes = np.array(sorted(genes))
+    classes = fam[parts[0]][2]
+
+    def Z(src, ms, gs):
+        cols = []
+        for m in ms:
+            gm, P, cl, _f = src[m]
+            pos = {g: i for i, g in enumerate(gm)}
+            cols.append(_align(P[[pos[g] for g in gs]], cl, classes))
+        return np.hstack(cols)
+
+    y = np.asarray(lab.y, object)
+    folds = fam[parts[0]][3][np.searchsorted(fam[parts[0]][0], genes)]
+    kind = lab.kind
+
+    def oof_auprc(ms):
+        X = Z(fam, ms, genes)
+        P = np.zeros((len(genes), len(classes)))
+        for f in np.unique(folds):
+            tr, te = folds != f, folds == f
+            m = LogisticRegression(C=0.5, class_weight="balanced", max_iter=3000).fit(X[tr], y[genes[tr]])
+            P[te] = _align(m.predict_proba(X[te]), list(m.classes_), classes)
+        return auprc(P, y[genes], classes, kind)
+
+    full = oof_auprc(parts)
+    alone = {m: auprc(Z(fam, [m], genes), y[genes], classes, kind) for m in parts}
+    without = {m: oof_auprc([p for p in parts if p != m]) for m in parts}
+    every_part_adds = all(full > without[m] for m in parts) and full > max(alone.values())
+    out = {"label": label, "family: stack": full, **{f"family: {m} alone": v for m, v in alone.items()},
+           **{f"family: stack without {m}": v for m, v in without.items()}, "every part adds": every_part_adds}
+    if every_part_adds:
+        hg = np.array(sorted(set.intersection(*[set(v[0]) for v in held.values()])))
+        m = LogisticRegression(C=0.5, class_weight="balanced", max_iter=3000).fit(Z(fam, parts, genes), y[genes])
+        P = _align(m.predict_proba(Z(held, parts, hg)), list(m.classes_), classes)
+        out["held-out: stack"] = auprc(P, y[hg], classes, kind)
+    return out

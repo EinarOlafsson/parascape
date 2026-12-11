@@ -1,0 +1,201 @@
+"""Ledger item 136 figure: the graph transformer against Infer and the baselines, ablations, calibration.
+
+Plots only. Every number comes from `parascape.gene_graph_benchmark` (score_table -> scores.csv written by
+`ml136_run.py score`, then `headline`, `ablations`, `kept` here). Run in the spacr env:
+
+    python scripts/infer_bench/fig_ml136.py --run /media/carruthers/mnt2/parascape/ml136/run \
+        --out /media/carruthers/mnt3/claude/parascape-paper/ml_inference --version v1
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
+sys.path.insert(0, "/home/carruthers/.claude/skills/spacr-graphs")
+
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+import spacr_figstyle as sfs  # noqa: E402
+from matplotlib.colors import Normalize  # noqa: E402
+
+from parascape import gene_graph_benchmark as B  # noqa: E402
+
+METHODS = [("shuffled", "gt", "shuffled labels (ref.)"), ("infer", None, "Infer (incumbent)"),
+           ("lp:union", None, "label propagation, weighted union"), ("hgb", None, "boosted trees"),
+           ("logreg", None, "logistic regression"), ("esm_logreg", None, "ESM-2 / structure only"),
+           ("gt", None, "graph transformer")]
+SHORT = {"shuffled labels (ref.)": "shuffled", "Infer (incumbent)": "Infer", "label propagation, weighted union": "LP",
+         "boosted trees": "HGB", "logistic regression": "LR", "ESM-2 / structure only": "ESM", "graph transformer": "GT"}
+SPLITS = [("family", "families"), ("held-out", "held-out")]
+FONT_DIR = os.path.expanduser("~/.local/share/fonts")
+
+
+def short_label(s: str) -> str:
+    return (s.replace("interaction module (STRING, measured in Toxoplasma)", "STRING module (measured)")
+             .replace("interaction module (STRING, copied by orthology)", "STRING module (orthology)")
+             .replace("complex (CORUM human, copied by orthology)", "CORUM complex (orthology)")
+             .replace("hyperLOPIT niche (copied by orthology)", "hyperLOPIT niche (orthology)")
+             .replace("KEGG pathway (copied by orthology)", "KEGG pathway (orthology)")
+             .replace("enzymatic function (EC class)", "EC class")
+             .replace("host-facing (evidence-backed negatives)", "host-facing (evidence negatives)")
+             .replace("dated: localisation (9 coarse)", "dated: localisation")
+             .replace("GO: interaction with host", "GO: host interaction"))
+
+
+def matrix(T: pd.DataFrame, split: str, labels: list) -> np.ndarray:
+    M = np.full((len(labels), len(METHODS)), np.nan)
+    for j, (m, src, _name) in enumerate(METHODS):
+        if m == "shuffled":
+            sub = T[(T["method"] == src) & (T["split"] == "shuffled")]
+        else:
+            sub = T[(T["method"] == m) & (T["split"] == split)]
+        v = sub.groupby("label")["auprc"].mean()
+        M[:, j] = [v.get(lab, np.nan) for lab in labels]
+    return M
+
+
+def draw(run: str, out: str, version: str) -> None:
+    T = pd.read_csv(os.path.join(run, "scores.csv"))
+    K = B.kept(T, "gt")
+    A = B.ablations(T)
+    H = B.headline(T)
+    order_type = ["location", "host-facing", "function", "complex / module", "cell-cycle phase", "phenotype"]
+    lab = T[(T["split"] == "held-out") & (T["method"] == "gt")][["label", "type", "group"]].drop_duplicates()
+    lab["o"] = lab["type"].map({t: i for i, t in enumerate(order_type)})
+    direct = lab[lab["group"] == "direct"].sort_values(["o", "label"])["label"].tolist()
+    ortho = lab[lab["group"] == "orthology"].sort_values(["o", "label"])["label"].tolist()
+    rows = direct + ortho
+
+    from matplotlib import font_manager
+    for fn in ("OpenSans-Regular.ttf", "OpenSans-Light.ttf", "OpenSans-SemiBold.ttf", "OpenSans-Bold.ttf"):
+        path = os.path.join(FONT_DIR, fn)
+        try:
+            font_manager.fontManager.addfont(path)
+        except (OSError, RuntimeError):      # missing or not a font file: Open Sans falls back
+            pass
+    sfs.apply_style()
+    W, Hh = 7.2, 11.4
+    fig = sfs.figure(W, Hh)
+    cell = 0.30
+    nr = len(rows)
+    top = Hh - 1.0
+    bottom_a = top - cell * nr
+    # A: held-out AUPRC, labels x methods
+    M = matrix(T, "held-out", rows)
+    axA = sfs.heatmap_axes(fig, 2.3, bottom_a, len(METHODS), nr, cell_in=cell)
+    axA.imshow(M, cmap="Blues", norm=Normalize(0, 1), alpha=sfs.ALPHA, aspect="auto")
+    for i in range(nr):
+        best = np.nanargmax(M[i, 1:]) + 1 if np.isfinite(M[i, 1:]).any() else -1
+        for j in range(len(METHODS)):
+            if np.isfinite(M[i, j]):
+                axA.text(j, i, f"{M[i, j]:.2f}".lstrip("0") if M[i, j] < 1 else "1.0", ha="center",
+                         va="center", fontsize=8, fontweight="bold" if j == best else "light",
+                         color="white" if M[i, j] > 0.7 else "black")
+    axA.set_xticks(range(len(METHODS)))
+    axA.set_xticklabels([SHORT[n] for *_r, n in METHODS], rotation=90)
+    axA.get_xticklabels()[0].set_color(sfs.CONTROL)
+    axA.xaxis.set_ticks_position("top")
+    axA.set_yticks(range(nr))
+    axA.set_yticklabels([short_label(r) for r in rows])
+    axA.axhline(len(direct) - 0.5, color="black", lw=0.8)
+    sfs.panel_letter(fig, axA, "A", dx_in=2.25)
+
+    # B: graph transformer minus Infer, per split; "kept" marks the labels that pass the rule
+    D = np.full((nr, len(SPLITS)), np.nan)
+    for j, (sp, _n) in enumerate(SPLITS):
+        g = T[(T["method"] == "gt") & (T["split"] == sp)].groupby("label")["auprc"].mean()
+        i_ = T[(T["method"] == "infer") & (T["split"] == sp)].groupby("label")["auprc"].mean()
+        D[:, j] = [g.get(r, np.nan) - i_.get(r, np.nan) for r in rows]
+    left_b = 2.3 + cell * len(METHODS) + 0.3
+    axB = sfs.heatmap_axes(fig, left_b, bottom_a, len(SPLITS), nr, cell_in=cell)
+    lim = 0.3
+    axB.imshow(D, cmap=sfs.diverging_cmap(), norm=sfs.centred_norm(-lim, 0, lim), alpha=sfs.ALPHA, aspect="auto")
+    kept = set(K.loc[K["kept"], "label"])
+    for i in range(nr):
+        for j in range(len(SPLITS)):
+            if np.isfinite(D[i, j]):
+                axB.text(j, i, f"{D[i, j]:+.2f}".replace("0.", "."), ha="center", va="center", fontsize=8)
+    axB.set_xticks(range(len(SPLITS)))
+    axB.set_xticklabels([n for _s, n in SPLITS], rotation=90)
+    axB.xaxis.set_ticks_position("top")
+    axB.set_yticks(range(nr))
+    axB.set_yticklabels(["kept" if r in kept else "" for r in rows], color=sfs.BLUE)
+    axB.yaxis.set_ticks_position("right")
+    axB.axhline(len(direct) - 0.5, color="black", lw=0.8)
+    sfs.panel_letter(fig, axB, "B", dx_in=0.15)
+
+    # dated-forward labels: graph transformer and Infer (written under B; numbers from the table)
+    dated_rows = sorted(r for r in T["label"].unique() if r.startswith("dated: "))
+    for k, r in enumerate(dated_rows):
+        g = T[(T["method"] == "gt") & (T["label"] == r)]["auprc"]
+        i_ = T[(T["method"] == "infer") & (T["label"] == r)]["auprc"].mean()
+        fig.text(2.3 / W, (bottom_a - 0.22 - 0.17 * k) / Hh,
+                 f"dated-forward (2020), {short_label(r)[7:]}: GT {g.mean():.2f} (sd {g.std(ddof=1):.2f}), "
+                 f"Infer {i_:.2f}", fontsize=8)
+
+    # C / D: ablations, mean change in held-out AUPRC over the direct labels, one point per seed
+    Ad = A[A["label"].isin(direct)]
+    per_seed = Ad.groupby(["ablation", "seed"])["delta"].mean().reset_index()
+    allv = per_seed["delta"].to_numpy()
+    lo, hi = np.floor(min(allv.min(), -0.02) * 50) / 50, np.ceil(max(allv.max(), 0.02) * 50) / 50
+    row_h = 1.3
+    y2 = bottom_a - 2.0
+    y3 = y2 - row_h - 1.35
+    for (letter, ybase, pick, colour) in (("C", y2, lambda a: not a.startswith("no-view"), sfs.NAVY),
+                                         ("D", y3, lambda a: a.startswith("no-view"), sfs.TEAL)):
+        sub = per_seed[per_seed["ablation"].map(pick)]
+        order = sub.groupby("ablation")["delta"].mean().sort_values().index.tolist()
+        data = [sub[sub["ablation"] == a]["delta"].to_numpy() for a in order]
+        ax = sfs.cond_axes(fig, 0.75, ybase, len(order), row_h)
+        ax.set_ylim(lo, hi)
+        sfs.cond_plot(ax, data, colors=[colour] * len(order))
+        ax.axhline(0, color="black", lw=0.6, ls=":", alpha=0.6)
+        ax.set_xticks(range(len(order)))
+        ax.set_xticklabels([(a.split(":", 1)[-1] if ":" in a else "every layer").replace("_", " ") for a in order],
+                           rotation=90)
+        ax.set_ylabel("change in AUPRC")
+        sfs.panel_letter(fig, ax, letter)
+
+    # E / F: error rate and coverage of calls at certainty >= 0.8 per method (held-out, direct labels)
+    Hd = H[(H["split"] == "held-out") & H["label"].isin(direct)]
+    ms = [m for m, _s, _n in METHODS[1:]]
+    names = [SHORT[n] for _m, _s, n in METHODS[1:]]
+    for letter, ybase, col, ylab in (("E", y2, "error_at_0.8", "error rate of calls"),
+                                     ("F", y3, "coverage_at_0.8", "share of genes called")):
+        vals = [Hd[Hd["method"] == m][col].dropna().to_numpy() for m in ms]
+        ax = sfs.cond_axes(fig, W - 0.35 - sfs.SLOT_IN * len(ms), ybase, len(ms), row_h)
+        ax.set_ylim(0, 1)
+        sfs.cond_plot(ax, vals, colors=[sfs.CONTROL] + [sfs.LIGHTBLUE] * (len(ms) - 2) + [sfs.BLUE], control=0)
+        ax.set_xticks(range(len(ms)))
+        ax.set_xticklabels(names, rotation=90)
+        ax.set_ylabel(ylab)
+        sfs.panel_letter(fig, ax, letter)
+
+    os.makedirs(out, exist_ok=True)
+    stem = os.path.join(out, f"ml_inference_{version}")
+    probs = sfs.check_figure(fig)
+    fig.savefig(stem + ".png", dpi=300)
+    fig.savefig(stem + ".svg")
+    # source data
+    H.to_csv(stem + "_source_headline.csv", index=False)
+    A.to_csv(stem + "_source_ablations.csv", index=False)
+    K.to_csv(stem + "_source_kept.csv", index=False)
+    B.by_type(T).to_csv(stem + "_source_by_type.csv", index=False)
+    print("check_figure:", probs)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--run", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--version", default="v1")
+    a = ap.parse_args(argv)
+    draw(a.run, a.out, a.version)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

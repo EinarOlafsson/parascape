@@ -64,7 +64,9 @@ def baselines(out, jobs):
     gg = G.load(BUNDLE)
     direct, ortho = all_tasks(gg)
     tasks = direct + ortho
-    methods = list(B.METHODS_BASE) + [f"lp:{k}" for k in sorted(gg.edges)]
+    # esm_hgb left out: on the shared box a boosted-tree unit took ~18 worker-minutes, and the
+    # ESM-2 / structure arm is answered by esm_logreg (2026-12-11)
+    methods = [m for m in B.METHODS_BASE if m != "esm_hgb"] + [f"lp:{k}" for k in sorted(gg.edges)]
     heavy = {"hgb": 0, "infer": 1, "esm_hgb": 2}
     units = sorted([(out, i, m) for i in range(len(tasks)) for m in methods],
                    key=lambda u: heavy.get(u[2], 9))
@@ -90,7 +92,8 @@ def _save(out, method, res, tasks, fold, seed):
         r.update({"method": method, "split": t.split, "label": t.label, "fold": fold, "seed": seed, "kind": t.kind,
                   "type": t.type})
         p = os.path.join(out, "preds", B.task_key(method, t, fold, seed) + ".pkl")
-        pickle.dump(r, open(p + ".tmp", "wb"), protocol=4)
+        with open(p + ".tmp", "wb") as fh:
+            pickle.dump(r, fh, protocol=4)
         os.replace(p + ".tmp", p)
 
 
