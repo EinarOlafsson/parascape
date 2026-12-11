@@ -39,6 +39,8 @@ Keep a finding ONLY if THIS paper reports a direct experiment establishing it fo
 
 **Supplement batches (`supp_NNN.json`).** A paper there was read before for the genes in `already_read`; its `genes` list holds only the genes that the first pass left out. Write findings ONLY for the genes in `genes`. A partner may be one of the `already_read` genes: give its id in `partner_gene_ids`. Do not repeat findings for the `already_read` genes.
 
+**Incremental batches (`inc_NNN.json`).** Second run, 2026-12-10. A paper with no `already_read` key is new to the run: read it as a `batch_` paper. A paper that HAS `already_read` was read in the first run and is listed again only for the genes in `genes` (names today's gene matching resolved and the first pass did not): treat it exactly as a supplement batch.
+
 **Doubts file.** Write one line per doubt to `findings/<batch>.doubts.jsonl`:
 ```
 {"pmid": "...", "gene_id": "... or \"\"", "doubt": "wrong_gene_match|unlisted_protein|ambiguous_match|other", "note": "one sentence"}

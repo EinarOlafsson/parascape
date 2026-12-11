@@ -13,6 +13,11 @@ had been read (the readers reported 214 of these as "unlisted protein" doubts, 2
 
 `--supplement` writes `supp_<n>.json` batches for papers that already have findings, listing
 only the genes the first pass left out; `already_read` names the genes read before, for context.
+
+`--incremental` (second run, 2026-12-10) reads Stage 0 from `--stage0` (a `stage0_refresh.py`
+folder) and writes `inc_<n>.json` into the same `batches/`: every paper no batch has listed yet,
+with all the genes it names, then every paper already read that now names more genes (today's
+gene matching), with only those genes and `already_read`, as in a supplement batch.
 """
 from __future__ import annotations
 
@@ -59,23 +64,45 @@ def main(argv=None) -> int:
     ap.add_argument("--per-batch", type=int, default=60)
     ap.add_argument("--supplement", action="store_true",
                     help="write supp_<n>.json for genes the first pass did not list")
+    ap.add_argument("--incremental", action="store_true",
+                    help="write inc_<n>.json for papers and genes no batch has listed")
+    ap.add_argument("--stage0", help="Stage 0 folder (gene_papers, abstracts); default --work")
     args = ap.parse_args(argv)
+    if args.supplement and args.incremental:
+        sys.exit("--supplement and --incremental are separate passes")
     work = Path(args.work)
-    gp = pd.read_parquet(work / "gene_papers.parquet")
+    stage0 = Path(args.stage0) if args.stage0 else work
+    gp = pd.read_parquet(stage0 / "gene_papers.parquet")
     gp["pmid"] = gp.pmid.astype(str)
     ident = (pd.read_csv(args.identity, sep="\t", dtype=str, keep_default_na=False)
              .drop_duplicates("gene_id").set_index("gene_id"))
     papers = {}
-    with open(work / "abstracts.jsonl") as f:
+    with open(stage0 / "abstracts.jsonl") as f:
         for line in f:
             r = json.loads(line)
             if r["abstract"].strip():
                 papers[r["pmid"]] = r
+    out = work / "batches"
+    listed = {}
+    if args.incremental:
+        # A paper read before is listed again only for the genes no batch gave it; its record is
+        # taken from the batch that listed it.
+        for b in sorted(out.glob("*.json")):
+            for it in json.loads(b.read_text()):
+                listed.setdefault(it["pmid"], set()).update(g["gene_id"] for g in it["genes"])
+                papers.setdefault(it["pmid"], it)
     named = named_in_abstract(pd.read_parquet(args.mentions), papers)
     genes = gene_lists(gp, named, papers)
-    out = work / "batches"; out.mkdir(exist_ok=True); (work / "findings").mkdir(exist_ok=True)
+    out.mkdir(exist_ok=True); (work / "findings").mkdir(exist_ok=True)
 
-    if args.supplement:
+    if args.incremental:
+        if any(out.glob("inc_*.json")):
+            sys.exit("inc batches exist already; start a new run folder or remove them first")
+        todo = {p: [g for g in genes[p] if g not in listed.get(p, set())] for p in genes.index}
+        todo = {p: gs for p, gs in todo.items() if gs}
+        prefix = "inc"
+        extra = lambda p: {"already_read": sorted(listed[p])} if p in listed else {}
+    elif args.supplement:
         listed = {}
         for b in sorted(out.glob("batch_*.json")):
             for it in json.loads(b.read_text()):
@@ -91,7 +118,8 @@ def main(argv=None) -> int:
         todo = dict(genes.items())
         prefix, extra = "batch", lambda p: {}
 
-    order = sorted(todo, key=lambda p: (papers[p]["year"], p))
+    # Incremental: new papers first, then the papers read before (supplement items).
+    order = sorted(todo, key=lambda p: (p in listed, papers[p]["year"], p))
     n = 0
     for b in range(0, len(order), args.per_batch):
         items = []

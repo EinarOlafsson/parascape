@@ -29,14 +29,31 @@ COMPARTMENTS = {"", "19S proteasome", "20S proteasome", "40S ribosome", "60S rib
                 "residual body", "cyst wall"}
 
 
+#: the P. falciparum run (READING_RULES_PF.md): the 24 schizont hyperLOPIT niches the malaria page
+#: carries, plus the compartments a schizont map has no niche for.
+PF_COMPARTMENTS = {"", "nucleus 1", "nucleus 2", "nucleus - histones", "nucleo-cytoplasm", "cytosol",
+                   "ribosomes", "eIF3", "19S proteasome", "20S proteasome", "mitochondrion", "apicoplast",
+                   "ER 1", "ER 2", "transport vesicles", "rhoptries", "micronemes 1", "micronemes 2",
+                   "plasma membrane 1", "plasma membrane 2", "inner membrane complex", "mitotic apparatus",
+                   "erythrocyte membrane", "Maurer's cleft", "PVM", "PV lumen", "food vacuole",
+                   "dense granules", "exonemes", "apical (unspecified)", "Golgi", "nucleolus",
+                   "host erythrocyte cytosol", "knob", "erythrocyte surface", "crystalloid",
+                   "osmiophilic bodies", "cytostome"}
+
+#: a work folder's organism decides the compartment vocabulary; nothing else in the checks differs.
+COMPARTMENTS_BY_ORGANISM = {"toxo": COMPARTMENTS, "pf": PF_COMPARTMENTS}
+
+
 def findings_files(work: Path) -> list:
-    """The findings of the first pass (batch_NNN) and of the supplement pass (supp_NNN)."""
-    return sorted(f for pat in ("batch_[0-9][0-9][0-9].jsonl", "supp_[0-9][0-9][0-9].jsonl")
+    """The findings of the first pass (batch_NNN), the supplement pass (supp_NNN) and the second run (inc_NNN)."""
+    return sorted(f for pat in ("batch_[0-9][0-9][0-9].jsonl", "supp_[0-9][0-9][0-9].jsonl",
+                                "inc_[0-9][0-9][0-9].jsonl")
                   for f in (work / "findings").glob(pat))
 
 
-def audit(work: Path) -> pd.DataFrame:
+def audit(work: Path, organism: str = "toxo") -> pd.DataFrame:
     """One row per finding with the rules it fails."""
+    compartments = COMPARTMENTS_BY_ORGANISM[organism]
     rows = []
     for f in findings_files(work):
         batch = {p["pmid"]: p for p in json.load(open(work / "batches" / f.name.replace(".jsonl", ".json")))}
@@ -57,7 +74,7 @@ def audit(work: Path) -> pd.DataFrame:
             if any(p not in known for p in r.get("partner_gene_ids", []) or []):
                 fails.append("A2")
             if (r.get("kind") not in KINDS or r.get("status") not in {"established", "refuted"}
-                    or r.get("method_tier") not in (1, 2, 3) or r.get("compartment", "") not in COMPARTMENTS):
+                    or r.get("method_tier") not in (1, 2, 3) or r.get("compartment", "") not in compartments):
                 fails.append("A3")
             g = listed.get(r.get("gene_id"), {})
             words = {w.lower() for w in re.findall(r"[A-Za-z0-9]{3,}", g.get("product", ""))} - {"protein", "domain", "containing", "family", "putative"}
@@ -82,7 +99,8 @@ def audit(work: Path) -> pd.DataFrame:
 
 if __name__ == "__main__":
     work = Path(sys.argv[1])
-    a = audit(work)
+    organism = sys.argv[2] if len(sys.argv) > 2 else "toxo"
+    a = audit(work, organism)
     a.to_csv(work / "audit.tsv", sep="\t", index=False)
     print(f"findings {len(a)} in {a.batch.nunique()} batches")
     for rule in ("A1", "A2", "A3", "A4", "A5", "A7"):

@@ -40,18 +40,20 @@ SOURCE_GROUP = "literature_affinage"
 PLACE_KINDS = ("localisation", "host_facing")
 
 
-def load(work: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
+def load(work: Path, organism: str = "toxo") -> tuple[pd.DataFrame, pd.DataFrame]:
     """Admitted findings and all doubts."""
     papers = {}
     # A paper read in both passes keeps the union of its gene lists.
-    for b in sorted((work / "batches").glob("batch_*.json")) + sorted((work / "batches").glob("supp_*.json")):
+    for b in (sorted((work / "batches").glob("batch_*.json"))
+              + sorted((work / "batches").glob("supp_*.json"))
+              + sorted((work / "batches").glob("inc_*.json"))):
         for p in json.load(open(b)):
             if p["pmid"] in papers:
                 have = {g["gene_id"] for g in papers[p["pmid"]]["genes"]}
                 papers[p["pmid"]]["genes"] += [g for g in p["genes"] if g["gene_id"] not in have]
             else:
                 papers[p["pmid"]] = {**p, "genes": list(p["genes"])}
-    checks = A.audit(work)
+    checks = A.audit(work, organism)
     excl = pd.read_csv(work / "exclusions.tsv", sep="\t", dtype=str) if (work / "exclusions.tsv").exists() \
         else pd.DataFrame(columns=["pmid", "gene_id"])
     excluded = set(zip(excl.pmid, excl.gene_id))
@@ -128,10 +130,11 @@ def partner_pairs(F: pd.DataFrame) -> pd.DataFrame:
 def main(argv=None) -> int:
     """Write the four tables and print their sizes."""
     args = sys.argv[1:] if argv is None else argv
-    if len(args) != 1:
-        raise SystemExit("usage: stage3_tables.py WORK_FOLDER")
-    work = Path(args[0]); out = work / "tables"; out.mkdir(exist_ok=True)
-    F, D = load(work)
+    if not 1 <= len(args) <= 2:
+        raise SystemExit("usage: stage3_tables.py WORK_FOLDER [toxo|pf]")
+    work = Path(args[0]); organism = args[1] if len(args) > 1 else "toxo"
+    out = work / "tables"; out.mkdir(exist_ok=True)
+    F, D = load(work, organism)
     L, P = gene_labels(F), partner_pairs(F)
     F.to_parquet(out / "literature_findings.parquet", index=False)
     L.to_parquet(out / "literature_gene_labels.parquet", index=False)

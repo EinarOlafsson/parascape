@@ -83,7 +83,7 @@ def fetch(pmids: list[str], raw: Path, log=print) -> list[dict]:
         path = raw / f"efetch_{start:06d}.xml"
         if not path.exists():
             body = urllib.parse.urlencode({"db": "pubmed", "id": ",".join(chunk), "retmode": "xml",
-                                           "tool": "parascape"}).encode()
+                                           "tool": "parascape-literature"}).encode()
             for attempt in range(4):
                 try:
                     with urllib.request.urlopen(EFETCH, data=body, timeout=120) as r:
