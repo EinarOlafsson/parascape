@@ -121,11 +121,11 @@ whenever an action is completed, replacing its percentage with a green tick.
 | # | Task |
 |---|---|
 | 131 | [The same ParaScape figures for Plasmodium](open/131_plasmodium_figures.md) — **Einar 2026-12-09** · building |
-| 132 | [Second literature run: Toxoplasma new papers + Plasmodium first run](open/132_literature_run_toxo_and_plasmodium.md) — **Einar 2026-12-10** · stage 0/1 started |
+| 132 | [Second literature run: Toxoplasma new papers + Plasmodium first run](open/132_literature_run_toxo_and_plasmodium.md) — **Einar 2026-12-10** · all reading done; tables loaded (Toxo 2,612 / Pf 3,729 findings); strain lookup from accession metadata + Methods running (134) |
 | 133 | [AB SOLiD colour-space RNA-seq: install the tools, quantify the 22 skipped runs, route future ones](open/133_solid_colour_space_rnaseq.md) — **Einar 2026-12-10** · env parascape-solid + pipeline built; pilot passed (rho 0.76-0.80 vs base-space RH, fold_top10 6.7-7.1); 21 runs running via sched |
-| 134 | [Labels carry species, strain and life-cycle stage](open/134_labels_by_species_strain_stage.md) — **Einar 2026-12-10** · literature readers updated; audit + schema next |
-| 135 | [Functional inference from the fitness screens](open/135_function_from_fitness_screens.md) — **Einar 2026-12-11** · started |
-| 136 | [Graph transformer over the T. gondii gene network, multi-task](open/136_graph_transformer_gene_network.md) — **Einar 2026-12-11** · started |
+| 134 | [Labels carry species, strain and life-cycle stage](open/134_labels_by_species_strain_stage.md) — **Einar 2026-12-10** · literature contexts + orthology weights done; strain/stage from accession metadata + Methods running; Toxo/Pf strains = orthology high weight; map filter + per-context Infer open |
+| 135 | [Functional inference from the fitness screens](open/135_function_from_fitness_screens.md) — **Einar 2026-12-11** · done: fitness carries function signal but below Infer; co-fitness v2 adopted as the layer (4ec924c5) |
+| 136 | [Graph transformer over the T. gondii gene network, multi-task](open/136_graph_transformer_gene_network.md) — **Einar 2026-12-11** · LR beats Infer on 7 labels (gene card for 3, web push after Infer seeds); GT2 kept for 1; XGBoost + nested stacking + 11 literature additions queued |
 | 130 | [Next app = the web network page as software + own clustering](open/130_app_is_the_network_page.md) — **Einar 2026-12-08** · built 2026-12-08: Navigator + dataset dot + Toxoplasma / Plasmodium network views (the web page in QtWebEngine, one template), local compute + saved analyses (network_bridge, saved_analyses); everything else removed (tag pre-network-app-2026-12-08); animated field off (PySide crash with QtWebEngine), Pf live export missing |
 | 129 | [Dataset panel: per-modality QC tabs, QC summary, exclusion setting](open/129_dataset_panel_qc_tabs_and_filter.md) — **Einar 2026-12-08** · building |
 | 128 | [AF3 structures missing from the site: recover + refold](open/128_af3_missing_structures.md) — **2026-12-07** · 139 recovered; 223 to refold |
