@@ -159,6 +159,7 @@ class GeneGraph:
     labels: dict = field(default_factory=dict)
     curated_weights: dict = field(default_factory=dict)   # Infer's view weights (cluster_all_select)
     lit_findings: pd.DataFrame | None = None   # dated literature findings (gene_id, kind, compartment, year)
+    study: pd.DataFrame | None = None          # how studied each gene is (`study_table`), for the bias controls
 
     @property
     def n(self) -> int:
@@ -425,8 +426,13 @@ def save(gg: GeneGraph, path: str) -> str:
         for c in gg.lit_findings.columns:
             arr[f"lit__{c}"] = np.asarray(gg.lit_findings[c].astype(str).tolist(), dtype=str) if c != "year" \
                 else gg.lit_findings[c].to_numpy(float)
+    if gg.study is not None:
+        for c in gg.study.columns:
+            arr[f"study__{c}"] = gg.study[c].to_numpy(float)
     arr["meta"] = np.array(json.dumps(meta))
-    np.savez_compressed(path, **arr)
+    tmp = path + ".tmp.npz"
+    np.savez_compressed(tmp, **arr)
+    os.replace(tmp, path)
     return path
 
 
@@ -449,10 +455,56 @@ def load(path: str = os.path.join(DEFAULT_OUT, "gene_graph.npz")) -> GeneGraph:
         lit = pd.DataFrame({c: z[f"lit__{c}"] for c in ("gene_id", "kind", "compartment", "year")})
         lit["compartment"] = lit["compartment"].replace({"None": None, "nan": None})
     ly = {k: (np.nan if v is None else float(v)) for k, v in meta["layer_year"].items()}
-    return GeneGraph(ids=z["ids"].astype(object), fam=z["fam"].astype(object), fin=z["fin"], X=z["X"],
+    st = [k for k in z.files if k.startswith("study__")]
+    study = pd.DataFrame({k[len("study__"):]: z[k] for k in st}) if st else None
+    return GeneGraph(study=study, ids=z["ids"].astype(object), fam=z["fam"].astype(object), fin=z["fin"], X=z["X"],
                      col_view=z["col_view"].astype(object), col_name=z["col_name"].astype(object),
                      col_year=z["col_year"], edges=edges, layer_year=ly, labels=labels, lit_findings=lit,
                      curated_weights=meta.get("curated_weights", {}))
+
+
+# ============================================================================================ study bias
+#: node-table columns that say how much a gene has been studied (publication counts by depth)
+STUDY_COLUMNS = ("n_publications", "n_papers_focal", "n_papers_substantive", "n_papers_incidental")
+
+
+def study_table(gg: GeneGraph, nodes: pd.DataFrame, site_labels: str = DEFAULT_SITE_LABELS) -> pd.DataFrame:
+    """How studied each gene is (Gillis & Pavlidis 2011): publication counts, GO annotations of any evidence,
+    a named (not 'hypothetical') product, measured columns and views, and the degree in every edge layer.
+    The study-bias controls predict labels from these alone."""
+    t = nodes.set_index(nodes["gene_id"].astype(str)).reindex(pd.Index(gg.ids).astype(str))
+    out = pd.DataFrame(index=range(gg.n))
+    for c in STUDY_COLUMNS:
+        out[c] = pd.to_numeric(t[c], errors="coerce").fillna(0).to_numpy() if c in t else 0.0
+    n_go = pd.Series(0.0, index=pd.Index(gg.ids).astype(str))
+    for f in ("go_process_evidence_long.parquet", "go_process_orthology_long.parquet"):
+        path = os.path.join(site_labels, f)
+        if os.path.exists(path):
+            n_go = n_go.add(pd.read_parquet(path).groupby("gene_id").size().astype(float), fill_value=0)
+    out["n_go_annotations"] = n_go.reindex(pd.Index(gg.ids).astype(str)).fillna(0).to_numpy()
+    prod = t["product"].astype(str).str.lower() if "product" in t else pd.Series("", index=t.index)
+    out["named_product"] = (~prod.str.contains("hypothetical|uncharacteri|unspecified|^nan$")).astype(float).to_numpy()
+    out["n_measured"] = (~np.isnan(gg.X)).sum(axis=1).astype(float)
+    out["n_views"] = sum((~np.isnan(gg.X[:, gg.col_view == v]).all(axis=1)).astype(float)
+                         for v in pd.unique(gg.col_view))
+    for layer, (a, b, _w) in gg.edges.items():
+        out[f"degree:{layer}"] = (np.bincount(a, minlength=gg.n) + np.bincount(b, minlength=gg.n)).astype(float)
+    return out
+
+
+def studied(gg: GeneGraph) -> np.ndarray:
+    """True for genes some paper has studied (any publication or any focal / substantive paper)."""
+    if gg.study is None:
+        raise ValueError("the bundle has no study table (`study_table`)")
+    s = gg.study
+    return ((s["n_publications"] > 0) | (s["n_papers_focal"] > 0) | (s["n_papers_substantive"] > 0)).to_numpy()
+
+
+def study_holdout(gg: GeneGraph) -> np.ndarray:
+    """The study-bias holdout (Liu et al. 2020): True for genes whose whole gene FAMILY no paper has studied.
+    Train on the studied families, test on the unstudied ones; no family is on both sides."""
+    st = pd.Series(studied(gg)).groupby(pd.Series(gg.fam)).transform("any").to_numpy()
+    return ~st
 
 
 # ============================================================================================ splits
@@ -582,6 +634,19 @@ def splits(gg: GeneGraph, names=None, include=("family", "held-out", "dated-forw
             ys = shuffle_labels(lab.y, gg.dev, shuffle_seed)
             out.append(Task("shuffled", y=np.where(gg.fin, lab.y, ys), train=gg.dev & has, test=gg.fin & has,
                             **common))
+    if "study-holdout" in include and gg.study is not None:
+        poor = study_holdout(gg)
+        for n in names:
+            lab = gg.labels[n]
+            cols, layers = allowed(gg, n)
+            has = pd.notna(lab.y)
+            te = poor & has
+            tr = ~poor & has
+            enough = ((lab.y[te] == lab.positive).sum() >= 3 and (lab.y[tr] == lab.positive).sum() >= 10
+                      if lab.kind == "binary" else te.sum() >= 10 and tr.sum() >= 30)
+            if enough:
+                out.append(Task("study-holdout", label=n, y=lab.y, kind=lab.kind, train=~poor & has, test=te,
+                                cols=cols, layers=layers, pu=lab.pu, positive=lab.positive, type=lab.type))
     if "dated-forward" in include:
         dc, dl = dated_columns(gg), dated_layers(gg)
         for n, (y, tr, te) in dated_forward(gg).items():

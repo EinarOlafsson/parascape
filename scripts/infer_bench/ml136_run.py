@@ -288,6 +288,49 @@ def stack(out):
     open(os.path.join(out, "stack.DONE"), "w").write(time.ctime() + "\n")
 
 
+def _review_unit(args):
+    out, seed, label, split, method = args
+    from parascape import gene_graph_benchmark as B
+    if "gg" not in _W:
+        _W["gg"] = G.load(BUNDLE)
+    gg = _W["gg"]
+    key = ("review", seed)
+    if key not in _W:
+        names = G.training_labels(gg) + [n for n in ORTHO_MAIN if n in gg.labels]
+        _W[key] = G.splits(gg, names, include=("family", "held-out", "shuffled", "dated-forward", "study-holdout"),
+                           seed=seed)
+    task = next(t for t in _W[key] if t.label == label and t.split == split)
+    t0 = time.time()
+    B.run_all(gg, out, [task], [method], log=lambda *a: None, seed=seed)
+    return f"{method} | {split} | {label} | seed {seed}: {time.time() - t0:.0f} s"
+
+
+def review(out, jobs, seeds):
+    """Literature-review arms 1-5 on every task and seed, plus the study-bias holdout for the main learners
+    (logistic, ESM-logistic, label propagation every seed; Infer and boosted trees seed 0)."""
+    from multiprocessing import get_context
+
+    from parascape import gene_graph_benchmark as B
+    gg = G.load(BUNDLE)
+    names = G.training_labels(gg) + [n for n in ORTHO_MAIN if n in gg.labels]
+    tasks = G.splits(gg, names, include=("family", "held-out", "shuffled", "dated-forward", "study-holdout"))
+    units = []
+    for seed in range(seeds):
+        for t in tasks:
+            for m in B.REVIEW_METHODS:
+                units.append((out, seed, t.label, t.split, m))
+            if t.split == "study-holdout":
+                for m in ("logreg", "esm_logreg", "lp:union") + (("infer", "hgb") if seed == 0 else ()):
+                    units.append((out, seed, t.label, t.split, m))
+    heavy = {"infer": 2, "hgb": 2, "lr_adj_feat": 1}
+    units.sort(key=lambda u: (heavy.get(u[4], 0), u[1]))
+    log(f"review: {len(units)} units, {jobs} workers")
+    with get_context("spawn").Pool(jobs) as pool:
+        for msg in pool.imap_unordered(_review_unit, units):
+            log(msg)
+    open(os.path.join(out, "review.DONE"), "w").write(time.ctime() + "\n")
+
+
 # ============================================================================================ score
 def score(out):
     from parascape import gene_graph_benchmark as B
@@ -313,7 +356,7 @@ def score(out):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=("baselines", "gt", "gt2", "gt2s", "xgb", "stack", "score"))
+    ap.add_argument("stage", choices=("baselines", "gt", "gt2", "gt2s", "xgb", "stack", "review", "score"))
     ap.add_argument("--out", required=True)
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--seeds", type=int, default=5)
@@ -333,6 +376,8 @@ def main(argv=None):
         xgb_units(a.out, a.seeds)
     elif a.stage == "stack":
         stack(a.out)
+    elif a.stage == "review":
+        review(a.out, a.jobs, a.seeds)
     else:
         score(a.out)
     return 0

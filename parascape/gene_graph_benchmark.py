@@ -224,6 +224,169 @@ def infer(gg: G.GeneGraph, task: G.Task, seed: int = 0):
     return {"oof": reorder(oof), "P": reorder(P), "classes": classes}
 
 
+# ============================================================================================ literature-review arms
+#: data types for late fusion: view -> type (label_benchmark.TYPES; RNA-seq against controls its own type)
+FUSION_TYPE = {"translation": "ribosome profiling", "protein_abundance": "MS abundance", "modification": "PTM",
+               "IP-MS / proximity": "IP-MS / proximity", "crosslinks": "crosslinks", "chromatin": "chromatin",
+               "fitness": "CRISPR fitness", "conservation": "conservation", "sequence": "sequence / structure",
+               "structure_computed": "sequence / structure", "structure_measured": "sequence / structure",
+               "domain": "sequence / structure", "esm": "sequence / structure",
+               "secondary_structure": "sequence / structure", "3di": "sequence / structure",
+               "rna_contrasts": "RNA-seq"}
+
+
+def _lr_task(X, task: G.Task, seed: int, classes):
+    """`methods.logistic_proba` wrapped as an out-of-fold learner on any design matrix (dense or sparse)."""
+    from . import methods as MT
+    pu = task.positive if (task.kind == "binary" and task.pu) else None
+    return lambda tr, te: MT.logistic_proba(X, task.y, tr, te, classes, seed=seed, pu_positive=pu)
+
+
+def bias_design(gg: G.GeneGraph, task: G.Task, which: str) -> np.ndarray:
+    """Study-bias control features (log1p): 'study' = publications, GO annotations, named product, measured
+    columns and views; 'degree' = degree in each edge layer the label may use; 'all' = both."""
+    st = gg.study
+    cols = []
+    if which in ("study", "all"):
+        cols += [c for c in st.columns if not c.startswith("degree:")]
+    if which in ("degree", "all"):
+        cols += [f"degree:{layer}" for layer in task.layers if f"degree:{layer}" in st.columns]
+    return np.log1p(st[cols].to_numpy(float))
+
+
+def correct_and_smooth(gg: G.GeneGraph, task: G.Task, P_all: np.ndarray, train: np.ndarray, classes,
+                       alpha1: float = 0.8, alpha2: float = 0.8, steps: int = 50) -> np.ndarray:
+    """Correct & Smooth (Huang et al. 2021; OBNB): propagate the training residuals of a base model over the
+    weighted union of the label's allowed layers (autoscaled), then propagate the corrected scores with the
+    training labels clamped. Returns probabilities for every gene."""
+    S, _linked = adjacency(gg, task.layers, EL.WEIGHT)
+    y = task.y
+    lab = train & pd.notna(y)
+    Y = np.zeros_like(P_all)
+    for j, c in enumerate(classes):
+        Y[lab & (y == c), j] = 1.0
+    E0 = np.zeros_like(P_all)
+    E0[lab] = Y[lab] - P_all[lab]
+    E = E0.copy()
+    for _ in range(steps):
+        E = (1 - alpha1) * E0 + alpha1 * (S @ E)
+    sigma = np.abs(E0[lab]).sum(axis=1).mean() if lab.any() else 0.0
+    norm = np.abs(E).sum(axis=1, keepdims=True)
+    Z = P_all + np.where(norm > 1e-12, E * sigma / np.maximum(norm, 1e-12), 0.0)
+    Z = np.clip(Z, 0, None)
+    G0 = Z.copy()
+    G0[lab] = Y[lab]
+    Gs = G0.copy()
+    for _ in range(steps):
+        Gs = (1 - alpha2) * G0 + alpha2 * (S @ Gs)
+    Gs = np.clip(Gs, 1e-9, None)
+    return Gs / Gs.sum(axis=1, keepdims=True)
+
+
+def late_fusion_fit(gg: G.GeneGraph, task: G.Task, classes, seed: int):
+    """Late fusion (Ensemble Integration, Li et al. 2022): one logistic model per data type on the genes that
+    type measures; a gene a type does not measure gets no base prediction (the prior) and an indicator; a
+    logistic stacker on the bases' inner out-of-fold log-probabilities and the indicators."""
+    from sklearn.linear_model import LogisticRegression
+
+    from . import methods as MT
+    types = {}
+    for v in pd.unique(gg.col_view[task.cols]):
+        types.setdefault(FUSION_TYPE.get(v, v), []).append(v)
+    blocks = {t: gg.X[:, task.cols & np.isin(gg.col_view, vs)] for t, vs in types.items()}
+    covered = {t: ~np.isnan(B_).all(axis=1) for t, B_ in blocks.items()}
+    design = {t: MT.logistic_design({t: B_}) for t, B_ in blocks.items()}
+    pu = task.positive if (task.kind == "binary" and task.pu) else None
+    y = task.y
+
+    def bases(tr, te):
+        cols = []
+        for t in blocks:
+            P = np.tile(_prior(y[tr & pd.notna(y)], classes), (int(te.sum()), 1))
+            cov_te = covered[t][te]
+            if (tr & covered[t] & pd.notna(y)).sum() >= 10 and cov_te.any():
+                sub = np.zeros(len(y), bool)
+                sub[np.flatnonzero(te)[cov_te]] = True
+                P[cov_te] = MT.logistic_proba(design[t], y, tr & covered[t], sub, classes, seed=seed,
+                                              pu_positive=pu)
+            cols += [_logp(P), (~cov_te).astype(float)[:, None]]
+        return np.hstack(cols)
+
+    def fit(tr, te):
+        inner = _fam_folds(gg.fam, 3, 2000 + seed)
+        tri = np.flatnonzero(tr & pd.notna(y))
+        Z = None
+        for k in range(3):
+            m_te = np.zeros(len(y), bool)
+            m_te[tri[inner[tri] == k]] = True
+            Zk = bases(tr & ~m_te, m_te)
+            if Z is None:
+                Z = np.zeros((len(tri), Zk.shape[1]))
+            Z[inner[tri] == k] = Zk
+        Zte = bases(tr, te)
+        yy = y[tri]
+        present = [c for c in classes if (yy == c).sum() >= 2]
+        if len(present) < 2:
+            return np.tile(_prior(yy, classes), (int(te.sum()), 1))
+        keep = np.isin(yy, present)
+        m = LogisticRegression(C=0.5, class_weight="balanced", max_iter=3000).fit(Z[keep], yy[keep].astype(str))
+        return _align(m.predict_proba(Zte), list(m.classes_), classes)
+    return fit
+
+
+def review_arm(gg: G.GeneGraph, task: G.Task, method: str, seed: int = 0):
+    """The literature-review arms (ledger 136): study-bias controls, missing-value variants, edge layers as
+    logistic features, Correct & Smooth, late fusion. {} where an arm does not apply to the task."""
+    import scipy.sparse as sp
+
+    from . import methods as MT
+    classes = classes_of(task)
+    folds = folds_within(gg, task.train, seed=7 + seed)
+    if method.startswith("bias:"):
+        if task.split == "dated-forward":        # publication counts include papers after the window
+            return {}
+        fit = _lr_task(bias_design(gg, task, method[5:]), task, seed, classes)
+    elif method == "logreg_noind":                # imputation without missingness indicators
+        fit = _lr_task(gg.X[:, task.cols], task, seed, classes)
+    elif method == "ind_only":                    # the missingness indicators alone
+        X = _design(gg, task.cols)
+        fit = _lr_task(X[:, int(task.cols.sum()):], task, seed, classes)
+    elif method in ("lr_adj", "lr_adj_feat"):
+        mats = []
+        for layer in task.layers:
+            Sl, _l = adjacency(gg, [layer])
+            mats.append(Sl.tocsr())
+        if not mats:
+            return {}
+        A = sp.hstack(mats).tocsr()
+        if method == "lr_adj_feat":
+            from sklearn.impute import SimpleImputer
+            from sklearn.preprocessing import StandardScaler
+            D = _design(gg, task.cols)
+            D = StandardScaler().fit_transform(SimpleImputer(strategy="median", keep_empty_features=True)
+                                               .fit_transform(D))
+            A = sp.hstack([A, sp.csr_matrix(D)]).tocsr()
+        fit = _lr_task(A, task, seed, classes)
+    elif method == "lr_cs":
+        X = _design(gg, task.cols)
+        pu = task.positive if (task.kind == "binary" and task.pu) else None
+
+        def fit(tr, te):
+            everyone = np.ones(gg.n, bool)
+            P_all = MT.logistic_proba(X, task.y, tr, everyone, classes, seed=seed, pu_positive=pu)
+            return correct_and_smooth(gg, task, P_all, tr, classes)[te]
+    elif method == "late":
+        fit = late_fusion_fit(gg, task, classes, seed)
+    else:
+        raise KeyError(method)
+    oof, P = with_oof(fit, task.y, task.train, task.test, folds)
+    return {"oof": oof, "P": P, "classes": classes}
+
+
+REVIEW_METHODS = ("bias:study", "bias:degree", "bias:all", "logreg_noind", "ind_only", "lr_adj", "lr_adj_feat",
+                  "lr_cs", "late")
+
+
 def run_method(gg: G.GeneGraph, task: G.Task, method: str, seed: int = 0) -> dict:
     """One learner on one task -> {"oof", "P", "classes", "train_idx", "test_idx"}."""
     esm = gg.view_mask(G.ESM_STRUCTURE_VIEWS)
@@ -233,6 +396,10 @@ def run_method(gg: G.GeneGraph, task: G.Task, method: str, seed: int = 0) -> dic
         r = tabular(gg, task, method, seed=seed)
     elif method in ("esm_hgb", "esm_logreg"):
         r = tabular(gg, task, method.split("_")[1], cols=esm, seed=seed)
+    elif method in REVIEW_METHODS:
+        r = review_arm(gg, task, method, seed)
+        if not r:
+            return {}
     elif method == "lp:union":
         r = label_propagation(gg, task, task.layers, EL.WEIGHT, seed=seed)
     elif method.startswith("lp:"):

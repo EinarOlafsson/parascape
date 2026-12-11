@@ -837,7 +837,10 @@ def logistic_design(blocks: dict) -> np.ndarray:
     return np.hstack(cols + flags)
 
 
-def _logistic(seed: int = 0):
+def _logistic(seed: int = 0, sparse: bool = False):
+    if sparse:                       # sparse inputs (adjacency rows): no imputation or centring
+        from sklearn.linear_model import LogisticRegression
+        return LogisticRegression(C=LOGISTIC_C, class_weight="balanced", max_iter=3000)
     from sklearn.impute import SimpleImputer
     from sklearn.linear_model import LogisticRegression
     from sklearn.pipeline import make_pipeline
@@ -847,6 +850,10 @@ def _logistic(seed: int = 0):
 
 
 def logistic_proba(X, y, train, test, classes, seed: int = 0, pu_positive=None):
+    import scipy.sparse as _sp
+    sparse = _sp.issparse(X)
+    if sparse:
+        X = X.tocsr()
     """Per-label logistic regression (balanced, C 0.05, median-imputed, standardised) -> P over `classes` for
     the test genes. `pu_positive`: the positive class of a positive-unlabelled label, fitted by PU bagging
     (positives against PU_BAGS random draws of PU_RATIO unlabelled genes per positive; Mordelet & Vert 2014).
@@ -864,7 +871,7 @@ def logistic_proba(X, y, train, test, classes, seed: int = 0, pu_positive=None):
         for _b in range(PU_BAGS):
             u = rng.choice(unl, min(len(unl), PU_RATIO * len(pos)), replace=False)
             ii = np.r_[pos, u]
-            P += _logistic(seed).fit(X[ii], (y[ii] == pu_positive).astype(int)).predict_proba(X[test])[:, 1]
+            P += _logistic(seed, sparse).fit(X[ii], (y[ii] == pu_positive).astype(int)).predict_proba(X[test])[:, 1]
         P /= PU_BAGS
         out = np.zeros((nte, len(classes)))
         j = classes.index(pu_positive)
@@ -875,7 +882,7 @@ def logistic_proba(X, y, train, test, classes, seed: int = 0, pu_positive=None):
     if len(present) < 2:
         return np.tile(_prior(yy, classes) + 1e-12, (nte, 1))
     keep = np.isin(yy, present)
-    m = _logistic(seed).fit(X[idx[keep]], yy[keep].astype(str))
+    m = _logistic(seed, sparse).fit(X[idx[keep]], yy[keep].astype(str))
     Q = m.predict_proba(X[test])
     P = np.zeros((nte, len(classes)))
     for j, c in enumerate(m.classes_):
