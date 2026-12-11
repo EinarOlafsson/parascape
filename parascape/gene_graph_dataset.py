@@ -507,6 +507,68 @@ def study_holdout(gg: GeneGraph) -> np.ndarray:
     return ~st
 
 
+# ============================================================================================ co-fitness variants
+def cofitness_variants(gg: GeneGraph, nodes: pd.DataFrame, log=print) -> dict:
+    """Co-fitness layers built the item-135 way (every genome-wide condition, top 0.1 % of gene pairs, top 25
+    per gene) after different preprocessing (literature review item 8): `cofit_v2` raw (the shipped layer),
+    `cofit_whiten` GLS whitening (Wainberg et al. 2021), `cofit_pc1` the first principal component removed,
+    `cofit_pcor` partial correlation between genes from a Ledoit-Wolf shrunk precision matrix (Gheorghe &
+    Hart 2022 style). {name: (a, b, w)} in `gg` gene order."""
+    from sklearn.covariance import LedoitWolf
+
+    from . import fitness_inference as FI
+    t = nodes.set_index(nodes["gene_id"].astype(str)).reindex(pd.Index(gg.ids).astype(str)).reset_index(drop=True)
+    t["gene_id"] = np.asarray(gg.ids).astype(str)
+    X, _meta = FI.tg_matrix(t)
+    core = FI.core_columns(X)
+    rows = np.flatnonzero(FI.profile_genes(X, core))
+    Z = FI.impute(FI.robust_scale(X[core]).to_numpy(float)[rows])
+    out = {}
+
+    def edges(C, name):
+        thr = float(np.quantile(C[np.triu_indices(len(C), 1)], 1 - FI.COFITNESS_V2["quantile"]))
+        a, b, w = FI.cofitness_edges(C, rows, thr, kmax=FI.COFITNESS_V2["kmax"])
+        out[name] = (np.asarray(a, np.int64), np.asarray(b, np.int64), np.asarray(w, np.float32))
+        log(f"{name}: {len(a):,} edges, r >= {thr:.3f}")
+    for name, method in (("cofit_v2", "raw"), ("cofit_whiten", "whiten"), ("cofit_pc1", "pc1")):
+        edges(FI.correlation(FI.normalise(Z, method)), name)
+    Zc = FI.normalise(Z, "raw")
+    prec = LedoitWolf().fit(Zc.T).precision_            # genes x genes, conditions as samples
+    d = np.sqrt(np.clip(np.diag(prec), 1e-12, None))
+    pc = (-prec / d[:, None] / d[None, :]).astype(np.float32)
+    np.fill_diagonal(pc, 0.0)
+    edges(pc, "cofit_pcor")
+    return out
+
+
+# ============================================================================================ homology
+FOLDSEEK_ALLVALL = ("/home/carruthers/foldseek/naive_allvall.tsv", "/home/carruthers/foldseek/cleaned_allvall.tsv")
+
+
+def homolog_pairs(gg: GeneGraph, tables=FOLDSEEK_ALLVALL, min_fident: float = 0.2) -> np.ndarray:
+    """(i, j) gene-index pairs that are homologous at >= `min_fident` identity (Littmann et al. 2021 used
+    20 %): any pair of the ME49 structure all-versus-all (Foldseek, whole proteins and domain segments;
+    columns query, target, alntmscore, fident, qcov, tcov, evalue) at that identity, plus every pair in one
+    orthogroup. Pairs Foldseek did not report count as below the threshold."""
+    idx = {g: i for i, g in enumerate(map(str, gg.ids))}
+    pairs = set()
+    for path in tables:
+        if not os.path.exists(path):
+            continue
+        t = pd.read_csv(path, sep="\t", header=None, usecols=[0, 1, 3], names=["q", "t", "fident"])
+        t = t[t["fident"] >= min_fident]
+        q = t["q"].astype(str).str.split("__").str[0].map(idx)
+        r = t["t"].astype(str).str.split("__").str[0].map(idx)
+        ok = q.notna() & r.notna() & (q != r)
+        pairs |= set(zip(q[ok].astype(int), r[ok].astype(int)))
+    fam = pd.Series(np.asarray(gg.fam, object))
+    for _f, members in fam[~fam.astype(str).str.startswith("self:")].groupby(fam).groups.items():
+        m = list(members)
+        pairs |= {(a, b) for a in m for b in m if a != b}
+    arr = np.array(sorted(pairs), dtype=np.int64).reshape(-1, 2)
+    return arr
+
+
 # ============================================================================================ splits
 @dataclass
 class Task:

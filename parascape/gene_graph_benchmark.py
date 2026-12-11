@@ -377,13 +377,110 @@ def review_arm(gg: G.GeneGraph, task: G.Task, method: str, seed: int = 0):
             return correct_and_smooth(gg, task, P_all, tr, classes)[te]
     elif method == "late":
         fit = late_fusion_fit(gg, task, classes, seed)
+    elif method == "logreg_nogo":
+        if not (task.kind == "binary" and task.pu):
+            return {}
+        fit = nogo_fit(gg, task, classes, seed)
+    elif method in ("esm_knn", "esm_knn_h20"):
+        fit = esm_knn(gg, task, classes, method.endswith("h20"))
     else:
         raise KeyError(method)
     oof, P = with_oof(fit, task.y, task.train, task.test, folds)
     return {"oof": oof, "P": P, "classes": classes}
 
 
-REVIEW_METHODS = ("bias:study", "bias:degree", "bias:all", "logreg_noind", "ind_only", "lr_adj", "lr_adj_feat",
+_HOMOLOGS: dict = {}
+
+
+def esm_knn(gg: G.GeneGraph, task: G.Task, classes, exclude_homologs: bool, k: int = 15):
+    """kNN on ESM-2 embeddings (cosine, similarity-weighted votes of the k nearest training genes);
+    `exclude_homologs`: a test gene never votes with a training gene it shares >= 20 % identity or an
+    orthogroup with (`gene_graph_dataset.homolog_pairs`; Littmann et al. 2021)."""
+    import scipy.sparse as sp
+    E = gg.X[:, gg.col_view == "esm"].astype(np.float64)
+    ok = ~np.isnan(E).any(axis=1)
+    En = np.where(ok[:, None], E / np.maximum(np.linalg.norm(np.nan_to_num(E), axis=1, keepdims=True), 1e-12), 0)
+    H = None
+    if exclude_homologs:
+        if "pairs" not in _HOMOLOGS:
+            path = os.path.join(G.DEFAULT_OUT, "homolog_pairs.npy")
+            _HOMOLOGS["pairs"] = np.load(path) if os.path.exists(path) else G.homolog_pairs(gg)
+        pr = _HOMOLOGS["pairs"]
+        H = sp.csr_matrix((np.ones(len(pr), bool), (pr[:, 0], pr[:, 1])), shape=(gg.n, gg.n))
+    y = task.y
+
+    def fit(tr, te):
+        lab = np.flatnonzero(tr & pd.notna(y) & ok)
+        prior = _prior(y[tr & pd.notna(y)], classes)
+        tei = np.flatnonzero(te)
+        P = np.tile(prior, (len(tei), 1))
+        if len(lab) < k:
+            return P
+        S = En[tei] @ En[lab].T
+        if H is not None:
+            S[H[tei][:, lab].toarray()] = -np.inf
+        S[~ok[tei]] = -np.inf
+        top = np.argsort(-S, axis=1)[:, :k]
+        Y = np.zeros((len(lab), len(classes)))
+        for j, c in enumerate(classes):
+            Y[y[lab] == c, j] = 1
+        for r_ in range(len(tei)):
+            s_ = S[r_, top[r_]]
+            m = np.isfinite(s_)
+            if not ok[tei[r_]] or not m.any():
+                continue
+            w = np.clip(s_[m], 0, None) + 1e-6
+            P[r_] = (w[:, None] * Y[top[r_][m]]).sum(axis=0) / w.sum()
+        return P
+    return fit
+
+
+def nogo_negatives(gg: G.GeneGraph, task: G.Task) -> np.ndarray:
+    """NoGO-style negatives for a positive-unlabelled label (Youngs et al. 2014): unlabelled genes that are
+    annotated with something else (a GO process, a named product or a paper) rather than every unlabelled
+    gene -- a gene nobody has looked at is not evidence of anything."""
+    st = gg.study
+    annotated = ((st["n_go_annotations"] > 0) | (st["named_product"] > 0) | (st["n_publications"] > 0)).to_numpy()
+    return annotated & (task.y != task.positive)
+
+
+def nogo_fit(gg: G.GeneGraph, task: G.Task, classes, seed: int):
+    """Logistic regression on positives against NoGO-style negatives only (`nogo_negatives`)."""
+    from . import methods as MT
+    X = _design(gg, task.cols)
+    neg = nogo_negatives(gg, task)
+    yy = np.where(task.y == task.positive, task.positive, np.where(neg, classes[0], None)).astype(object)
+    return lambda tr, te: MT.logistic_proba(X, yy, tr, te, classes, seed=seed)
+
+
+def confirmed_negative_scores(gg: G.GeneGraph, table_dirs, labels=("effect on host", "host-facing (papers)",
+                              "GO: interaction with host"), truth: str = "host-facing (evidence-backed negatives)",
+                              split: str = "held-out") -> pd.DataFrame:
+    """Scores of positive-unlabelled host-facing predictions against CONFIRMED negatives: each method's
+    held-out predictions for a PU label, read on the held-out genes the evidence-backed label calls (its
+    positives against its curated / hyperLOPIT-internal negatives). method, label, seed, genes, auprc, chance."""
+    idx = pd.concat([read_preds(d) for d in ([table_dirs] if isinstance(table_dirs, str) else table_dirs)])
+    T = np.asarray(gg.labels[truth].y, object)
+    pos = gg.labels[truth].positive
+    rows = []
+    for (m, lab, seed), g in idx[(idx["split"] == split) & idx["label"].isin(labels)].groupby(
+            ["method", "label", "seed"]):
+        for p in g["path"]:
+            r = pickle.load(open(p, "rb"))
+            keep = pd.notna(T[r["test_idx"]])
+            if keep.sum() < 10:
+                continue
+            truth_y = T[r["test_idx"]][keep] == pos
+            P = r["P"][keep][:, -1]
+            from sklearn.metrics import average_precision_score
+            rows.append({"method": m, "label": lab, "seed": seed, "genes": int(keep.sum()),
+                         "positives": int(truth_y.sum()),
+                         "auprc": float(average_precision_score(truth_y, P)) if 0 < truth_y.sum() < len(truth_y)
+                         else np.nan, "chance": float(truth_y.mean())})
+    return pd.DataFrame(rows)
+
+
+REVIEW_METHODS = ("logreg_nogo", "esm_knn", "esm_knn_h20", "bias:study", "bias:degree", "bias:all", "logreg_noind", "ind_only", "lr_adj", "lr_adj_feat",
                   "lr_cs", "late")
 
 

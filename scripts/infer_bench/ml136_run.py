@@ -22,6 +22,8 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 
+import numpy as np  # noqa: E402
+
 from parascape import gene_graph_dataset as G  # noqa: E402
 
 BUNDLE = os.path.join(G.DEFAULT_OUT, "gene_graph.npz")
@@ -331,6 +333,30 @@ def review(out, jobs, seeds):
     open(os.path.join(out, "review.DONE"), "w").write(time.ctime() + "\n")
 
 
+def cofit(out, seeds):
+    """Literature-review item 8: the co-fitness preprocessing variants as their own edge layers, scored by
+    label propagation and by edges-as-logistic-features (one layer at a time) on the direct labels."""
+    import pandas as pd
+    from dataclasses import replace
+
+    from parascape import gene_graph_benchmark as B
+    gg = G.load(BUNDLE)
+    var = os.path.join(G.DEFAULT_OUT, "gene_graph_cofitvar.npz")
+    if not os.path.exists(var):
+        nodes = pd.read_parquet(os.path.join(os.environ.get("PARASCAPE_CACHE", ""), "nodes.parquet"))
+        layers = G.cofitness_variants(gg, nodes, log=log)
+        ly = dict(gg.layer_year)
+        ly.update({k: np.nan for k in layers})
+        G.save(replace(gg, edges={**gg.edges, **layers}, layer_year=ly), var)
+    gv = G.load(var)
+    names = [k for k in gv.edges if k.startswith("cofit_")] + ["cofitness"]
+    for seed in range(seeds):
+        tasks = G.splits(gv, G.training_labels(gv), include=("family", "held-out", "shuffled"), seed=seed)
+        B.run_all(gv, out, tasks, [f"lp:{n}" for n in names], log=lambda *a: None, seed=seed)
+        log(f"cofit seed {seed} done")
+    open(os.path.join(out, "cofit.DONE"), "w").write(time.ctime() + "\n")
+
+
 # ============================================================================================ score
 def score(out):
     from parascape import gene_graph_benchmark as B
@@ -356,7 +382,7 @@ def score(out):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=("baselines", "gt", "gt2", "gt2s", "xgb", "stack", "review", "score"))
+    ap.add_argument("stage", choices=("baselines", "gt", "gt2", "gt2s", "xgb", "stack", "review", "cofit", "score"))
     ap.add_argument("--out", required=True)
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--seeds", type=int, default=5)
@@ -378,6 +404,8 @@ def main(argv=None):
         stack(a.out)
     elif a.stage == "review":
         review(a.out, a.jobs, a.seeds)
+    elif a.stage == "cofit":
+        cofit(a.out, a.seeds)
     else:
         score(a.out)
     return 0
