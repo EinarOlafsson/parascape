@@ -110,6 +110,11 @@ def tabular(gg: G.GeneGraph, task: G.Task, kind: str, cols=None, seed: int = 0):
     def fit(tr, te):
         if kind == "logreg":
             return MT.logistic_proba(X, y, tr, te, classes, seed=seed, pu_positive=pu)
+        if kind == "xgb":
+            # every column, missing values native (no indicator columns needed, no fill)
+            Xn = gg.X[:, task.cols if cols is None else (task.cols & cols)]
+            return MT.xgboost_proba(Xn, y, tr, te, classes, gg.fam, seed=seed, pu_positive=pu,
+                                    device=os.environ.get("ML136_XGB_DEVICE", "cpu"))
         idx = np.flatnonzero(tr & pd.notna(y))
         yy = y[idx]
         if pu is not None:
@@ -224,7 +229,7 @@ def run_method(gg: G.GeneGraph, task: G.Task, method: str, seed: int = 0) -> dic
     esm = gg.view_mask(G.ESM_STRUCTURE_VIEWS)
     if method == "infer":
         r = infer(gg, task, seed=seed)
-    elif method in ("hgb", "logreg"):
+    elif method in ("hgb", "logreg", "xgb"):
         r = tabular(gg, task, method, seed=seed)
     elif method in ("esm_hgb", "esm_logreg"):
         r = tabular(gg, task, method.split("_")[1], cols=esm, seed=seed)
@@ -615,3 +620,204 @@ def logistic_calls(gg: G.GeneGraph, label: str, folds: int = 5, seed: int = 0) -
 def _family_folds(gg: G.GeneGraph, n: int, seed: int) -> np.ndarray:
     from . import infer_benchmark as IB
     return IB.family_folds(gg.fam, n, seed)
+
+
+# ============================================================================================ nested stacking
+#: the base methods of the combined model (ledger 136, Einar 2026-12-11)
+STACK_BASES = ("infer", "logreg", "xgb", "hgb", "lp:union", "esm_logreg", "gt2s")
+STACK_METHODS = ("stack_avg", "stack_nn", "stack_gate")
+STACK_L2 = 1e-2
+
+
+def missing_views(gg: G.GeneGraph) -> np.ndarray:
+    """Per gene, how many feature views it has no measurement in (the gating input)."""
+    out = np.zeros(gg.n, int)
+    for v in pd.unique(gg.col_view):
+        out += np.isnan(gg.X[:, gg.col_view == v]).all(axis=1)
+    return out
+
+
+def _logp(P):
+    P = np.clip(np.asarray(P, float), 1e-6, 1.0)
+    return np.log(P / P.sum(axis=1, keepdims=True))
+
+
+def _fit_loglinear(Ls: list, yi: np.ndarray, groups: np.ndarray | None = None, l2: float = STACK_L2):
+    """Non-negative log-linear pooling: z_c = sum_m w_m(group) log P_m,c + b_c, softmax; w >= 0, L2 on w.
+    Returns (W groups x methods, b)."""
+    from scipy.optimize import minimize
+    M, (n, C) = len(Ls), Ls[0].shape
+    L = np.stack(Ls, 0)                                          # M x n x C
+    g = np.zeros(n, int) if groups is None else groups
+    G_ = int(g.max()) + 1
+
+    def unpack(th):
+        return th[:G_ * M].reshape(G_, M), th[G_ * M:]
+
+    def f(th):
+        W, b = unpack(th)
+        Wg = W[g]                                                # n x M
+        z = np.einsum("nm,mnc->nc", Wg, L) + b
+        z -= z.max(axis=1, keepdims=True)
+        lse = np.log(np.exp(z).sum(axis=1))
+        nll = -(z[np.arange(n), yi] - lse).mean()
+        p = np.exp(z - lse[:, None])
+        d = p.copy()
+        d[np.arange(n), yi] -= 1
+        d /= n
+        gW = np.zeros((G_, M))
+        gm = np.einsum("nc,mnc->nm", d, L)
+        for k in range(G_):
+            gW[k] = gm[g == k].sum(axis=0)
+        gW += 2 * l2 * W
+        return nll + l2 * (W ** 2).sum(), np.r_[gW.ravel(), d.sum(axis=0)]
+
+    th0 = np.r_[np.full(G_ * M, 1.0 / M), np.zeros(C)]
+    bounds = [(0, None)] * (G_ * M) + [(None, None)] * C
+    res = minimize(f, th0, jac=True, method="L-BFGS-B", bounds=bounds, options={"maxiter": 500})
+    return unpack(res.x)
+
+
+def _apply_loglinear(Ls, W, b, groups=None):
+    L = np.stack(Ls, 0)
+    g = np.zeros(L.shape[1], int) if groups is None else groups
+    z = np.einsum("nm,mnc->nc", W[g], L) + b
+    z -= z.max(axis=1, keepdims=True)
+    P = np.exp(z)
+    return P / P.sum(axis=1, keepdims=True)
+
+
+def _avg_weights(oofs: list, y_tr, classes, kind) -> np.ndarray:
+    w = np.array([max(0.0, auprc(P, y_tr, classes, kind) - chance_auprc(y_tr, classes, kind)) for P in oofs])
+    w = np.nan_to_num(w)
+    return w / w.sum() if w.sum() > 0 else np.full(len(oofs), 1.0 / len(oofs))
+
+
+def stack_one(parts: dict, y: np.ndarray, kind: str, fam: np.ndarray, missing: np.ndarray, seed: int = 0) -> dict:
+    """The three combiners on one task from the base methods' out-of-fold predictions (`parts`: method ->
+    stored result with "oof" over its training genes and "P" over its test genes, same genes for every method).
+    Each combiner is fitted on the training genes' out-of-fold predictions only; its own out-of-fold output
+    (inner folds of gene families) fits an isotonic certainty map, applied to the test genes.
+    Returns {combiner: result in the benchmark format, with "weights" (method -> weight)}."""
+    from sklearn.isotonic import IsotonicRegression
+    methods = [m for m in STACK_BASES if m in parts]
+    ref = parts[methods[0]]
+    classes, tr, te = ref["classes"], ref["train_idx"], ref["test_idx"]
+    oofs = [_align(np.nan_to_num(parts[m]["oof"], nan=1.0 / len(classes)), parts[m]["classes"], classes)
+            for m in methods]
+    tests = [_align(parts[m]["P"], parts[m]["classes"], classes) for m in methods]
+    ytr = y[tr]
+    yi = np.array([classes.index(v) if v in classes else -1 for v in ytr])
+    ok = yi >= 0
+    gate_cut = np.median(missing[tr])
+    grp_tr = (missing[tr] > gate_cut).astype(int)
+    grp_te = (missing[te] > gate_cut).astype(int)
+    inner = np.array(_fam_folds(fam[tr], 3, 1000 + seed))
+
+    def fit_apply(name, fit_idx, A_oofs, A_tests, g_fit, g_app):
+        if name == "stack_avg":
+            w = _avg_weights([P[fit_idx] for P in A_oofs], ytr[fit_idx], classes, kind)
+            return sum(wi * P for wi, P in zip(w, A_tests)), {m: float(x) for m, x in zip(methods, w)}
+        L_fit = [_logp(P[fit_idx]) for P in A_oofs]
+        W, b = _fit_loglinear(L_fit, yi[fit_idx], g_fit[fit_idx] if name == "stack_gate" else None)
+        P = _apply_loglinear([_logp(P) for P in A_tests], W, b, g_app if name == "stack_gate" else None)
+        wts = {m: float(W[0, k]) for k, m in enumerate(methods)}
+        if name == "stack_gate":
+            wts.update({f"{m} (data-poor)": float(W[1, k]) for k, m in enumerate(methods)} if W.shape[0] > 1 else {})
+        return P, wts
+
+    out = {}
+    for name in STACK_METHODS:
+        # meta out-of-fold over the training genes, for the certainty map
+        meta_oof = np.zeros((len(tr), len(classes)))
+        for k in range(3):
+            fit_idx = np.flatnonzero(ok & (inner != k))
+            app = inner == k
+            Pk, _w = fit_apply(name, fit_idx, oofs, [P[app] for P in oofs], grp_tr, grp_tr[app])
+            meta_oof[app] = Pk
+        P_te, wts = fit_apply(name, np.flatnonzero(ok), oofs, tests, grp_tr, grp_te)
+        if kind == "binary":
+            c_tr, r_tr, c_te = meta_oof[:, -1], (ytr == classes[-1]), P_te[:, -1]
+        else:
+            c_tr, c_te = meta_oof.max(axis=1), P_te.max(axis=1)
+            r_tr = np.array(classes, object)[meta_oof.argmax(axis=1)] == ytr
+        iso = IsotonicRegression(out_of_bounds="clip", y_min=0, y_max=1).fit(c_tr[ok], r_tr[ok].astype(float))
+        out[name] = {"oof": meta_oof, "P": P_te, "classes": classes, "train_idx": tr, "test_idx": te,
+                     "cert": iso.predict(c_te), "weights": wts, "bases": methods}
+    return out
+
+
+def _fam_folds(fam: np.ndarray, n: int, seed: int) -> np.ndarray:
+    from . import infer_benchmark as IB
+    return IB.family_folds(np.asarray(fam, object), n, seed)
+
+
+def run_stacks(gg: G.GeneGraph, out: str, log=print, require=STACK_BASES) -> int:
+    """Every combiner on every (split, label, fold, seed) where all `require` base methods have predictions;
+    resumable (skips stored results). Returns how many tasks were stacked."""
+    idx = read_preds(out)
+    idx = idx[idx["method"].isin(STACK_BASES)]
+    missing = missing_views(gg)
+    done = 0
+    for (s, lab, fold, seed), g in idx.groupby(["split", "label", "fold", "seed"], dropna=False):
+        if not set(require) <= set(g["method"]) or lab not in gg.labels and not str(lab).startswith("dated: "):
+            continue
+        fold_v = None if (fold is None or (isinstance(fold, float) and np.isnan(fold))) else int(fold)
+        t = G.Task(s, lab, np.zeros(1), "", np.zeros(1, bool), np.zeros(1, bool), np.zeros(1, bool), [], False,
+                   None)
+        keys = {m: os.path.join(out, "preds", task_key(m, t, fold_v, int(seed)) + ".pkl") for m in STACK_METHODS}
+        if all(os.path.exists(p) for p in keys.values()):
+            continue
+        parts = {m: pickle.load(open(p, "rb")) for m, p in zip(g["method"], g["path"])}
+        kind = parts["logreg"]["kind"]
+        if lab in gg.labels:
+            y = np.asarray(gg.labels[lab].y, object)
+            if s == "shuffled":
+                y = G.shuffle_labels(y, gg.dev, 4242 + int(seed))
+                y = np.where(gg.fin, gg.labels[lab].y, y)
+        else:
+            y = np.asarray(G.dated_forward(gg)[lab][0], object)
+        res = stack_one(parts, y, kind, gg.fam, missing, int(seed))
+        for m, r in res.items():
+            r.update({"method": m, "split": s, "label": lab, "fold": fold_v, "seed": int(seed), "kind": kind,
+                      "type": parts["logreg"]["type"]})
+            with open(keys[m] + ".tmp", "wb") as fh:
+                pickle.dump(r, fh, protocol=4)
+            os.replace(keys[m] + ".tmp", keys[m])
+        done += 1
+    log(f"stacked {done} tasks")
+    return done
+
+
+def kept_vs_best(table: pd.DataFrame, method: str, bases=STACK_BASES) -> pd.DataFrame:
+    """The combined model's rule: kept where its WORST seed beats the best single base method's MEAN on every
+    split the label is scored on, and the shuffled floor. Names the best single method per split."""
+    rows = []
+    for lab, g in table[table["method"] == method].groupby("label"):
+        b = table[table["method"].isin(bases) & (table["label"] == lab)]
+        floor = g[g["split"] == "shuffled"]["auprc"].max()
+        r, ok, checked = {"label": lab, "shuffled floor": floor}, True, 0
+        for s in ("family", "held-out", "dated-forward"):
+            v = g[g["split"] == s]["auprc"]
+            bm = b[b["split"] == s].groupby("method")["auprc"].mean()
+            if not len(v) or not len(bm):
+                continue
+            r[f"{s}: stack worst seed"], r[f"{s}: stack mean"] = v.min(), v.mean()
+            r[f"{s}: best single"], r[f"{s}: best single mean"] = bm.idxmax(), bm.max()
+            ok &= bool(v.min() > bm.max() and v.min() > (floor if np.isfinite(floor) else -1))
+            checked += 1
+        r["kept"] = ok and checked > 0
+        rows.append(r)
+    return pd.DataFrame(rows)
+
+
+def stack_weights(out: str, method: str = "stack_nn", split: str = "held-out") -> pd.DataFrame:
+    """Mean meta weight of every base method per label (over seeds) for one combiner and split."""
+    idx = read_preds(out)
+    g = idx[(idx["method"] == method) & (idx["split"] == split)]
+    rows = []
+    for _i, r in g.iterrows():
+        w = pickle.load(open(r["path"], "rb")).get("weights", {})
+        rows += [{"label": r["label"], "seed": r["seed"], "base": k, "weight": v} for k, v in w.items()]
+    t = pd.DataFrame(rows)
+    return t.groupby(["label", "base"])["weight"].mean().unstack("base") if len(t) else t

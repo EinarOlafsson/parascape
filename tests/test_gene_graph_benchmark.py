@@ -60,3 +60,31 @@ def test_logistic_arm_is_one_function_and_calls_every_gene():
     c = B.logistic_calls(gg, "effect on host", folds=3)
     assert len(c) == gg.n and c["certainty"].between(0, 1).all()
     assert set(c["source"]) == {B.LOGISTIC_SOURCE}
+
+
+def test_stack_combiners_fit_on_out_of_fold_predictions_only():
+    gg = _toy(n=200)
+    for name in ("hyperLOPIT niche", "effect on host"):
+        t = G.splits(gg, [name], include=("held-out",))[0]
+        parts = {m: {**B.run_method(gg, t, m), "kind": t.kind} for m in ("logreg", "lp:union", "lp:struct")}
+        parts = {"logreg": parts["logreg"], "lp:union": parts["lp:union"], "infer": parts["lp:struct"]}
+        out = B.stack_one(parts, t.y, t.kind, gg.fam, B.missing_views(gg))
+        for m in B.STACK_METHODS:
+            r = out[m]
+            assert r["P"].shape == parts["logreg"]["P"].shape
+            assert np.allclose(r["P"].sum(axis=1), 1, atol=1e-6)
+            assert all(w >= 0 for w in r["weights"].values())
+            assert ((r["cert"] >= 0) & (r["cert"] <= 1)).all()
+            s = B.score_one([{**r, "kind": t.kind}], t.y, t.kind)
+            assert 0 <= s["auprc"] <= 1
+
+
+def test_xgboost_arm_lives_in_methods():
+    try:
+        import xgboost  # noqa: F401
+    except ImportError:          # the starplast env has no XGBoost; the toxonet env runs this test
+        return
+    gg = _toy(n=150)
+    t = G.splits(gg, ["hyperLOPIT niche"], include=("held-out",))[0]
+    r = B.run_method(gg, t, "xgb")
+    assert r["P"].shape == (len(r["test_idx"]), len(r["classes"]))

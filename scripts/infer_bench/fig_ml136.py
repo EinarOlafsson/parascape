@@ -331,13 +331,140 @@ def draw_v2(run: str, out: str, version: str) -> None:
     print("check_figure:", probs)
 
 
+SHORT.update({"XGBoost": "XGB", "graph transformer (stack base)": "GT2s", "combined (stack)": "stack"})
+
+
+def draw_v3(run: str, out: str, version: str) -> None:
+    """v3: the XGBoost arm and the nested-CV combined model (best of three combiners) against every single method."""
+    T = pd.read_csv(os.path.join(run, "scores.csv"))
+    stacks = [m for m in B.STACK_METHODS if m in set(T["method"])]
+    held = T[(T["split"] == "held-out") & T["group"].eq("direct")]
+    best_stack = held[held["method"].isin(stacks)].groupby("method")["auprc"].mean().idxmax() if stacks else None
+    methods = [("shuffled", best_stack or "gt2", "shuffled labels (ref.)"), ("infer", None, "Infer (incumbent)"),
+               ("lp:union", None, "label propagation, weighted union"), ("hgb", None, "boosted trees"),
+               ("logreg", None, "logistic regression"), ("xgb", None, "XGBoost"),
+               ("esm_logreg", None, "ESM-2 / structure only"), ("gt2s", None, "graph transformer (stack base)")]
+    if best_stack:
+        methods.append((best_stack, None, "combined (stack)"))
+    KS = B.kept_vs_best(T, best_stack) if best_stack else pd.DataFrame(columns=["label", "kept"])
+    H = B.headline(T)
+    lab = held[held["method"] == "logreg"][["label", "type"]].drop_duplicates()
+    order_type = ["location", "host-facing", "function", "complex / module", "cell-cycle phase", "phenotype"]
+    lab["o"] = lab["type"].map({t: i for i, t in enumerate(order_type)})
+    rows = lab.sort_values(["o", "label"])["label"].tolist()
+    from matplotlib import font_manager
+    for fn in ("OpenSans-Regular.ttf", "OpenSans-Light.ttf", "OpenSans-SemiBold.ttf", "OpenSans-Bold.ttf"):
+        try:
+            font_manager.fontManager.addfont(os.path.join(FONT_DIR, fn))
+        except (OSError, RuntimeError):
+            pass
+    sfs.apply_style()
+    W, Hh = 7.2, 9.6
+    fig = sfs.figure(W, Hh)
+    cell, nr = 0.30, len(rows)
+    top = Hh - 1.0
+    bottom_a = top - cell * nr
+    M = matrix(T, "held-out", rows, methods)
+    axA = sfs.heatmap_axes(fig, 2.3, bottom_a, len(methods), nr, cell_in=cell)
+    axA.imshow(M, cmap="Blues", norm=Normalize(0, 1), alpha=sfs.ALPHA, aspect="auto")
+    for i in range(nr):
+        best = np.nanargmax(M[i, 1:]) + 1 if np.isfinite(M[i, 1:]).any() else -1
+        for j in range(len(methods)):
+            if np.isfinite(M[i, j]):
+                axA.text(j, i, f"{M[i, j]:.2f}".lstrip("0") if M[i, j] < 1 else "1.0", ha="center", va="center",
+                         fontsize=8, fontweight="bold" if j == best else "light",
+                         color="white" if M[i, j] > 0.7 else "black")
+    axA.set_xticks(range(len(methods)))
+    axA.set_xticklabels([SHORT[n] for *_r, n in methods], rotation=90)
+    axA.get_xticklabels()[0].set_color(sfs.CONTROL)
+    axA.xaxis.set_ticks_position("top")
+    axA.set_yticks(range(nr))
+    axA.set_yticklabels([short_label(r) for r in rows])
+    sfs.panel_letter(fig, axA, "A", dx_in=2.25)
+    # B: stack minus the best single method (its mean), family split and held-out genes; "kept" = passes
+    cols = ["family", "held-out"]
+    D = np.full((nr, 2), np.nan)
+    for j, sp in enumerate(cols):
+        st = T[(T["method"] == best_stack) & (T["split"] == sp)].groupby("label")["auprc"].mean()
+        bs = T[T["method"].isin(B.STACK_BASES) & (T["split"] == sp)].groupby(["label", "method"])["auprc"].mean()
+        bs = bs.groupby("label").max()
+        D[:, j] = [st.get(r, np.nan) - bs.get(r, np.nan) for r in rows]
+    left_b = 2.3 + cell * len(methods) + 0.3
+    axB = sfs.heatmap_axes(fig, left_b, bottom_a, 2, nr, cell_in=cell)
+    axB.imshow(D, cmap=sfs.diverging_cmap(), norm=sfs.centred_norm(-0.15, 0, 0.15), alpha=sfs.ALPHA, aspect="auto")
+    for i in range(nr):
+        for j in range(2):
+            if np.isfinite(D[i, j]):
+                axB.text(j, i, f"{D[i, j]:+.2f}".replace("0.", "."), ha="center", va="center", fontsize=8)
+    axB.set_xticks([0, 1])
+    axB.set_xticklabels(["families", "held-out"], rotation=90)
+    axB.xaxis.set_ticks_position("top")
+    kept = set(KS.loc[KS["kept"].astype(bool), "label"]) if len(KS) else set()
+    axB.set_yticks(range(nr))
+    axB.set_yticklabels(["kept" if r in kept else "" for r in rows], color=sfs.BLUE)
+    axB.yaxis.set_ticks_position("right")
+    sfs.panel_letter(fig, axB, "B", dx_in=0.15)
+    # C: the combiner's weights per label (held-out, mean over seeds)
+    Wt = B.stack_weights(run, best_stack, "held-out") if best_stack else pd.DataFrame()
+    y2 = bottom_a - 2.45
+    if len(Wt):
+        bases = [b for b in B.STACK_BASES if b in Wt.columns]
+        Wm = Wt.reindex(rows)[bases].to_numpy(float)
+        Wm = Wm / np.nansum(Wm, axis=1, keepdims=True).clip(1e-9)
+        axC = sfs.heatmap_axes(fig, 2.3, y2 - cell * nr + 1.3, len(bases), nr, cell_in=cell)
+        axC.imshow(Wm, cmap="Blues", norm=Normalize(0, 1), alpha=sfs.ALPHA, aspect="auto")
+        for i in range(nr):
+            for j in range(len(bases)):
+                if np.isfinite(Wm[i, j]) and Wm[i, j] >= 0.005:
+                    axC.text(j, i, f"{Wm[i, j]:.2f}".lstrip("0"), ha="center", va="center", fontsize=8)
+        names = {"infer": "Infer", "logreg": "LR", "xgb": "XGB", "hgb": "HGB", "lp:union": "LP",
+                 "esm_logreg": "ESM", "gt2s": "GT2s"}
+        axC.set_xticks(range(len(bases)))
+        axC.set_xticklabels([names[b] for b in bases], rotation=90)
+        axC.set_yticks(range(nr))
+        axC.set_yticklabels([short_label(r) for r in rows])
+        sfs.panel_letter(fig, axC, "C", dx_in=2.25)
+        yD = y2 - cell * nr + 1.3
+    else:
+        yD = y2
+    # D: calls at certainty >= 0.8 pooled over the direct labels and seeds
+    ms = [m for m, _s, _n in methods[1:]]
+    names_d = [SHORT[n] for _m, _s, n in methods[1:]]
+    direct = held["label"].unique().tolist()
+    P = pooled_calls(T, ms, direct)
+    x0 = 2.3 + cell * 7 + 1.2
+    for k, (letter, col, ylab) in enumerate((("D", "error", "error rate of calls"),
+                                             ("E", "coverage", "share of genes called"))):
+        ax = sfs.cond_axes(fig, x0, yD + (cell * nr - 2 * 1.2 - 1.0) / 2 + (1 - k) * (1.2 + 1.0) - 0.0, len(ms), 1.2)
+        ax.set_ylim(0, 0.3 if col == "error" else 0.1)
+        cl = [sfs.CONTROL] + [sfs.LIGHTBLUE] * (len(ms) - 2) + [sfs.BLUE]
+        sfs.cond_plot(ax, [np.array([v]) for v in P[col].to_numpy()], colors=cl, control=0, points=False)
+        ax.set_xticks(range(len(ms)))
+        ax.set_xticklabels(names_d, rotation=90)
+        ax.set_ylabel(ylab)
+        sfs.panel_letter(fig, ax, letter)
+    os.makedirs(out, exist_ok=True)
+    stem = os.path.join(out, f"ml_inference_{version}")
+    probs = sfs.check_figure(fig)
+    fig.savefig(stem + ".png", dpi=300)
+    fig.savefig(stem + ".svg")
+    T.to_csv(stem + "_source_scores.csv", index=False)
+    H.to_csv(stem + "_source_headline.csv", index=False)
+    KS.assign(method=best_stack).to_csv(stem + "_source_kept_stack.csv", index=False)
+    if len(Wt):
+        Wt.to_csv(stem + "_source_stack_weights.csv")
+    P.to_csv(stem + "_source_pooled_calls.csv", index=False)
+    print("check_figure:", probs, "stack:", best_stack)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--version", default="v1")
     a = ap.parse_args(argv)
-    (draw_v2 if a.version >= "v2" else draw)(a.run, a.out, a.version)
+    fn = draw_v3 if a.version >= "v3" else draw_v2 if a.version >= "v2" else draw
+    fn(a.run, a.out, a.version)
     return 0
 
 

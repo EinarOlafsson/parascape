@@ -215,6 +215,79 @@ def gt2(out, seeds, ablation_seeds):
     open(os.path.join(out, "gt2.DONE"), "w").write(time.ctime() + "\n")
 
 
+def gt2s(out, seeds):
+    """The graph-transformer base of the combined model ("gt2s"): v2 without the global-attention block (its
+    ablation lowered AUPRC), with OUT-OF-FOLD predictions over each outer training set (3 inner folds of whole
+    gene families, the benchmark's `folds_within`), plus the outer test predictions. Direct labels only."""
+    import numpy as np
+    from parascape import gene_graph_benchmark as B
+    from parascape import gene_graph_model as GM
+    gg = G.load(BUNDLE_V2)
+    cfg = {**GM.V2, "global_attention": False}
+    drop = GM.V2_DROP_LAYERS
+    for seed in range(seeds):
+        direct, _o = all_tasks(gg, seed)
+        groups = {}
+        for t in direct:
+            for f, ft in (B.family_tasks(t) if t.split == "family" else [(None, t)]):
+                groups.setdefault((t.split, f), []).append(ft)
+        for (split, f), ts in groups.items():
+            keys = [os.path.join(out, "preds", B.task_key("gt2s", t, f, seed) + ".pkl") for t in ts]
+            if all(os.path.exists(k) for k in keys):
+                continue
+            t0 = time.time()
+            full = GM.fit_predict(gg, ts, seed=seed, cfg=cfg, drop_layers=drop, log=lambda *a: None)
+            oof = {t.label: np.full((int((t.train & (t.y != None)).sum()), len(full[t.label]["classes"])), np.nan)  # noqa: E711
+                   for t in ts}
+            for k in range(3):
+                inner = []
+                for t in ts:
+                    fo = B.folds_within(gg, t.train, seed=7 + seed)
+                    inner.append(G.Task(t.split, t.label, t.y, t.kind, t.train & (fo != k), t.train & (fo == k),
+                                        t.cols, t.layers, t.pu, t.positive, None, t.type))
+                res = GM.fit_predict(gg, inner, seed=seed, cfg=cfg, drop_layers=drop, log=lambda *a: None)
+                for t, it in zip(ts, inner):
+                    tr_idx = full[t.label]["train_idx"]
+                    pos = {g: i for i, g in enumerate(tr_idx)}
+                    r = res[t.label]
+                    P = B._align(r["P"], r["classes"], full[t.label]["classes"])
+                    for i, g in enumerate(r["test_idx"]):
+                        if g in pos:
+                            oof[t.label][pos[g]] = P[i]
+            for t, key in zip(ts, keys):
+                r = dict(full[t.label])
+                r.pop("P_all", None)
+                r.pop("cert_all", None)
+                r["oof"] = oof[t.label]
+                r.update({"method": "gt2s", "split": t.split, "label": t.label, "fold": f, "seed": seed,
+                          "kind": t.kind, "type": t.type})
+                with open(key + ".tmp", "wb") as fh:
+                    pickle.dump(r, fh, protocol=4)
+                os.replace(key + ".tmp", key)
+            log(f"gt2s | {split} | fold {f} | seed {seed}: {len(ts)} labels, {time.time() - t0:.0f} s")
+    open(os.path.join(out, "gt2s.DONE"), "w").write(time.ctime() + "\n")
+
+
+def xgb_units(out, seeds):
+    """The XGBoost arm on every task and seed (device from ML136_XGB_DEVICE)."""
+    from parascape import gene_graph_benchmark as B
+    gg = G.load(BUNDLE)
+    for seed in range(seeds):
+        d, o = all_tasks(gg, seed)
+        for t in d + o:
+            t0 = time.time()
+            B.run_all(gg, out, [t], ["xgb"], log=lambda *a: None, seed=seed)
+            log(f"xgb | {t.split} | {t.label} | seed {seed}: {time.time() - t0:.0f} s")
+    open(os.path.join(out, "xgb.DONE"), "w").write(time.ctime() + "\n")
+
+
+def stack(out):
+    from parascape import gene_graph_benchmark as B
+    gg = G.load(BUNDLE)
+    B.run_stacks(gg, out, log=log)
+    open(os.path.join(out, "stack.DONE"), "w").write(time.ctime() + "\n")
+
+
 # ============================================================================================ score
 def score(out):
     from parascape import gene_graph_benchmark as B
@@ -224,9 +297,14 @@ def score(out):
     K = B.kept(T, "gt")
     K.to_csv(os.path.join(out, "kept_gt.csv"), index=False)
     import pandas as pd
-    methods = [m for m in ("logreg", "gt2", "gt", "hgb", "lp:union", "esm_logreg") if m in set(T["method"])]
+    methods = [m for m in ("logreg", "xgb", "gt2", "gt2s", "gt", "hgb", "lp:union", "esm_logreg")
+               if m in set(T["method"])]
     pd.concat([B.kept(T, m).assign(method=m) for m in methods]).to_csv(
         os.path.join(out, "kept_all_methods.csv"), index=False)
+    stacks = [m for m in B.STACK_METHODS if m in set(T["method"])]
+    if stacks:
+        pd.concat([B.kept_vs_best(T, m).assign(method=m) for m in stacks]).to_csv(
+            os.path.join(out, "kept_stack.csv"), index=False)
     G.leakage_audit(gg, G.training_labels(gg) + list(ORTHO_MAIN)).to_csv(
         os.path.join(out, "leakage_audit.tsv"), sep="\t", index=False)
     open(os.path.join(out, "score.DONE"), "w").write(time.ctime() + "\n")
@@ -235,7 +313,7 @@ def score(out):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=("baselines", "gt", "gt2", "score"))
+    ap.add_argument("stage", choices=("baselines", "gt", "gt2", "gt2s", "xgb", "stack", "score"))
     ap.add_argument("--out", required=True)
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--seeds", type=int, default=5)
@@ -249,6 +327,12 @@ def main(argv=None):
         gt(a.out, a.seeds, a.ablation_seeds, a.only)
     elif a.stage == "gt2":
         gt2(a.out, a.seeds, a.ablation_seeds)
+    elif a.stage == "gt2s":
+        gt2s(a.out, a.seeds)
+    elif a.stage == "xgb":
+        xgb_units(a.out, a.seeds)
+    elif a.stage == "stack":
+        stack(a.out)
     else:
         score(a.out)
     return 0

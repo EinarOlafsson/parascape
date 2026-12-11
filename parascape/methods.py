@@ -883,6 +883,94 @@ def logistic_proba(X, y, train, test, classes, seed: int = 0, pu_positive=None):
     return P
 
 
+#: XGBoost arm (ledger 136): the modest grid searched inside the training genes, the round cap and early stopping
+XGB_GRID = ({"max_depth": 3, "learning_rate": 0.1}, {"max_depth": 6, "learning_rate": 0.1},
+            {"max_depth": 3, "learning_rate": 0.03}, {"max_depth": 6, "learning_rate": 0.03})
+XGB_ROUNDS = 600
+XGB_EARLY = 30
+
+
+def _xgb_fit(X, yi, n_class, train_idx, families, seed, device, params=None):
+    """(booster params, rounds) chosen on an inner validation fold of whole gene families within `train_idx`,
+    then a booster refitted on all of `train_idx` with that many rounds."""
+    import xgboost as xgb
+    fam = np.asarray(families, object)[train_idx]
+    uniq = pd.unique(fam)
+    rng = np.random.default_rng(seed)
+    val_f = set(rng.choice(uniq, max(1, len(uniq) // 5), replace=False))
+    val = np.array([f in val_f for f in fam])
+    if val.all() or not val.any() or len(np.unique(yi[train_idx][~val])) < 2:
+        val = np.zeros(len(train_idx), bool)
+    base = {"tree_method": "hist", "device": device, "subsample": 0.8, "colsample_bytree": 0.5,
+            "min_child_weight": 2, "reg_lambda": 1.0, "seed": seed, "nthread": 1,
+            "objective": "binary:logistic" if n_class == 2 else "multi:softprob",
+            "eval_metric": "logloss" if n_class == 2 else "mlogloss"}
+    if n_class > 2:
+        base["num_class"] = n_class
+    yy = yi[train_idx]
+    # balanced weights, as every other arm
+    counts = np.bincount(yy, minlength=n_class).astype(float)
+    w = (counts.sum() / np.maximum(counts, 1) / n_class)[yy]
+    best = (np.inf, None, XGB_ROUNDS // 3)
+    if val.any():
+        dtr = xgb.DMatrix(X[train_idx][~val], label=yy[~val], weight=w[~val], missing=np.nan)
+        dva = xgb.DMatrix(X[train_idx][val], label=yy[val], weight=w[val], missing=np.nan)
+        for g in ([params] if params else XGB_GRID):
+            b = xgb.train({**base, **g}, dtr, XGB_ROUNDS, evals=[(dva, "val")],
+                          early_stopping_rounds=XGB_EARLY, verbose_eval=False)
+            score = b.best_score
+            if score < best[0]:
+                best = (score, g, b.best_iteration + 1)
+    g = best[1] or (params or XGB_GRID[0])
+    dall = xgb.DMatrix(X[train_idx], label=yy, weight=w, missing=np.nan)
+    return xgb.train({**base, **g}, dall, max(10, best[2])), g
+
+
+def xgboost_proba(X, y, train, test, classes, families, seed: int = 0, pu_positive=None, device: str = "cpu"):
+    """Per-label XGBoost (hist trees, missing values left native, balanced weights): depth and learning rate
+    from `XGB_GRID` and the number of rounds by early stopping, both on an inner validation fold of whole gene
+    families inside the training genes only. `pu_positive`: PU bagging as `logistic_proba` (the grid is
+    searched on the first bag and reused). One implementation for the item-136 benchmark and any app use."""
+    import xgboost as xgb
+    y = np.asarray(y, object)
+    X = np.asarray(X, np.float32)
+    idx = np.flatnonzero(np.asarray(train) & pd.notna(y))
+    yy = y[idx]
+    te = np.flatnonzero(np.asarray(test))
+    dte = xgb.DMatrix(X[te], missing=np.nan)
+    if pu_positive is not None:
+        pos, unl = idx[yy == pu_positive], idx[yy != pu_positive]
+        if len(pos) < 2 or len(unl) < 2:
+            return np.tile(_prior(yy, classes), (len(te), 1))
+        rng = np.random.default_rng(seed)
+        P, params = np.zeros(len(te)), None
+        yi = (y == pu_positive).astype(int)
+        for b in range(PU_BAGS):
+            u = rng.choice(unl, min(len(unl), PU_RATIO * len(pos)), replace=False)
+            booster, params = _xgb_fit(X, yi, 2, np.r_[pos, u], families, seed + b, device, params)
+            P += booster.predict(dte)
+        P /= PU_BAGS
+        out = np.zeros((len(te), len(classes)))
+        j = classes.index(pu_positive)
+        out[:, j] = P
+        out[:, 1 - j if len(classes) == 2 else 0] = 1 - P
+        return out
+    present = [c for c in classes if (yy == c).sum() >= 2]
+    if len(present) < 2:
+        return np.tile(_prior(yy, classes) + 1e-12, (len(te), 1))
+    keep = idx[np.isin(yy, present)]
+    code = {c: i for i, c in enumerate(present)}
+    yi = np.array([code.get(v, -1) for v in y])
+    booster, _g = _xgb_fit(X, yi, len(present), keep, families, seed, device)
+    Q = booster.predict(dte)
+    if len(present) == 2:
+        Q = np.c_[1 - Q, Q]
+    P = np.zeros((len(te), len(classes)))
+    for j, c in enumerate(present):
+        P[:, classes.index(c)] = Q[:, j]
+    return P
+
+
 def stack_proba(Z, y, train, test, classes):
     """Logistic regression (balanced, C 0.5) on meta features or one-hot columns (the stacker)."""
     from sklearn.linear_model import LogisticRegression
