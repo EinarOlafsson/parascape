@@ -33,6 +33,7 @@ from . import gene_graph_dataset as G
 
 CERTAIN = 0.8
 BINS = 10
+FAMILY_FOLDS = 5          # `gene_graph_dataset.family_folds` default
 PU_BAGS = 10
 PU_RATIO = 5          # unlabelled genes drawn per positive in each bag
 LP_ALPHA = 0.85
@@ -388,6 +389,8 @@ def score_table(gg: G.GeneGraph, dirs, label_y: dict | None = None) -> pd.DataFr
     idx = pd.concat([read_preds(d) for d in ([dirs] if isinstance(dirs, str) else dirs)], ignore_index=True)
     rows = []
     for (m, s, lab, seed), g in idx.groupby(["method", "split", "label", "seed"], dropna=False):
+        if s == "family" and g["fold"].nunique() < FAMILY_FOLDS:
+            continue                    # a seed still running: scoring some folds would mix in partial results
         parts = [pickle.load(open(p, "rb")) for p in g["path"]]
         y = label_y.get(lab, gg.labels[lab].y if lab in gg.labels else None)
         if s == "shuffled":

@@ -33,7 +33,7 @@ EVERY_GENE_HAS_ONE = ("hyperLOPIT niche", "compartment (papers)", "cell-cycle ph
                       "hyperLOPIT niche (copied by orthology)")
 
 
-def build(run: str, sealed: str, bundle: str) -> dict:
+def build(run: str, sealed: str, bundle: str, write_to: str | None = None) -> dict:
     gg = G.load(bundle)
     K = pd.read_csv(os.path.join(run, "kept_all_methods.csv"))
     kept = K[(K["method"] == "logreg") & K["kept"]]["label"].tolist()
@@ -63,7 +63,8 @@ def build(run: str, sealed: str, bundle: str) -> dict:
             "c": [int(round(100 * float(x))) if pd.notna(x) else -1 for x in c["certainty"]],
             "bins": [{"low": float(r.low), "high": float(r.high), "calls": int(r.calls), "right": int(r.right)}
                      for r in b.itertuples()]})
-    with open(os.path.join(sealed, "classifier.json"), "w") as fh:
+    os.makedirs(write_to or sealed, exist_ok=True)
+    with open(os.path.join(write_to or sealed, "classifier.json"), "w") as fh:
         json.dump(out, fh, separators=(",", ":"))
     return {"labels": kept, "genes": len(genes)}
 
@@ -73,8 +74,9 @@ def main(argv=None):
     ap.add_argument("--run", required=True)
     ap.add_argument("--sealed", required=True)
     ap.add_argument("--bundle", default=os.path.join(G.DEFAULT_OUT, "gene_graph.npz"))
+    ap.add_argument("--write-to", default=None, help="folder for classifier.json (default: the sealed folder)")
     a = ap.parse_args(argv)
-    print(build(a.run, a.sealed, a.bundle))
+    print(build(a.run, a.sealed, a.bundle, a.write_to))
     return 0
 
 

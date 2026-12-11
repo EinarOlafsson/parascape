@@ -223,6 +223,10 @@ def score(out):
     T.to_csv(os.path.join(out, "scores.csv"), index=False)
     K = B.kept(T, "gt")
     K.to_csv(os.path.join(out, "kept_gt.csv"), index=False)
+    import pandas as pd
+    methods = [m for m in ("logreg", "gt2", "gt", "hgb", "lp:union", "esm_logreg") if m in set(T["method"])]
+    pd.concat([B.kept(T, m).assign(method=m) for m in methods]).to_csv(
+        os.path.join(out, "kept_all_methods.csv"), index=False)
     G.leakage_audit(gg, G.training_labels(gg) + list(ORTHO_MAIN)).to_csv(
         os.path.join(out, "leakage_audit.tsv"), sep="\t", index=False)
     open(os.path.join(out, "score.DONE"), "w").write(time.ctime() + "\n")

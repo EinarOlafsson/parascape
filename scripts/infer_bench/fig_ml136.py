@@ -225,7 +225,7 @@ def draw_v2(run: str, out: str, version: str) -> None:
         except (OSError, RuntimeError):
             pass
     sfs.apply_style()
-    W, Hh = 7.2, 9.4
+    W, Hh = 7.2, 8.9
     fig = sfs.figure(W, Hh)
     cell, nr = 0.30, len(rows)
     top = Hh - 1.0
