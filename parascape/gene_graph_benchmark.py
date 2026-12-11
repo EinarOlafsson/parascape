@@ -98,15 +98,20 @@ def _model(kind: str, seed: int):
 
 
 def tabular(gg: G.GeneGraph, task: G.Task, kind: str, cols=None, seed: int = 0):
-    """`hgb` or `logreg` on the allowed columns (or `cols`); PU bagging for positive-unlabelled labels."""
+    """`hgb` or `logreg` on the allowed columns (or `cols`); PU bagging for positive-unlabelled labels.
+    `logreg` is `methods.logistic_proba` -- the same function as Infer's "classifier (logistic)" arm."""
+    from . import methods as MT
     classes = classes_of(task)
     X = _design(gg, task.cols if cols is None else (task.cols & cols))
     y = task.y
+    pu = task.positive if (task.kind == "binary" and task.pu) else None
 
     def fit(tr, te):
+        if kind == "logreg":
+            return MT.logistic_proba(X, y, tr, te, classes, seed=seed, pu_positive=pu)
         idx = np.flatnonzero(tr & pd.notna(y))
         yy = y[idx]
-        if task.kind == "binary" and task.pu:
+        if pu is not None:
             pos = idx[yy == task.positive]
             unl = idx[yy != task.positive]
             rng = np.random.default_rng(seed)
@@ -129,7 +134,7 @@ def tabular(gg: G.GeneGraph, task: G.Task, kind: str, cols=None, seed: int = 0):
             P[:, classes.index(c)] = Q[:, j]
         return P
 
-    oof, P = with_oof(fit, y, task.train, task.test, folds_within(gg, task.train))
+    oof, P = with_oof(fit, y, task.train, task.test, folds_within(gg, task.train, seed=7 + seed))
     return {"oof": oof, "P": P, "classes": classes}
 
 
@@ -154,7 +159,7 @@ def adjacency(gg: G.GeneGraph, layers, weights=None):
     return sp.diags(inv) @ W @ sp.diags(inv), d > 0
 
 
-def label_propagation(gg: G.GeneGraph, task: G.Task, layers, weights=None):
+def label_propagation(gg: G.GeneGraph, task: G.Task, layers, weights=None, seed: int = 0):
     """Label spreading (Zhou 2004; alpha 0.85, 30 steps) over the layers; unreached genes keep the prior.
     PU labels seed only the positives (the score ranks, the isotonic map calibrates)."""
     classes = classes_of(task)
@@ -182,11 +187,11 @@ def label_propagation(gg: G.GeneGraph, task: G.Task, layers, weights=None):
         P[~linked[te]] = prior if not (task.kind == "binary" and task.pu) else [1, 0]
         return P
 
-    oof, P = with_oof(fit, y, task.train, task.test, folds_within(gg, task.train))
+    oof, P = with_oof(fit, y, task.train, task.test, folds_within(gg, task.train, seed=7 + seed))
     return {"oof": oof, "P": P, "classes": classes}
 
 
-def infer(gg: G.GeneGraph, task: G.Task):
+def infer(gg: G.GeneGraph, task: G.Task, seed: int = 0):
     """Infer's `stack_all` (`label_benchmark.run_split`) on the allowed columns, views as Infer weights them."""
     from . import cluster_all as CA
     from . import label_benchmark as LB
@@ -200,7 +205,7 @@ def infer(gg: G.GeneGraph, task: G.Task):
     F = LB.make_features(D, list(blocks))
     y = np.asarray(task.y, object)
     res, cl = LB.run_split(F, task.label, y, task.train & pd.notna(y), task.test,
-                           folds_within(gg, task.train), per_view_gbm=False)
+                           folds_within(gg, task.train, seed=7 + seed), per_view_gbm=False)
     oof, P = res["stack_all"]
     order = [cl.index(c) if c in cl else None for c in classes]
 
@@ -217,18 +222,18 @@ def run_method(gg: G.GeneGraph, task: G.Task, method: str, seed: int = 0) -> dic
     """One learner on one task -> {"oof", "P", "classes", "train_idx", "test_idx"}."""
     esm = gg.view_mask(G.ESM_STRUCTURE_VIEWS)
     if method == "infer":
-        r = infer(gg, task)
+        r = infer(gg, task, seed=seed)
     elif method in ("hgb", "logreg"):
         r = tabular(gg, task, method, seed=seed)
     elif method in ("esm_hgb", "esm_logreg"):
         r = tabular(gg, task, method.split("_")[1], cols=esm, seed=seed)
     elif method == "lp:union":
-        r = label_propagation(gg, task, task.layers, EL.WEIGHT)
+        r = label_propagation(gg, task, task.layers, EL.WEIGHT, seed=seed)
     elif method.startswith("lp:"):
         layer = method[3:]
         if layer not in task.layers:
             return {}
-        r = label_propagation(gg, task, [layer])
+        r = label_propagation(gg, task, [layer], seed=seed)
     else:
         raise KeyError(method)
     r["train_idx"] = np.flatnonzero(task.train & pd.notna(task.y))
@@ -275,6 +280,9 @@ def certainty(r: dict, y_train, kind) -> tuple:
     A result that carries its own calibrated probabilities (`calibrated=True`) is used as it is."""
     from sklearn.isotonic import IsotonicRegression
     classes, P, oof = r["classes"], r["P"], r["oof"]
+    if r.get("cert") is not None:                 # its own certainty (graph model v2: isotonic per head)
+        call = np.full(len(P), len(classes) - 1) if kind == "binary" else P.argmax(axis=1)
+        return np.asarray(r["cert"], float), call
     if kind == "binary":
         raw, call = P[:, -1], np.full(len(P), len(classes) - 1)
         if r.get("calibrated"):

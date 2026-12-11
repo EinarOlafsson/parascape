@@ -33,9 +33,10 @@ def log(m):
     print(f"[{time.strftime('%H:%M:%S')}] {m}", flush=True)
 
 
-def all_tasks(gg):
-    direct = G.splits(gg, G.training_labels(gg))
-    ortho = G.splits(gg, [n for n in ORTHO_MAIN if n in gg.labels], include=("family", "held-out", "shuffled"))
+def all_tasks(gg, seed=0):
+    direct = G.splits(gg, G.training_labels(gg), seed=seed)
+    ortho = G.splits(gg, [n for n in ORTHO_MAIN if n in gg.labels], include=("family", "held-out", "shuffled"),
+                     seed=seed)
     return direct, ortho
 
 
@@ -44,37 +45,67 @@ _W: dict = {}
 
 
 def _unit(args):
-    out, ti, method = args
+    out, seed, ti, method = args
     from parascape import gene_graph_benchmark as B
     if "gg" not in _W:
         _W["gg"] = G.load(BUNDLE)
-        _W["tasks"] = all_tasks(_W["gg"])
     gg = _W["gg"]
-    direct, ortho = _W["tasks"]
+    if seed not in _W:
+        _W[seed] = all_tasks(gg, seed)
+    direct, ortho = _W[seed]
     task = (direct + ortho)[ti]
+    if seed and task.split == "dated-forward" and method not in ("infer", "hgb", "logreg"):
+        return f"skip {method} dated seed {seed}"
     t0 = time.time()
-    B.run_all(gg, out, [task], [method], log=lambda *a: None)
-    return f"{method} | {task.split} | {task.label}: {time.time() - t0:.0f} s"
+    B.run_all(gg, out, [task], [method], log=lambda *a: None, seed=seed)
+    return f"{method} | {task.split} | {task.label} | seed {seed}: {time.time() - t0:.0f} s"
 
 
-def baselines(out, jobs):
+def baselines(out, jobs, seeds=(0,)):
+    """Seed 0: every method; seeds > 0 (fold repeats, PU bags, boosted-tree seeds): Infer, boosted trees,
+    logistic regression, ESM-only logistic and the weighted-union label propagation. Cheap units first."""
     from multiprocessing import get_context
 
     from parascape import gene_graph_benchmark as B
     gg = G.load(BUNDLE)
     direct, ortho = all_tasks(gg)
+    n_direct, n_all = len(direct), len(direct) + len(ortho)
+    units = []
+    for seed in seeds:
+        if seed == 0:
+            methods = [m for m in B.METHODS_BASE if m != "esm_hgb"] + [f"lp:{k}" for k in sorted(gg.edges)]
+        else:
+            methods = ["logreg", "esm_logreg", "lp:union", "infer", "hgb"]
+        units += [(out, seed, i, m) for i in range(n_all) for m in methods]
+    # Infer's seeds matter first where the logistic arm could pass the keep rule (seed-0 logistic AUPRC
+    # above Infer's on some split); then boosted trees on the direct labels; orthology labels last.
+    cand = set()
+    sc = os.path.join(out, "scores.csv")
+    if os.path.exists(sc):
+        import pandas as pd
+        T = pd.read_csv(sc)
+        T = T[T["seed"] == 0].pivot_table(index=["label", "split"], columns="method", values="auprc")
+        if {"logreg", "infer"} <= set(T.columns):
+            cand = set(T.index[T["logreg"] > T["infer"]].get_level_values(0))
     tasks = direct + ortho
-    # esm_hgb left out: on the shared box a boosted-tree unit took ~18 worker-minutes, and the
-    # ESM-2 / structure arm is answered by esm_logreg (2026-12-11)
-    methods = [m for m in B.METHODS_BASE if m != "esm_hgb"] + [f"lp:{k}" for k in sorted(gg.edges)]
-    heavy = {"hgb": 0, "infer": 1, "esm_hgb": 2}
-    units = sorted([(out, i, m) for i in range(len(tasks)) for m in methods],
-                   key=lambda u: heavy.get(u[2], 9))
-    log(f"{len(tasks)} tasks x {len(methods)} methods = {len(units)} units, {jobs} workers")
+
+    def cost(u):
+        _o, seed, i, m = u
+        if m in ("logreg", "esm_logreg", "lp:union") or not seed:
+            return (0, seed)
+        ortho_ = i >= n_direct
+        if m == "infer" and tasks[i].label in cand:
+            return (1 + 2 * ortho_, seed)
+        if m == "hgb":
+            return (2 + 2 * ortho_, seed)
+        return (3 + 2 * ortho_, seed)
+    units.sort(key=cost)
+    log(f"{len(units)} units over seeds {list(seeds)}, {jobs} workers")
     with get_context("spawn").Pool(jobs) as pool:
         for msg in pool.imap_unordered(_unit, units):
             log(msg)
-    open(os.path.join(out, "baselines.DONE"), "w").write(time.ctime() + "\n")
+    open(os.path.join(out, f"baselines_seeds{max(seeds)}.DONE" if len(seeds) > 1 else "baselines.DONE"),
+         "w").write(time.ctime() + "\n")
 
 
 # ============================================================================================ graph transformer
@@ -168,7 +199,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     os.makedirs(a.out, exist_ok=True)
     if a.stage == "baselines":
-        baselines(a.out, a.jobs)
+        baselines(a.out, a.jobs, tuple(range(a.seeds)) if a.seeds > 1 else (0,))
     elif a.stage == "gt":
         gt(a.out, a.seeds, a.ablation_seeds, a.only)
     else:

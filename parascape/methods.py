@@ -820,6 +820,69 @@ def boost_proba(X, y, train, test, classes, seed=0):
     return _fit_proba(m, X, y, train & ~np.isnan(X).all(axis=1), test, classes, 3)
 
 
+#: Logistic-regression arm (ledger 136): regularisation, positive-unlabelled bags and unlabelled genes per positive
+LOGISTIC_C = 0.05
+PU_BAGS = 10
+PU_RATIO = 5
+
+
+def logistic_design(blocks: dict) -> np.ndarray:
+    """Every column of the prepared views side by side, plus one "not measured" flag per view (values stay NaN;
+    `logistic_proba` imputes inside its pipeline). The input of the logistic-regression arm."""
+    cols, flags = [], []
+    for B in blocks.values():
+        B = np.asarray(B, np.float32)
+        cols.append(B)
+        flags.append(np.isnan(B).any(axis=1).astype(np.float32)[:, None])
+    return np.hstack(cols + flags)
+
+
+def _logistic(seed: int = 0):
+    from sklearn.impute import SimpleImputer
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
+    return make_pipeline(SimpleImputer(strategy="median", keep_empty_features=True), StandardScaler(),
+                         LogisticRegression(C=LOGISTIC_C, class_weight="balanced", max_iter=3000))
+
+
+def logistic_proba(X, y, train, test, classes, seed: int = 0, pu_positive=None):
+    """Per-label logistic regression (balanced, C 0.05, median-imputed, standardised) -> P over `classes` for
+    the test genes. `pu_positive`: the positive class of a positive-unlabelled label, fitted by PU bagging
+    (positives against PU_BAGS random draws of PU_RATIO unlabelled genes per positive; Mordelet & Vert 2014).
+    One implementation for the Infer arm "classifier (logistic)", the app and the item-136 benchmark."""
+    y = np.asarray(y, object)
+    idx = np.flatnonzero(np.asarray(train) & pd.notna(y))
+    yy = y[idx]
+    nte = int(np.asarray(test).sum())
+    if pu_positive is not None:
+        pos, unl = idx[yy == pu_positive], idx[yy != pu_positive]
+        if len(pos) < 2 or len(unl) < 2:
+            return np.tile(_prior(yy, classes), (nte, 1))
+        rng = np.random.default_rng(seed)
+        P = np.zeros(nte)
+        for _b in range(PU_BAGS):
+            u = rng.choice(unl, min(len(unl), PU_RATIO * len(pos)), replace=False)
+            ii = np.r_[pos, u]
+            P += _logistic(seed).fit(X[ii], (y[ii] == pu_positive).astype(int)).predict_proba(X[test])[:, 1]
+        P /= PU_BAGS
+        out = np.zeros((nte, len(classes)))
+        j = classes.index(pu_positive)
+        out[:, j] = P
+        out[:, 1 - j if len(classes) == 2 else 0] = 1 - P
+        return out
+    present = [c for c in classes if (yy == c).sum() >= 2]
+    if len(present) < 2:
+        return np.tile(_prior(yy, classes) + 1e-12, (nte, 1))
+    keep = np.isin(yy, present)
+    m = _logistic(seed).fit(X[idx[keep]], yy[keep].astype(str))
+    Q = m.predict_proba(X[test])
+    P = np.zeros((nte, len(classes)))
+    for j, c in enumerate(m.classes_):
+        P[:, classes.index(c)] = Q[:, j]
+    return P
+
+
 def stack_proba(Z, y, train, test, classes):
     """Logistic regression (balanced, C 0.5) on meta features or one-hot columns (the stacker)."""
     from sklearn.linear_model import LogisticRegression

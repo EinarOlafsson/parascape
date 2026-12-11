@@ -560,11 +560,14 @@ def shuffle_labels(y: np.ndarray, mask: np.ndarray, seed: int) -> np.ndarray:
 
 
 def splits(gg: GeneGraph, names=None, include=("family", "held-out", "dated-forward", "shuffled"),
-           shuffle_seed: int = 4242) -> list:
-    """Every Task of the benchmark, identical for every learner."""
+           shuffle_seed: int = 4242, seed: int = 0) -> list:
+    """Every Task of the benchmark, identical for every learner. `seed` > 0 repeats the benchmark with
+    another draw of the family folds and of the shuffled labels (the seed spread of the keep rule); the
+    held-out genes and the dated window never change."""
     names = names or training_labels(gg)
     out = []
-    folds = family_folds(gg)
+    folds = family_folds(gg, seed=136 + seed)
+    shuffle_seed = shuffle_seed + seed
     for n in names:
         lab = gg.labels[n]
         cols, layers = allowed(gg, n)

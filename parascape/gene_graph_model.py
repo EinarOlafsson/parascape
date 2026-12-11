@@ -32,7 +32,12 @@ import pandas as pd
 from . import gene_graph_dataset as G
 
 DEFAULTS = dict(hidden=128, view_dim=32, layers=3, heads=4, edge_dim=16, dropout=0.3, lr=1e-3,
-                weight_decay=1e-4, max_epochs=400, patience=40, val_fold=0, val_folds=5)
+                weight_decay=1e-4, max_epochs=400, patience=40, val_fold=0, val_folds=5,
+                global_attention=False, per_head_stop=False, isotonic=False)
+#: v2 (ledger 136, 2026-12-11): a GraphGPS global-attention block beside every local layer, early stopping per
+#: head, isotonic certainty per head on the validation fold, and no `compartment` layer (its ablation helped).
+V2 = dict(global_attention=True, per_head_stop=True, isotonic=True, max_epochs=500)
+V2_DROP_LAYERS = ("compartment",)
 
 
 def _prep(gg: G.GeneGraph, col_keep: np.ndarray):
@@ -76,6 +81,12 @@ def build_model(views, n_types: int, heads_spec: dict, cfg: dict):
             self.norm2 = nn.ModuleList([nn.LayerNorm(d) for _ in range(cfg["layers"])])
             self.heads = nn.ModuleDict({k: nn.Linear(d, n) for k, n in heads_spec.items()})
             self.drop = nn.Dropout(cfg["dropout"])
+            if cfg["global_attention"]:
+                # GraphGPS (Rampasek et al. 2022): global self-attention over every gene beside the local
+                # message passing, summed before the feed-forward block
+                self.qkv = nn.ModuleList([nn.Linear(d, 3 * d) for _ in range(cfg["layers"])])
+                self.gout = nn.ModuleList([nn.Linear(d, d) for _ in range(cfg["layers"])])
+                self.gnorm = nn.ModuleList([nn.LayerNorm(d) for _ in range(cfg["layers"])])
 
         def forward(self, xs, flags, view_on, edge_index, edge_type, edge_w):
             parts = []
@@ -84,9 +95,16 @@ def build_model(views, n_types: int, heads_spec: dict, cfg: dict):
                 parts.append(h * view_on[i])
             h = self.inp(torch.cat(parts + [flags * view_on[None, :]], dim=1))
             ea = torch.cat([self.etype(edge_type), edge_w[:, None]], dim=1)
-            for conv, n1, ff, n2 in zip(self.convs, self.norm1, self.ffn, self.norm2):
-                h = n1(h + self.drop(conv(h, edge_index, ea)))
-                h = n2(h + self.drop(ff(h)))
+            for i, (conv, n1, ff, n2) in enumerate(zip(self.convs, self.norm1, self.ffn, self.norm2)):
+                local = n1(h + self.drop(conv(h, edge_index, ea)))
+                if cfg["global_attention"]:
+                    nh = cfg["heads"]
+                    q, k, v = self.qkv[i](h).view(1, -1, 3, nh, h.shape[1] // nh).permute(2, 0, 3, 1, 4)
+                    g = torch.nn.functional.scaled_dot_product_attention(
+                        q, k, v, dropout_p=cfg["dropout"] if self.training else 0.0)
+                    g = self.gout[i](g.permute(0, 2, 1, 3).reshape(h.shape[0], h.shape[1]))
+                    local = local + self.gnorm[i](h + self.drop(g))
+                h = n2(local + self.drop(ff(local)))
             return h
 
     return Net()
@@ -208,6 +226,11 @@ def fit_predict(gg: G.GeneGraph, tasks: list, seed: int = 0, device: str = "cuda
         return pi * r_pos + torch.clamp(neg, min=0)
 
     best, best_state, wait, epoch = np.inf, None, 0, 0
+    # per-head early stopping: each head keeps its logits from its own best validation epoch, and training
+    # ends when every head has gone `patience` epochs without improving
+    hb = {lab: np.inf for lab in info}
+    hwait = {lab: 0 for lab in info}
+    hz = {}
     for epoch in range(cfg["max_epochs"]):
         opt.zero_grad()
         z = logits_all(True)
@@ -217,7 +240,18 @@ def fit_predict(gg: G.GeneGraph, tasks: list, seed: int = 0, device: str = "cuda
         opt.step()
         with torch.no_grad():
             z = logits_all(False)
-            vl = float(sum(loss_of(z[lab], inf, inf["val"]).item() for lab, inf in info.items() if len(inf["val"])))
+            per = {lab: loss_of(z[lab], inf, inf["val"]).item() for lab, inf in info.items() if len(inf["val"])}
+            vl = float(sum(per.values()))
+        if cfg["per_head_stop"]:
+            for lab in info:
+                if lab not in per or per[lab] < hb[lab] - 1e-4:
+                    hb[lab], hwait[lab] = per.get(lab, hb[lab]), 0
+                    hz[lab] = z[lab].detach().clone()
+                else:
+                    hwait[lab] += 1
+            if all(w >= cfg["patience"] for w in hwait.values()):
+                break
+            continue
         if vl < best - 1e-4:
             best, wait = vl, 0
             best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
@@ -225,9 +259,13 @@ def fit_predict(gg: G.GeneGraph, tasks: list, seed: int = 0, device: str = "cuda
             wait += 1
             if wait >= cfg["patience"]:
                 break
-    model.load_state_dict(best_state)
-    with torch.no_grad():
-        z = logits_all(False)
+    if cfg["per_head_stop"]:
+        z = hz
+        best = float(sum(v for v in hb.values() if np.isfinite(v)))
+    else:
+        model.load_state_dict(best_state)
+        with torch.no_grad():
+            z = logits_all(False)
     out = {}
     for lab, inf in info.items():
         zz = z[lab].detach()
@@ -237,12 +275,34 @@ def fit_predict(gg: G.GeneGraph, tasks: list, seed: int = 0, device: str = "cuda
         else:
             p = torch.sigmoid(zz[:, 0] / T).cpu().numpy()
             P = np.c_[1 - p, p]
-        out[lab] = {"oof": None, "P": P[inf["test"]], "classes": inf["classes"], "calibrated": True,
-                    "train_idx": inf["train_idx"], "test_idx": inf["test"], "temperature": float(T),
-                    "epochs": epoch + 1, "val_loss": best, "P_all": P.astype(np.float32)}
+        r = {"oof": None, "P": P[inf["test"]], "classes": inf["classes"], "calibrated": True,
+             "train_idx": inf["train_idx"], "test_idx": inf["test"], "temperature": float(T),
+             "epochs": epoch + 1, "val_loss": best, "P_all": P.astype(np.float32)}
+        if cfg["isotonic"]:
+            cert_all = _isotonic_certainty(P, inf)
+            r["cert"] = cert_all[inf["test"]]
+            r["cert_all"] = cert_all.astype(np.float32)
+        out[lab] = r
     log(f"graph transformer: {len(tasks)} labels, {len(passes)} circularity passes, {epoch + 1} epochs, "
         f"validation loss {best:.3f}")
     return out
+
+
+def _isotonic_certainty(P: np.ndarray, inf) -> np.ndarray:
+    """Certainty of each gene's call from an isotonic map fitted on the validation fold (Infer's rule):
+    categorical -- top-class probability -> chance the top class is right; binary -- P(positive) -> chance
+    the gene is positive. Falls back to the temperature-scaled probability when the fold is too small."""
+    from sklearn.isotonic import IsotonicRegression
+    val = inf["val"].cpu().numpy()
+    y = inf["y"].cpu().numpy()
+    if inf["task"].kind == "categorical":
+        conf, right = P.max(axis=1), (P.argmax(axis=1) == y)
+    else:
+        conf, right = P[:, 1], (y == 1)
+    if len(val) < 10 or len(np.unique(right[val])) < 2:
+        return conf
+    iso = IsotonicRegression(out_of_bounds="clip", y_min=0, y_max=1).fit(conf[val], right[val].astype(float))
+    return iso.predict(conf)
 
 
 def _temperature(z, inf) -> float:
