@@ -1,0 +1,418 @@
+"""Ledger item 136: every learner of the gene-network benchmark on identical splits, and how they are scored.
+
+Learners (each returns out-of-fold probabilities over its training genes and probabilities for its test
+genes, on a `gene_graph_dataset.Task`; the out-of-fold ones calibrate it):
+
+* `infer`: the incumbent -- Infer's `stack_all` (`label_benchmark.run_split`: kNN per view, integrated kNN,
+  label spreading, gradient boosting, stacked), on the same feature columns the other learners see;
+* `lp:<layer>` and `lp:union`: label propagation over one edge layer, or over the union of the allowed
+  layers weighted by their measured worth (`edge_layers.WEIGHT`);
+* `hgb` / `logreg`: per-label HistGradientBoosting and logistic regression on every allowed column;
+  positive-unlabelled labels are fitted by PU bagging (positives against random subsets of the unlabelled
+  genes, Mordelet & Vert 2014), the others with balanced class weights;
+* `esm_hgb` / `esm_logreg`: the same on ESM-2 and structure columns alone;
+* the graph transformer (`gene_graph_model`) writes predictions in the same format.
+
+Scoring (`score`): the certainty of a call is the isotonic map, fitted on the out-of-fold predictions, of a
+gene's confidence to the chance of being right (Infer's rule, `label_benchmark.score_split`); the graph
+model brings its own temperature-scaled probabilities. Per task: AUPRC (binary: the positive class;
+categorical: mean over the classes present in the test genes, one against the rest), ECE (10 bins),
+error rate among calls made at certainty >= 0.8 and the coverage of those calls (share of test genes;
+binary: calls are positive calls). Every number of the item-136 figure comes from here.
+"""
+from __future__ import annotations
+
+import os
+import pickle
+
+import numpy as np
+import pandas as pd
+
+from . import edge_layers as EL
+from . import gene_graph_dataset as G
+
+CERTAIN = 0.8
+BINS = 10
+PU_BAGS = 10
+PU_RATIO = 5          # unlabelled genes drawn per positive in each bag
+LP_ALPHA = 0.85
+LP_ITER = 30
+METHODS_BASE = ("infer", "lp:union", "hgb", "logreg", "esm_hgb", "esm_logreg")
+
+
+# ============================================================================================ helpers
+def classes_of(task: G.Task) -> list:
+    """[negative, positive] for binary labels; categorical: training classes, most frequent first."""
+    y = task.y[task.train & pd.notna(task.y)]
+    if task.kind == "binary":
+        neg = [c for c in pd.unique(y) if c != task.positive]
+        return [neg[0] if neg else "other", task.positive]
+    return list(pd.Series(y).value_counts().index)
+
+
+def _prior(y, classes):
+    p = np.array([(y == c).sum() for c in classes], float) + 1e-3
+    return p / p.sum()
+
+
+def folds_within(gg: G.GeneGraph, train: np.ndarray, n: int = 3, seed: int = 7) -> np.ndarray:
+    """Family folds inside a training set (-1 outside it)."""
+    return G.inner_folds(gg, train, n, seed)
+
+
+def with_oof(fit, y, train, test, folds):
+    """(out-of-fold P over the training genes, P over the test genes) of `fit(train_mask, test_mask)`."""
+    tri = np.flatnonzero(train)
+    oof = None
+    for f in np.unique(folds[tri]):
+        te = np.zeros(len(y), bool)
+        te[tri[folds[tri] == f]] = True
+        P = fit(train & ~te, te)
+        if oof is None:
+            oof = np.full((len(tri), P.shape[1]), np.nan)
+        oof[folds[tri] == f] = P
+    return oof, fit(train, test)
+
+
+# ============================================================================================ learners
+def _design(gg: G.GeneGraph, cols: np.ndarray) -> np.ndarray:
+    """Allowed columns plus one missing-value indicator per view (values stay NaN for the trees)."""
+    X = gg.X[:, cols]
+    views = gg.col_view[cols]
+    ind = [np.isnan(X[:, views == v]).any(axis=1) for v in pd.unique(views)]
+    return np.hstack([X, np.stack(ind, 1).astype(np.float32)])
+
+
+def _model(kind: str, seed: int):
+    from sklearn.ensemble import HistGradientBoostingClassifier
+    from sklearn.impute import SimpleImputer
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
+    if kind == "hgb":
+        return HistGradientBoostingClassifier(max_iter=150, learning_rate=0.08, max_leaf_nodes=15,
+                                              min_samples_leaf=15, l2_regularization=1.0, class_weight="balanced",
+                                              early_stopping=False, random_state=seed)
+    return make_pipeline(SimpleImputer(strategy="median", keep_empty_features=True), StandardScaler(),
+                         LogisticRegression(C=0.05, class_weight="balanced", max_iter=3000))
+
+
+def tabular(gg: G.GeneGraph, task: G.Task, kind: str, cols=None, seed: int = 0):
+    """`hgb` or `logreg` on the allowed columns (or `cols`); PU bagging for positive-unlabelled labels."""
+    classes = classes_of(task)
+    X = _design(gg, task.cols if cols is None else (task.cols & cols))
+    y = task.y
+
+    def fit(tr, te):
+        idx = np.flatnonzero(tr & pd.notna(y))
+        yy = y[idx]
+        if task.kind == "binary" and task.pu:
+            pos = idx[yy == task.positive]
+            unl = idx[yy != task.positive]
+            rng = np.random.default_rng(seed)
+            P = np.zeros(int(te.sum()))
+            for b in range(PU_BAGS):
+                u = rng.choice(unl, min(len(unl), PU_RATIO * len(pos)), replace=False)
+                ii = np.r_[pos, u]
+                m = _model(kind, seed + b).fit(X[ii], (y[ii] == task.positive).astype(int))
+                P += m.predict_proba(X[te])[:, 1]
+            P /= PU_BAGS
+            return np.c_[1 - P, P]
+        present = [c for c in classes if (yy == c).sum() >= 2]
+        if len(present) < 2:
+            return np.tile(_prior(yy, classes), (int(te.sum()), 1))
+        keep = np.isin(yy, present)
+        m = _model(kind, seed).fit(X[idx[keep]], yy[keep])
+        Q = m.predict_proba(X[te])
+        P = np.zeros((int(te.sum()), len(classes)))
+        for j, c in enumerate(m.classes_):
+            P[:, classes.index(c)] = Q[:, j]
+        return P
+
+    oof, P = with_oof(fit, y, task.train, task.test, folds_within(gg, task.train))
+    return {"oof": oof, "P": P, "classes": classes}
+
+
+def adjacency(gg: G.GeneGraph, layers, weights=None):
+    """Symmetric normalised adjacency D^-1/2 W D^-1/2 of the given layers (sparse)."""
+    import scipy.sparse as sp
+    n = gg.n
+    W = sp.csr_matrix((n, n))
+    for layer in layers:
+        w = 1.0 if weights is None else float(weights.get(layer, 0.0))
+        if w <= 0:
+            continue
+        a, b, ew = gg.edges[layer]
+        ew = np.where(np.isfinite(ew) & (ew > 0), ew, 1.0)
+        ew = ew / max(float(np.nanmax(ew)), 1e-12)
+        M = sp.csr_matrix((w * ew, (a, b)), shape=(n, n))
+        W = W + M + M.T
+    W.setdiag(0)
+    W.eliminate_zeros()
+    d = np.asarray(W.sum(axis=1)).ravel()
+    inv = np.where(d > 0, 1 / np.sqrt(np.maximum(d, 1e-12)), 0)
+    return sp.diags(inv) @ W @ sp.diags(inv), d > 0
+
+
+def label_propagation(gg: G.GeneGraph, task: G.Task, layers, weights=None):
+    """Label spreading (Zhou 2004; alpha 0.85, 30 steps) over the layers; unreached genes keep the prior.
+    PU labels seed only the positives (the score ranks, the isotonic map calibrates)."""
+    classes = classes_of(task)
+    S, linked = adjacency(gg, layers, weights)
+    y = task.y
+
+    def fit(tr, te):
+        lab = tr & pd.notna(y)
+        prior = _prior(y[lab], classes)
+        Y0 = np.zeros((gg.n, len(classes)))
+        for j, c in enumerate(classes):
+            if task.kind == "binary" and task.pu and c != task.positive:
+                continue
+            Y0[lab & (y == c), j] = 1.0
+        F = Y0.copy()
+        for _ in range(LP_ITER):
+            F = LP_ALPHA * (S @ F) + (1 - LP_ALPHA) * Y0
+        F = F[te]
+        if task.kind == "binary" and task.pu:
+            s = F[:, 1] / max(F[:, 1].max(), 1e-12)
+            P = np.c_[1 - s, s]
+        else:
+            tot = F.sum(axis=1, keepdims=True)
+            P = np.where(tot > 1e-12, F / np.maximum(tot, 1e-12), prior)
+        P[~linked[te]] = prior if not (task.kind == "binary" and task.pu) else [1, 0]
+        return P
+
+    oof, P = with_oof(fit, y, task.train, task.test, folds_within(gg, task.train))
+    return {"oof": oof, "P": P, "classes": classes}
+
+
+def infer(gg: G.GeneGraph, task: G.Task):
+    """Infer's `stack_all` (`label_benchmark.run_split`) on the allowed columns, views as Infer weights them."""
+    from . import cluster_all as CA
+    from . import label_benchmark as LB
+    classes = classes_of(task)
+    blocks = {}
+    for v in pd.unique(gg.col_view[task.cols]):
+        m = task.cols & (gg.col_view == v)
+        blocks[f"view:{v}"] = gg.X[:, m].astype(np.float32)     # make_features reads the part after ":"
+    blocks = {v: b for v, b in blocks.items() if (~np.isnan(b).any(axis=1)).sum() >= CA.MIN_GENES}
+    D = {"ids": gg.ids, "blocks": blocks, "curated_weights": gg.curated_weights}
+    F = LB.make_features(D, list(blocks))
+    y = np.asarray(task.y, object)
+    res, cl = LB.run_split(F, task.label, y, task.train & pd.notna(y), task.test,
+                           folds_within(gg, task.train), per_view_gbm=False)
+    oof, P = res["stack_all"]
+    order = [cl.index(c) if c in cl else None for c in classes]
+
+    def reorder(A):
+        out = np.zeros((A.shape[0], len(classes)))
+        for j, k in enumerate(order):
+            if k is not None:
+                out[:, j] = A[:, k]
+        return out
+    return {"oof": reorder(oof), "P": reorder(P), "classes": classes}
+
+
+def run_method(gg: G.GeneGraph, task: G.Task, method: str, seed: int = 0) -> dict:
+    """One learner on one task -> {"oof", "P", "classes", "train_idx", "test_idx"}."""
+    esm = gg.view_mask(G.ESM_STRUCTURE_VIEWS)
+    if method == "infer":
+        r = infer(gg, task)
+    elif method in ("hgb", "logreg"):
+        r = tabular(gg, task, method, seed=seed)
+    elif method in ("esm_hgb", "esm_logreg"):
+        r = tabular(gg, task, method.split("_")[1], cols=esm, seed=seed)
+    elif method == "lp:union":
+        r = label_propagation(gg, task, task.layers, EL.WEIGHT)
+    elif method.startswith("lp:"):
+        layer = method[3:]
+        if layer not in task.layers:
+            return {}
+        r = label_propagation(gg, task, [layer])
+    else:
+        raise KeyError(method)
+    r["train_idx"] = np.flatnonzero(task.train & pd.notna(task.y))
+    r["test_idx"] = np.flatnonzero(task.test & pd.notna(task.y))
+    return r
+
+
+# ============================================================================================ scoring
+def ece(conf, right, bins: int = BINS) -> float:
+    """Expected calibration error: share-weighted |mean confidence - observed rate| over equal-width bins."""
+    conf, right = np.asarray(conf, float), np.asarray(right, float)
+    if not len(conf):
+        return np.nan
+    edges = np.linspace(0, 1, bins + 1)
+    k = np.clip(np.digitize(conf, edges[1:-1]), 0, bins - 1)
+    e = 0.0
+    for b in range(bins):
+        m = k == b
+        if m.any():
+            e += m.mean() * abs(conf[m].mean() - right[m].mean())
+    return float(e)
+
+
+def auprc(P, y, classes, kind) -> float:
+    """Binary: average precision of the positive class. Categorical: mean over classes present in `y`."""
+    from sklearn.metrics import average_precision_score
+    if kind == "binary":
+        t = y == classes[-1]
+        return float(average_precision_score(t, P[:, -1])) if t.any() and (~t).any() else np.nan
+    aps = [average_precision_score(y == c, P[:, j]) for j, c in enumerate(classes) if (y == c).any()]
+    return float(np.mean(aps)) if aps else np.nan
+
+
+def chance_auprc(y, classes, kind) -> float:
+    """AUPRC of a random ranking: the positive share (binary) or the mean class share present."""
+    if kind == "binary":
+        return float((y == classes[-1]).mean())
+    sh = [(y == c).mean() for c in classes if (y == c).any()]
+    return float(np.mean(sh)) if sh else np.nan
+
+
+def certainty(r: dict, y_train, kind) -> tuple:
+    """(confidence of each test call, call index) after the isotonic map fitted on out-of-fold predictions.
+    A result that carries its own calibrated probabilities (`calibrated=True`) is used as it is."""
+    from sklearn.isotonic import IsotonicRegression
+    classes, P, oof = r["classes"], r["P"], r["oof"]
+    if kind == "binary":
+        raw, call = P[:, -1], np.full(len(P), len(classes) - 1)
+        if r.get("calibrated"):
+            return raw, call
+        ok = ~np.isnan(oof).any(axis=1)
+        iso = IsotonicRegression(out_of_bounds="clip", y_min=0, y_max=1)
+        iso.fit(oof[ok, -1], (y_train[ok] == classes[-1]).astype(float))
+        return iso.predict(raw), call
+    call = P.argmax(axis=1)
+    raw = P.max(axis=1) / np.maximum(P.sum(axis=1), 1e-12)
+    if r.get("calibrated"):
+        return raw, call
+    ok = ~np.isnan(oof).any(axis=1)
+    c_tr = oof[ok].max(axis=1) / np.maximum(oof[ok].sum(axis=1), 1e-12)
+    right = np.array(classes, object)[oof[ok].argmax(axis=1)] == y_train[ok]
+    iso = IsotonicRegression(out_of_bounds="clip", y_min=0, y_max=1).fit(c_tr, right.astype(float))
+    return iso.predict(raw), call
+
+
+def _align(P, have, classes) -> np.ndarray:
+    out = np.zeros((len(P), len(classes)))
+    for j, c in enumerate(have):
+        if c in classes:
+            out[:, classes.index(c)] = P[:, j]
+    return out
+
+
+def score_one(parts: list, y: np.ndarray, kind: str) -> dict:
+    """Metrics of one (method, split, label, seed) over its parts (the five family folds are pooled)."""
+    classes = parts[0]["classes"]
+    Ps, ys, confs, rights = [], [], [], []
+    for r in parts:
+        yt = y[r["test_idx"]]
+        conf, call = certainty(r, y[r["train_idx"]], kind)
+        Ps.append(_align(r["P"], r["classes"], classes))
+        ys.append(yt)
+        confs.append(conf)
+        rights.append(np.array(r["classes"], object)[call] == yt)
+    P, yt, conf, right = np.vstack(Ps), np.concatenate(ys), np.concatenate(confs), np.concatenate(rights)
+    sure = conf >= CERTAIN
+    return {"auprc": auprc(P, yt, classes, kind), "chance": chance_auprc(yt, classes, kind),
+            "ece": ece(conf, right), "n_test": int(len(yt)),
+            "n_certain": int(sure.sum()), "coverage_at_0.8": float(sure.mean()) if len(yt) else np.nan,
+            "error_at_0.8": float(1 - right[sure].mean()) if sure.any() else np.nan,
+            "positives": int((yt == classes[-1]).sum()) if kind == "binary" else np.nan}
+
+
+# ============================================================================================ storage
+def task_key(method: str, task: G.Task, fold=None, seed: int = 0) -> str:
+    s = f"{method}|{task.split}|{task.label}|{'' if fold is None else fold}|{seed}"
+    return "".join(ch if ch.isalnum() else "_" for ch in s)[:200]
+
+
+def family_tasks(task: G.Task) -> list:
+    """The five outer folds of a `family` task as held-out style tasks (fold number, task)."""
+    out = []
+    for f in sorted(set(task.fold[task.fold >= 0])):
+        te = task.test & (task.fold == f)
+        tr = task.train & (task.fold != f) & (task.fold >= 0)
+        out.append((f, G.Task(task.split, task.label, task.y, task.kind, tr, te, task.cols, task.layers, task.pu,
+                              task.positive, None, task.type)))
+    return out
+
+
+def run_all(gg: G.GeneGraph, out: str, tasks: list, methods, log=print, seed: int = 0) -> None:
+    """Every method on every task; one pickle per (method, task, fold); skips what exists (resumable)."""
+    os.makedirs(os.path.join(out, "preds"), exist_ok=True)
+    for task in tasks:
+        parts = family_tasks(task) if task.split == "family" else [(None, task)]
+        for m in methods:
+            for f, t in parts:
+                p = os.path.join(out, "preds", task_key(m, task, f, seed) + ".pkl")
+                if os.path.exists(p):
+                    continue
+                r = run_method(gg, t, m, seed=seed)
+                if not r:
+                    continue
+                r.update({"method": m, "split": task.split, "label": task.label, "fold": f, "seed": seed,
+                          "kind": task.kind, "type": task.type})
+                pickle.dump(r, open(p + ".tmp", "wb"), protocol=4)
+                os.replace(p + ".tmp", p)
+            log(f"{m} | {task.split} | {task.label}: done")
+
+
+def read_preds(out: str) -> pd.DataFrame:
+    """Index of every stored prediction (method, split, label, fold, seed, path)."""
+    rows = []
+    d = os.path.join(out, "preds")
+    for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        if f.endswith(".pkl"):
+            r = pickle.load(open(os.path.join(d, f), "rb"))
+            rows.append({k: r.get(k) for k in ("method", "split", "label", "fold", "seed", "kind", "type")}
+                        | {"path": os.path.join(d, f)})
+    return pd.DataFrame(rows)
+
+
+def score_table(gg: G.GeneGraph, dirs, label_y: dict | None = None) -> pd.DataFrame:
+    """One row per (method, split, label, seed): the metrics of `score_one`. `dirs`: prediction folders."""
+    label_y = dict(label_y or {})
+    for n, (y, _tr, _te) in G.dated_forward(gg).items():
+        label_y.setdefault(n, y)
+    idx = pd.concat([read_preds(d) for d in ([dirs] if isinstance(dirs, str) else dirs)], ignore_index=True)
+    rows = []
+    for (m, s, lab, seed), g in idx.groupby(["method", "split", "label", "seed"], dropna=False):
+        parts = [pickle.load(open(p, "rb")) for p in g["path"]]
+        y = label_y.get(lab, gg.labels[lab].y if lab in gg.labels else None)
+        if s == "shuffled":
+            y = gg.labels[lab].y            # scored against the real labels of the held-out genes
+        res = score_one(parts, np.asarray(y, object), parts[0]["kind"])
+        rows.append({"method": m, "split": s, "label": lab, "seed": seed, "type": parts[0]["type"],
+                     "group": gg.labels[lab].group if lab in gg.labels else "direct", **res})
+    return pd.DataFrame(rows)
+
+
+def kept(table: pd.DataFrame, method: str, incumbent: str = "infer") -> pd.DataFrame:
+    """Labels where `method` beats Infer and the shuffled floor beyond its seed spread.
+
+    The rule (Einar, item 136): kept only where the WORST seed's AUPRC on a split is above the incumbent's
+    AUPRC and above the best shuffled-label AUPRC of the same method (held-out split), on both the
+    family split and the held-out genes.
+    """
+    rows = []
+    for lab, g in table[table["method"] == method].groupby("label"):
+        inc = table[(table["method"] == incumbent) & (table["label"] == lab)].set_index("split")["auprc"]
+        floor = g[g["split"] == "shuffled"]["auprc"].max()
+        r = {"label": lab}
+        ok = True
+        for s in ("family", "held-out", "dated-forward"):
+            v = g[g["split"] == s]["auprc"]
+            if not len(v):
+                continue
+            r[f"{s}: worst seed"] = v.min()
+            r[f"{s}: mean"] = v.mean()
+            r[f"{s}: sd"] = v.std(ddof=1) if len(v) > 1 else np.nan
+            r[f"{s}: {incumbent}"] = inc.get(s, np.nan)
+            if s in ("family", "held-out"):
+                ok &= bool(v.min() > inc.get(s, np.inf) and v.min() > (floor if np.isfinite(floor) else -1))
+        r["shuffled floor"] = floor
+        r["kept"] = ok
+        rows.append(r)
+    return pd.DataFrame(rows)
