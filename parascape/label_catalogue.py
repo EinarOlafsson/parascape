@@ -10,7 +10,8 @@ into the label, and what the benchmark leaves out of the features to avoid circu
 `catalogue(L, exclusions)` adds what can only be measured on the data: genes labelled, the classes
 and their sizes, the columns actually left out. Every benchmark run writes it next to its results.
 
-Evidence types:
+Evidence types (internal provenance; the user-facing CATEGORY is below -- experimental / orthology /
+computational, item 139):
 
 - **observed** - measured in Toxoplasma (an experiment, or a curator reading one);
 - **copied by orthology** - measured in another organism and carried over through orthologs: a
@@ -38,7 +39,27 @@ OBSERVED = "observed"
 COPIED = "copied by orthology"
 PAPERS = "read from papers"
 ORTHOLOGY_PAPERS = "read from papers, another species"
-EVIDENCE = (OBSERVED, COPIED, PAPERS, ORTHOLOGY_PAPERS)
+COMPUTED = "predicted from sequence or structure"
+EVIDENCE = (OBSERVED, COPIED, PAPERS, ORTHOLOGY_PAPERS, COMPUTED)
+
+#: The evidence CATEGORY a user sees (Einar 2026-12-12, item 139): "direct" is called "experimental", papers are
+#: merged into experimental, and labels predicted from sequence or structure are "computational". `evidence`
+#: above stays the internal provenance, so circularity checks and item-134 contexts still know a label came from
+#: papers. Full tables of the item-139 label types: `parascape.label_types`.
+CATEGORY = {OBSERVED: "experimental", PAPERS: "experimental", COPIED: "orthology", ORTHOLOGY_PAPERS: "orthology",
+            COMPUTED: "computational"}
+
+
+def category(evidence: str) -> str:
+    """The user-facing evidence category of an internal evidence type."""
+    return CATEGORY[evidence]
+
+
+def source_datasets(name: str) -> tuple:
+    """Registry keys (or EXTRA_SOURCES keys) of every dataset a label is derived from; () for an unknown label.
+    `infer_benchmark.exclusions` drops every feature column these datasets produce (item 139)."""
+    e = ENTRIES.get(name)
+    return tuple(e["sources"]) if e else ()
 
 ENTRIES: dict = {
     "effect on host": dict(
@@ -281,8 +302,9 @@ def catalogue(L: dict, excluded: dict | None = None) -> pd.DataFrame:
             counts = pd.Series(np.asarray(y, object)[lab]).value_counts()
             classes = "; ".join(f"{c} ({n})" for c, n in counts.items())
         ex = sorted(excluded.get(name, [])) if excluded else []
-        rows.append({"label": name, "evidence": e["evidence"], "kind": kind,
-                     "genes_labelled": int(lab.sum()), "classes": classes,
+        rows.append({"label": name, "evidence": e["evidence"], "evidence_category": category(e["evidence"]),
+                     "kind": kind, "source_datasets": ", ".join(e["sources"]),
+                     "genes_labelled": int(lab.sum()), "genes_unlabelled": int((~lab).sum()), "classes": classes,
                      "source_column": e["column"], "how_made": e["made"],
                      "left_out_rule": e["left_out"], "left_out_columns": len(ex),
                      "left_out_list": ", ".join(ex),

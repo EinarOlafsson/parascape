@@ -8,7 +8,7 @@ catalogue (the labels of `parascape.gene_graph_dataset`, item 136), and every su
 a bootstrap over genes where a quantity has no replicate, the seed spread where it has.
 
 * :data:`DISPLAY_TYPE` / :func:`catalogue_table` -- each label, the kind of biology it describes, its evidence
-  group (direct measurement / read from papers / copied by orthology) and how many genes carry a known value.
+  group (experimental, papers included / copied by orthology) and how many genes carry a known value.
 * :func:`known_matrix` -- genes x label types: does the gene carry a known value of that type?
 * :func:`type_overlap` -- of the genes known for one type, the share also known for another.
 * :func:`share_ci` / :func:`mean_ci` -- a share or a mean per group with a 95 % bootstrap interval over genes.
@@ -45,10 +45,14 @@ DISPLAY_TYPE = {
 }
 TYPE_ORDER = ["complex", "pathway", "interaction module", "enzyme class", "GO process", "cell cycle",
               "phenotype", "fitness", "host-facing", "location"]
-#: `label_catalogue` evidence -> evidence group of the figures
-EVIDENCE_GROUP = {"observed": "direct", "read from papers": "literature", "copied by orthology": "orthology",
+#: `label_catalogue` evidence -> evidence group of the figures. Einar 2026-12-12 (item 139): "direct" is shown as
+#: "experimental", and papers are merged into it -- one experimental category whatever the source. Where a label
+#: came from papers stays in `label_catalogue` (evidence `read from papers`) and in `label_types` (provenance).
+EVIDENCE_GROUP = {"observed": "experimental", "read from papers": "experimental", "copied by orthology": "orthology",
                   "read from papers, another species": "orthology"}
-GROUP_ORDER = ["direct", "literature", "orthology"]
+GROUP_ORDER = ["experimental", "orthology"]
+#: Old group names, so tables written before item 139 still resolve.
+GROUP_ALIASES = {"direct": "experimental", "literature": "experimental"}
 
 
 def display_type(label: str) -> str | None:
@@ -82,7 +86,7 @@ def catalogue_table(labels: dict, extra: dict | None = None) -> pd.DataFrame:
         rows.append({"label": name, "type": t, "group": EVIDENCE_GROUP[lab.evidence], "kind": lab.kind,
                      "classes": len(lab.classes()), "genes": int(k.sum())})
     for name, (t, g, k) in (extra or {}).items():
-        rows.append({"label": name, "type": t, "group": g, "kind": "continuous", "classes": np.nan,
+        rows.append({"label": name, "type": t, "group": GROUP_ALIASES.get(g, g), "kind": "continuous", "classes": np.nan,
                      "genes": int(np.asarray(k, bool).sum())})
     out = pd.DataFrame(rows)
     out["type"] = pd.Categorical(out["type"], [t for t in TYPE_ORDER if t in set(out["type"])], ordered=True)

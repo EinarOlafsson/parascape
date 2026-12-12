@@ -1,0 +1,44 @@
+type	universe	experimental	orthology	computational	several	unlabelled	labelled
+chromatin state at the gene	8140	8140	0	0	0	0	8140
+strain-polymorphic / selection	8140	0	0	8140	0	0	8140
+signal peptide / TM / GPI	8140	0	0	8140	0	0	8140
+lineage-specific	8140	0	0	8140	0	0	8140
+stage-specific	8140	7739	0	0	0	401	7739
+synthetic-lethal partner	8140	7552	0	0	0	588	7552
+fitness in vivo	8140	7460	0	0	0	680	7460
+fitness in vitro	8140	7325	0	0	0	815	7325
+intrinsically disordered	8140	0	0	6480	0	1660	6480
+mRNA stability	8140	5997	0	0	0	2143	5997
+translation efficiency	8140	5966	0	0	0	2174	5966
+RNA-binding / m6A	8140	5085	0	0	0	3055	5085
+PTM	8140	4334	0	0	0	3806	4334
+physical partner	8140	3074	0	0	0	5066	3074
+GO process	8140	32	2761	0	16	5331	2809
+interaction module	8140	33	2303	0	166	5638	2502
+calcium-responsive	8140	2348	0	0	0	5792	2348
+fold class	8140	0	0	1702	0	6438	1702
+compartment	8140	640	642	0	310	6548	1592
+InterPro domain family	8140	0	0	1372	0	6768	1372
+life-cycle requirement (PlasmoGEM)	8140	0	1353	0	0	6787	1353
+EC	8140	1313	0	0	0	6827	1313
+cell-cycle phase	8140	873	0	0	0	7267	873
+antisense / alternative transcription	8140	798	0	0	0	7342	798
+abundance class	8140	748	0	0	0	7392	748
+host-facing	8140	601	0	0	0	7539	601
+pathway	8140	0	557	0	0	7583	557
+palmitoylated	8140	470	0	0	0	7670	470
+complex	8140	0	414	0	0	7726	414
+kinase / phosphatase substrate	8140	367	0	0	0	7773	367
+imaging phenotype	8140	318	0	0	0	7822	318
+multigene family	8140	0	0	273	0	7867	273
+secreted / exported	8140	201	0	63	7	7869	271
+host-transcription effector	8140	252	0	0	0	7888	252
+differentiation regulator	8140	237	0	0	0	7903	237
+condition-specific fitness	8140	224	0	0	0	7916	224
+antigen / epitope	8140	223	0	0	0	7917	223
+transporter / channel family	8140	0	0	218	0	7922	218
+sub-organelle position	8140	177	0	0	0	7963	177
+host-cell destination	8140	13	61	0	0	8066	74
+transcription factor	8140	0	0	62	0	8078	62
+host-protein interactor	8140	5	0	0	0	8135	5
+drug resistance / sensitivity	8140	3	0	0	0	8137	3

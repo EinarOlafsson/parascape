@@ -1,0 +1,32 @@
+type	universe	experimental	orthology	computational	several	unlabelled	labelled
+lineage-specific	5318	0	0	5318	0	0	5318
+signal peptide / TM / GPI	5318	0	0	5318	0	0	5318
+stage-specific	5318	5268	0	0	0	50	5268
+fitness in vitro	5318	2813	8	0	2426	71	5247
+intrinsically disordered	5318	0	0	5098	0	220	5098
+strain-polymorphic / selection	5318	0	0	4931	0	387	4931
+cell-cycle phase	5318	4758	0	0	0	560	4758
+RNA-binding / m6A	5318	4080	0	0	0	1238	4080
+drug-target engagement	5318	3126	0	0	0	2192	3126
+abundance class	5318	3049	0	0	0	2269	3049
+translation efficiency	5318	2975	0	0	0	2343	2975
+PTM	5318	2831	0	0	0	2487	2831
+life-cycle requirement (PlasmoGEM)	5318	0	2155	0	0	3163	2155
+compartment	5318	1735	70	0	45	3468	1850
+EC	5318	1220	335	0	0	3763	1555
+fold class	5318	0	0	1082	0	4236	1082
+InterPro domain family	5318	0	0	1082	0	4236	1082
+palmitoylated	5318	503	0	0	0	4815	503
+secreted / exported	5318	170	0	292	14	4842	476
+antigen / epitope	5318	442	0	0	0	4876	442
+multigene family	5318	0	0	343	0	4975	343
+antisense / alternative transcription	5318	218	0	0	0	5100	218
+physical partner	5318	177	0	0	0	5141	177
+complex	5318	128	0	0	0	5190	128
+host-facing	5318	76	47	0	0	5195	123
+transporter / channel family	5318	0	0	113	0	5205	113
+host-cell destination	5318	67	29	0	0	5222	96
+kinase / phosphatase substrate	5318	62	0	0	0	5256	62
+drug resistance / sensitivity	5318	35	0	0	0	5283	35
+transcription factor	5318	0	0	31	0	5287	31
+host-protein interactor	5318	10	0	0	0	5308	10

@@ -33,6 +33,8 @@ import os
 import numpy as np
 import pandas as pd
 
+from . import label_catalogue as LC
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CACHE = "/media/carruthers/mnt1/parascape_data/data-0.0.13.1-hostslots"
 DEFAULT_RELEASE = "/media/carruthers/mnt1/parascape_data/stage-0.0.15.0"
@@ -118,6 +120,12 @@ def dataset_of(col):
         return d.key if d is not None else None
     except Exception:
         return None
+
+
+def datasets_of(col) -> set:
+    """Every dataset key that produces a column of this name (both organisms use some names, e.g. ec_number)."""
+    from . import datasets as DS
+    return {d.key for d in DS.REGISTRY if col in d.columns}
 
 
 def build_views(nodes: pd.DataFrame) -> dict:
@@ -240,9 +248,19 @@ def added_labels(nodes: pd.DataFrame) -> dict:
     return {**literature_labels(nodes), **interaction_labels(nodes), **pathway_labels(nodes)}
 
 
-def exclusions(target_cols, views) -> set:
-    """Columns to drop from every view for a label defined by `target_cols`: same dataset, or whole classes."""
+def exclusions(target_cols, views, source_datasets=()) -> set:
+    """Columns to drop from every view for a label defined by `target_cols`: same dataset, or whole classes.
+
+    `source_datasets` (item 139, Einar 2026-12-12: "so we never infer in a circle"): registry keys of every
+    dataset the label was derived from (`label_catalogue.source_datasets`); every feature column produced by
+    one of them is dropped too -- a stage label built from stage RNA-seq loses those RNA-seq columns."""
     drop = set()
+    src = set(source_datasets)
+    if src:
+        for vv in views.values():
+            for c in vv:
+                if datasets_of(c) & src:
+                    drop.add(c)
     for t in target_cols:
         if t == "__place__":
             drop |= set(views.get("place", []))
@@ -310,7 +328,7 @@ def setup(shuffled: bool = False, log=print):
     # One strategy for every label: every column circular for ANY label is left out.
     drop = set()
     for name in LABELS:
-        drop |= set(exclusions(L[name][2], views))
+        drop |= set(exclusions(L[name][2], views, LC.source_datasets(name)))
     views = {v: [c for c in cols if c not in drop] for v, cols in views.items()}
     views = {v: cols for v, cols in views.items() if cols}
     inner = family_folds(fam, 3, 7)
@@ -340,7 +358,7 @@ class BenchmarkContext:
         self.drop = set()
         allviews = CA.feature_views(self.nodes, min_cover=0.0)
         for name in LABELS:
-            self.drop |= set(exclusions(L[name][2], allviews))
+            self.drop |= set(exclusions(L[name][2], allviews, LC.source_datasets(name)))
         rna = os.path.join(rel, "rnaseq")
         M, R = EV.load_runs(rna, log=log)
         if len(exclude_runs):

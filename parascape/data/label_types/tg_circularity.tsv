@@ -1,0 +1,84 @@
+label	type	evidence_category	provenance	species	source_datasets	leave_out_features
+host-facing (papers)	host-facing	experimental	papers	T. gondii	literature_affinage	lit_compartment, lit_host_facing, lit_n_activity, lit_n_complex, lit_n_host_facing, lit_n_localisation, lit_n_papers, lit_n_partner, lit_n_phenotype, lit_n_structure
+effect on host	host-facing	experimental	dataset	T. gondii	hosttx_effectors, organelle_surface_turboid, pvm_proximity	hosttx_T2, hosttx_padj, hosttx_signature_n_de, hosttx_signature_norm, hosttx_signature_pc01, hosttx_signature_pc02, hosttx_signature_pc03, hosttx_signature_pc04, hosttx_signature_pc05, hosttx_signature_pc06, hosttx_signature_pc07, hosttx_signature_pc08, hosttx_signature_pc09, hosttx_signature_pc10, hosttx_signature_pc11, hosttx_signature_pc12, hosttx_signature_pc13, hosttx_signature_pc14, hosttx_signature_pc15, hosttx_signature_pc16, hosttx_signature_pc17, hosttx_signature_pc18, hosttx_signature_pc19, hosttx_signature_pc20, pvm_proximity_positive, surface_apicoplast_log2fc, surface_apicoplast_stringent, surface_er_log2fc, surface_er_stringent, surface_mitochondrion_log2fc, surface_mitochondrion_stringent
+hyperLOPIT niche	compartment	experimental	dataset	T. gondii	lopit_tgon	compartment, compartment_best, compartment_source, lopit_confident, lopit_map, lopit_mcmc, lopit_methods_agree, lopit_prob_map, lopit_prob_mcmc, lopit_unified
+compartment (papers)	compartment	experimental	papers	T. gondii	literature_affinage	lit_compartment, lit_host_facing, lit_n_activity, lit_n_complex, lit_n_host_facing, lit_n_localisation, lit_n_papers, lit_n_partner, lit_n_phenotype, lit_n_structure
+enzymatic function (EC class)	EC	experimental	dataset	T. gondii	toxodb_ec_numbers	ec_number, has_ec
+cell-cycle phase	cell-cycle phase	experimental	dataset	T. gondii	xue_singlecell	cellcycle_phase, cellcycle_pseudotime
+interaction module (STRING, measured in Toxoplasma)	interaction module	experimental	dataset	T. gondii	string_tgon_measured	string_module_measured
+interaction module (STRING, copied by orthology)	interaction module	orthology	dataset	T. gondii	orthomcl, string_tgon_transferred	orthogroup, string_module_orthology
+complex (CORUM human, copied by orthology)	complex	orthology	dataset	T. gondii	corum_human_by_orthology, orthomcl	corum_complex_orthology, orthogroup
+KEGG pathway (copied by orthology)	pathway	orthology	dataset	T. gondii	kegg_tgo, orthomcl	orthogroup
+hyperLOPIT niche (copied by orthology)	compartment	orthology	dataset	T. gondii	ortholopit, orthomcl	orthogroup
+host-facing (evidence-backed negatives)	host-facing	experimental	dataset	T. gondii	literature_affinage, lopit_tgon, pvm_proximity	compartment, compartment_best, compartment_source, lit_compartment, lit_host_facing, lit_n_activity, lit_n_complex, lit_n_host_facing, lit_n_localisation, lit_n_papers, lit_n_partner, lit_n_phenotype, lit_n_structure, lopit_confident, lopit_map, lopit_mcmc, lopit_methods_agree, lopit_prob_map, lopit_prob_mcmc, lopit_unified, pvm_proximity_positive
+imaging phenotype	imaging phenotype	experimental	dataset	T. gondii	splitcas9_imaging_screen	screen_actin_phenotype, screen_any_phenotype, screen_apicoplast_phenotype, screen_egress_phenotype, screen_replication_phenotype, screen_scorers_agree
+GO: host-cell invasion	GO process	experimental	dataset	T. gondii	go_ontology, goa_quickgo, toxodb_go	
+GO: interaction with host	GO process	experimental	dataset	T. gondii	go_ontology, goa_quickgo, toxodb_go	
+GO: DNA repair / recombination (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+GO: DNA replication (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+GO: Golgi / ER transport (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+GO: RNA processing, modification and decay (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+GO: amino-acid metabolism (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+GO: carbohydrate metabolism (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+GO: cell cycle / cell division (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+GO: chromatin organisation (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+GO: cytoskeleton / microtubule-based process (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+GO: ion / redox homeostasis (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+GO: lipid metabolism (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+GO: mRNA splicing (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+GO: nucleocytoplasmic transport (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+GO: nucleotide metabolism (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+GO: protein folding (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+GO: protein glycosylation / GPI anchor (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+GO: protein transport (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+GO: proteolysis / protein catabolism (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+GO: ribosome biogenesis (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+GO: signal transduction / protein phosphorylation (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+GO: transcription (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+GO: translation (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+GO: transmembrane transport (ions, metabolites) (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+GO: ubiquitin-proteasome system (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+GO: vesicle-mediated transport (copied by orthology)	GO process	orthology	dataset	T. gondii	go_ontology, goa_quickgo, orthomcl, toxodb_go	orthogroup
+secretory topology (predicted, T. gondii)	signal peptide / TM / GPI	computational	prediction	T. gondii	toxodb_identity	dtm_class, has_signal_peptide, is_tm, n_tm, product, tm_kd_max, tm_kd_mean, tm_len_mean
+Pfam family (InterPro, T. gondii)	InterPro domain family	computational	prediction	T. gondii	interpro	has_domain, interpro_desc, interpro_id, n_interpro, pfam_id
+transporter family (InterPro names, T. gondii)	transporter / channel family	computational	prediction	T. gondii	interpro	interpro_desc, interpro_id, n_interpro, pfam_id
+transcription factor domain (T. gondii)	transcription factor	computational	prediction	T. gondii	interpro	interpro_desc, interpro_id, n_interpro, pfam_id
+fold class (AlphaFold + TM-align, T. gondii)	fold class	computational	prediction	T. gondii	alphafold, foldseek_struct	mean_plddt, n_struct_similar
+lineage breadth (OrthoMCL 6.21, T. gondii)	lineage-specific	computational	prediction	T. gondii	orthomcl	has_cp_ortholog, has_pf_ortholog, lineage_specific, orthogroup, paralog_number
+order of the AlphaFold model (T. gondii)	intrinsically disordered	computational	prediction	T. gondii	alphafold	has_structure, mean_plddt
+nonsynonymous excess between strains (T. gondii)	strain-polymorphic / selection	computational	derived	T. gondii	toxodb_strain_divergence, toxodb_strain_snps	snp_noncoding, snp_nonsynonymous, snp_stop_codon, snp_synonymous, snp_total_all_strains
+multigene family (product annotation, T. gondii)	multigene family	computational	annotation	T. gondii	toxodb_identity	product
+TEXEL motif after a signal peptide (T. gondii)	secreted / exported	computational	prediction	T. gondii	toxodb_identity	has_signal_peptide, product, sequence
+secreted beyond the parasite (T. gondii, measured)	secreted / exported	experimental	dataset	T. gondii	pvm_proximity, secretome_partition	pvm_proximity_positive, secretome_soluble_over_vesicle_log2
+host-cell destination (papers)	host-cell destination	experimental	papers	T. gondii	literature_affinage	lit_compartment, lit_host_facing, lit_n_activity, lit_n_complex, lit_n_host_facing, lit_n_localisation, lit_n_papers, lit_n_partner, lit_n_phenotype, lit_n_structure
+host-cell destination (papers, another strain or species)	host-cell destination	orthology	papers	T. gondii	literature_affinage, orthomcl	lit_compartment, lit_host_facing, lit_n_activity, lit_n_complex, lit_n_host_facing, lit_n_localisation, lit_n_papers, lit_n_partner, lit_n_phenotype, lit_n_structure, orthogroup
+organelle outer surface (TurboID, T. gondii)	sub-organelle position	experimental	dataset	T. gondii	organelle_surface_turboid	surface_apicoplast_log2fc, surface_apicoplast_stringent, surface_er_log2fc, surface_er_stringent, surface_mitochondrion_log2fc, surface_mitochondrion_stringent
+CDPK1 substrate (T. gondii)	kinase / phosphatase substrate	experimental	dataset	T. gondii	cdpk1_substrates	cdpk1_thiophospho_peptides
+calcium thermal shift (mineCETSA, T. gondii)	calcium-responsive	experimental	derived	T. gondii	thermal_shift_cetsa	cetsa_calcium_ed_score
+promoter histone state (ChIP-seq, T. gondii)	chromatin state at the gene	experimental	derived	T. gondii	chromatin_histone_promoter	
+physical partner by method (T. gondii)	physical partner	experimental	dataset	T. gondii	crosslink_interactome, ipms_baits, pride_proximity, pulldown_reprocessed, starpath_xlms	best_model_agreement, n_crosslink_partners, n_ipms_partners, n_proximity_partners, n_pulldown_partners, n_xlink_partners
+binds a host protein (T. gondii)	host-protein interactor	experimental	dataset	T. gondii	myr1_host_ip	
+phenotype score, fibroblasts (T. gondii)	fitness in vitro	experimental	dataset	T. gondii	crispr_invitro	fit_invitro_hff
+in vivo fitness, any organ (T. gondii)	fitness in vivo	experimental	dataset	T. gondii	crispr_invivo_composite, crispr_young2019	fit_invivo_PE, fit_invivo_brain, fit_invivo_heart, fit_invivo_liver, fit_invivo_lung, fit_invivo_spleen, fit_invivo_young2019
+condition-dependent fitness (T. gondii)	condition-specific fitness	experimental	dataset	T. gondii	crispr_glucose_limitation, crispr_parasite_density	fit_complete_medium_2025, fit_density_dependence, fit_density_dependence_log10padj, fit_density_dim, fit_density_high, fit_density_low, fit_glucose_dependence, fit_glucose_dependence_fdr, fit_no_glucose, fit_no_glutamine
+differentiation reporter screen (T. gondii)	differentiation regulator	experimental	derived	T. gondii	differentiation_screen	diff_reporter_log2_mNG_over_bulk
+knockout phenotype, blood stage (PlasmoGEM P. berghei, copied by orthology)	life-cycle requirement (PlasmoGEM)	orthology	dataset	T. gondii	orthomcl, pb_plasmogem_blood	orthogroup
+knockout phenotype, male gametocytes (PlasmoGEM P. berghei, copied by orthology)	life-cycle requirement (PlasmoGEM)	orthology	dataset	T. gondii	orthomcl, pb_plasmogem_gametocyte	orthogroup
+knockout phenotype, female gametocytes (PlasmoGEM P. berghei, copied by orthology)	life-cycle requirement (PlasmoGEM)	orthology	dataset	T. gondii	orthomcl, pb_plasmogem_gametocyte	orthogroup
+knockout phenotype, male fertility (PlasmoGEM P. berghei, copied by orthology)	life-cycle requirement (PlasmoGEM)	orthology	dataset	T. gondii	orthomcl, pb_plasmogem_fertility	orthogroup
+knockout phenotype, female fertility (PlasmoGEM P. berghei, copied by orthology)	life-cycle requirement (PlasmoGEM)	orthology	dataset	T. gondii	orthomcl, pb_plasmogem_fertility	orthogroup
+knockout phenotype, midgut oocyst (PlasmoGEM P. berghei, copied by orthology)	life-cycle requirement (PlasmoGEM)	orthology	dataset	T. gondii	orthomcl, pb_plasmogem_transmission	orthogroup
+knockout phenotype, salivary sporozoite (PlasmoGEM P. berghei, copied by orthology)	life-cycle requirement (PlasmoGEM)	orthology	dataset	T. gondii	orthomcl, pb_plasmogem_transmission	orthogroup
+knockout phenotype, liver stage (PlasmoGEM P. berghei, copied by orthology)	life-cycle requirement (PlasmoGEM)	orthology	dataset	T. gondii	orthomcl, pb_plasmogem_transmission	orthogroup
+drug sensitivity or resistance allele (T. gondii, curated)	drug resistance / sensitivity	experimental	papers	T. gondii	curated_drug_sensitivity, curated_resistance_alleles	drug_compounds_tested, drug_sensitivity_directions, drug_sensitivity_shifts, resistance_allele_count, resistance_compound_count, resistance_compounds, resistance_substitutions
+GRA17 synthetic-lethal candidate (T. gondii)	synthetic-lethal partner	experimental	dataset	T. gondii	gra17_synthlethal	crispr_gra17_candidate, crispr_gra17_synthlethal_delta, crispr_gra17ko_phenotype
+host-transcription effector screen (T. gondii)	host-transcription effector	experimental	dataset	T. gondii	hosttx_effectors	hosttx_T2, hosttx_padj, hosttx_signature_n_de, hosttx_signature_norm, hosttx_signature_pc01, hosttx_signature_pc02, hosttx_signature_pc03, hosttx_signature_pc04, hosttx_signature_pc05, hosttx_signature_pc06, hosttx_signature_pc07, hosttx_signature_pc08, hosttx_signature_pc09, hosttx_signature_pc10, hosttx_signature_pc11, hosttx_signature_pc12, hosttx_signature_pc13, hosttx_signature_pc14, hosttx_signature_pc15, hosttx_signature_pc16, hosttx_signature_pc17, hosttx_signature_pc18, hosttx_signature_pc19, hosttx_signature_pc20
+antigen with a mapped epitope (IEDB, T. gondii)	antigen / epitope	experimental	dataset	T. gondii	iedb_bcell, toxodb_epitopes	iedb_epitope_count, n_bcell_epitopes
+stage-specific expression (T. gondii)	stage-specific	experimental	derived	T. gondii	gse108740, stage_enriched, toxodb_enteroepithelial	ees_vs_tachyzoite_log2, expr_cyst, expr_max, expr_tachy, rna108740_Day3_CS4_FPKM, rna108740_Day3_CS5_FPKM, rna108740_Day3_CS6_FPKM, rna108740_Day5_CS2_FPKM, rna108740_Day5_K4_14_FPKM, rna108740_Day7_CS7_FPKM, rna108740_Day7_CS8_FPKM, rna108740_Day7_CS9_FPKM, rna108740_Tachyzoites_T2_FPKM, rna108740_Tachyzoites_T4_FPKM, rna108740_Tissue_cysts_A_FPKM, rna108740_Tissue_cysts_B_FPKM, stage_enriched_derived, stage_margin_derived
+mRNA stability after actinomycin D (T. gondii)	mRNA stability	experimental	derived	T. gondii	mrna_decay_gse329845	mrna_log2_remaining_4h_actinomycin
+translation efficiency class (Ribo-seq, T. gondii)	translation efficiency	experimental	derived	T. gondii	gse302107_riboseq	te302107_tachy_r1, te302107_tachy_r2
+mRNA modified or bound by an RNA-binding protein (T. gondii)	RNA-binding / m6A	experimental	derived	T. gondii	gse223620_bfd2_rip, m6a_peaks, rip_merip_enrichment	bfd2_rip_log2_ip_over_input, n_m6a_peaks
+novel transcript models (Nanopore, T. gondii)	antisense / alternative transcription	experimental	dataset	T. gondii	toxodb_nanopore_isoforms	novel_transcript_models
+post-translational modification (T. gondii)	PTM	experimental	dataset	T. gondii	myristoylome, phosphosites, pride_acetylation, pride_glycosylation, pride_lactylation, pride_nitrosylation, pride_ubiquitination, toxodb_arginine_methylation	has_phospho, myristoylation_confidence, n_acetylation_sites, n_arginine_methylation_sites, n_lactylation_sites, n_nitrosylation_sites, n_o_fucosyl_peptides, n_phosphosites, n_ubiquitination_sites
+S-palmitoylated (Foe et al. 2015, T. gondii)	palmitoylated	experimental	derived	T. gondii	toxodb_palmitome	palmitome_odya_vs_hydroxylamine_log2, palmitome_odya_vs_palmitate_log2
+protein abundance class (T. gondii)	abundance class	experimental	derived	T. gondii	proteome_pru	protein_ibaq_log2
