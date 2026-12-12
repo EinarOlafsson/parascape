@@ -327,9 +327,12 @@ def review(out, jobs, seeds):
     heavy = {"infer": 2, "hgb": 2, "lr_adj_feat": 1}
     units.sort(key=lambda u: (heavy.get(u[4], 0), u[1]))
     log(f"review: {len(units)} units, {jobs} workers")
-    with get_context("spawn").Pool(jobs) as pool:
-        for msg in pool.imap_unordered(_review_unit, units):
-            log(msg)
+    # a process pool that FAILS when a worker dies (an out-of-memory kill), so the chain's retry resumes from
+    # the stored predictions -- multiprocessing.Pool would wait for the lost unit forever (2026-12-12)
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+    with ProcessPoolExecutor(jobs, mp_context=get_context("spawn")) as ex:
+        for fut in as_completed([ex.submit(_review_unit, u) for u in units]):
+            log(fut.result())
     open(os.path.join(out, "review.DONE"), "w").write(time.ctime() + "\n")
 
 

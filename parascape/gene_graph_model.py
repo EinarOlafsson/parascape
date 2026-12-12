@@ -269,6 +269,9 @@ def fit_predict(gg: G.GeneGraph, tasks: list, seed: int = 0, device: str = "cuda
     out = {}
     for lab, inf in info.items():
         zz = z[lab].detach()
+        if not torch.isfinite(zz).all():           # a head that diverged: its calls are uniform, and said so
+            log(f"graph transformer: non-finite logits for {lab}; replaced by 0 (uniform)")
+            zz = torch.nan_to_num(zz, nan=0.0, posinf=0.0, neginf=0.0)
         T = _temperature(zz, inf)
         if inf["task"].kind == "categorical":
             P = torch.softmax(zz / T, dim=1).cpu().numpy()
@@ -293,6 +296,7 @@ def _isotonic_certainty(P: np.ndarray, inf) -> np.ndarray:
     categorical -- top-class probability -> chance the top class is right; binary -- P(positive) -> chance
     the gene is positive. Falls back to the temperature-scaled probability when the fold is too small."""
     from sklearn.isotonic import IsotonicRegression
+    P = np.nan_to_num(P, nan=1.0 / P.shape[1])
     val = inf["val"].cpu().numpy()
     y = inf["y"].cpu().numpy()
     if inf["task"].kind == "categorical":
@@ -327,7 +331,8 @@ def _temperature(z, inf) -> float:
         loss.backward()
         return loss
     opt.step(closure)
-    return float(torch.exp(logt).clamp(0.05, 20).item())
+    t = float(torch.exp(logt).clamp(0.05, 20).item())
+    return t if np.isfinite(t) else 1.0
 
 
 def classes_of_task(t: G.Task) -> list:

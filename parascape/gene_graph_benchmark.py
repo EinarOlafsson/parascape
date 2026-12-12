@@ -591,7 +591,7 @@ def run_method(gg: G.GeneGraph, task: G.Task, method: str, seed: int = 0) -> dic
         r = tabular(gg, task, method, seed=seed)
     elif method in ("esm_hgb", "esm_logreg"):
         r = tabular(gg, task, method.split("_")[1], cols=esm, seed=seed)
-    elif method in REVIEW_METHODS:
+    elif method in REVIEW_METHODS or method == "tabpfn":
         r = review_arm(gg, task, method, seed)
         if not r:
             return {}
@@ -1218,7 +1218,7 @@ def map_partitions(gg: G.GeneGraph, E_mofa: np.ndarray, seeds=(0, 1, 2, 3, 4)) -
     for name, (E, r) in (("imputed embedding (current map)", (E_imp, rows)),
                          ("MOFA+ factors (missing left missing)", (E_mofa, np.arange(gg.n)))):
         for seed in seeds:
-            part = CA.consensus_partition(np.asarray(E, float), seed=seed)
+            part = CA.consensus_partition(np.asarray(E, float), seed=seed)[0]   # (partition, confidence, cohesion)
             full = np.full(gg.n, -1)
             full[r] = part
             mean_f1, per, largest = IB.score_partition(full, labels, gg.dev, gg.fin)
