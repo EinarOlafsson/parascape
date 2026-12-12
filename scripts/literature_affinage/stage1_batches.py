@@ -11,6 +11,8 @@ picked for one gene was read without the well-studied genes it also names: ROP18
 GRA2 had more than 20 papers each and were missing from 976 gene-paper pairs in 564 papers that
 had been read (the readers reported 214 of these as "unlisted protein" doubts, 2026-11-24).
 
+`--skip-pairs` (item 138) drops gene-paper pairs from the lists, and papers left with no gene.
+
 `--supplement` writes `supp_<n>.json` batches for papers that already have findings, listing
 only the genes the first pass left out; `already_read` names the genes read before, for context.
 
@@ -66,6 +68,8 @@ def main(argv=None) -> int:
                     help="write supp_<n>.json for genes the first pass did not list")
     ap.add_argument("--incremental", action="store_true",
                     help="write inc_<n>.json for papers and genes no batch has listed")
+    ap.add_argument("--skip-pairs", help="parquet of (gene_id, pmid) pairs already read elsewhere (P. berghei arm: "
+                    "read in the Pf arm with the gene's ortholog); those pairs are not listed")
     ap.add_argument("--stage0", help="Stage 0 folder (gene_papers, abstracts); default --work")
     args = ap.parse_args(argv)
     if args.supplement and args.incremental:
@@ -92,6 +96,12 @@ def main(argv=None) -> int:
                 listed.setdefault(it["pmid"], set()).update(g["gene_id"] for g in it["genes"])
                 papers.setdefault(it["pmid"], it)
     named = named_in_abstract(pd.read_parquet(args.mentions), papers)
+    if args.skip_pairs:
+        sk = pd.read_parquet(args.skip_pairs).astype(str)
+        sk = set(zip(sk.gene_id, sk.pmid))
+        gp = gp[[(g, p) not in sk for g, p in zip(gp.gene_id, gp.pmid)]]
+        named = named[[(g, p) not in sk for g, p in zip(named.gene_id, named.pmid)]]
+        papers = {p: r for p, r in papers.items() if p in set(gp.pmid)}
     genes = gene_lists(gp, named, papers)
     out.mkdir(exist_ok=True); (work / "findings").mkdir(exist_ok=True)
 
