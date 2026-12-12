@@ -32,6 +32,8 @@ import os
 import numpy as np
 import pandas as pd
 
+from . import plasmogem_labels as PG
+
 OBSERVED = "observed"
 COPIED = "copied by orthology"
 PAPERS = "read from papers"
@@ -185,6 +187,30 @@ ENTRIES: dict = {
               "experiment on the Toxoplasma protein."),
         left_out="nothing (GO annotations are not features)"),
 }
+
+# The PlasmoGEM life-cycle labels (item 138, 2026-12-12). Eight steps of one resource, built by one
+# rule, so they are written as one loop rather than eight hand-copied blocks that could drift apart:
+# what differs between them is the step, the dataset it was measured in and the classes it can hold.
+# Every one is COPIED BY ORTHOLOGY -- the phenotype was measured in *P. berghei*, and on a Toxoplasma
+# or a falciparum gene it is a claim about the orthologue (`parascape.plasmogem_labels`).
+for _step in PG.STEPS:
+    ENTRIES[PG.label_name(_step.key)] = dict(
+        evidence=COPIED, sources=(_step.dataset,),
+        column=f"parascape/data/plasmogem_labels/plasmogem_lifecycle_labels.parquet "
+               f"(step {_step.key!r}) -> pgem_label_{_step.key}",
+        made=(f"PlasmoGEM barcoded knockout phenotype of {_step.measures}, carried onto the gene from its "
+              "ONE-TO-ONE P. berghei orthologue (OrthoMCL 6.21 orthogroups; a group with paralogues on "
+              "either side names no single orthologue and transfers nothing). Classes: `essential` (the "
+              "knockout cannot be made, or the step is lost), `dispensable` (lost at no measured cost) and, "
+              "for the blood stage alone, `slow` (the only step that measures a growth rate). The screen "
+              "declining to answer -- 'Insufficient data', 'No power', 'No data' -- is left UNLABELLED, "
+              "never read as 'not reduced'. Distance class and weight of the transfer are recorded on every "
+              "row (rodent-infecting Plasmodium 0.4 onto P. falciparum, outside Plasmodium 0.2 onto "
+              "T. gondii; item 134) and applied nowhere."),
+        left_out=("nothing in this organism is built from PlasmoGEM; for P. falciparum the eight PlasmoGEM "
+                  "conditions of the fitness matrix (`fitness_inference.PB_CONDITIONS`) are the same "
+                  "measurement and must be left out"))
+del _step
 
 # Sources that are not datasets of the node table are described here (KEGG, orthoLOPIT, the GO files; STRING and CORUM
 # joined the dataset registry for release 0.0.14.0).

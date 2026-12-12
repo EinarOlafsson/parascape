@@ -27,7 +27,11 @@ Two things the first version did not do:
   one, and the rates are reported for `direct` and `orthology` rows separately, because a label
   transferred from another species is a weaker claim about this one.
 
-    python compare_hyperlopit.py WORK_FOLDER NODES_PARQUET [toxo|pf]
+    python compare_hyperlopit.py WORK_FOLDER NODES_PARQUET [toxo|pf|pb]
+
+The rodent arm takes a node table of PBANKA genes carrying `lopit_pf_location` of their one-to-one
+*P. falciparum* orthologue (`scripts/literature_affinage/make_pb_lopit_nodes.py`), because
+*P. berghei* has no hyperLOPIT map.
 """
 from __future__ import annotations
 
@@ -62,7 +66,21 @@ ORIGIN_PF = {"knob": {"erythrocyte membrane", "Maurer's cleft"},
              "nucleolus": {"nucleus", "nucleo-cytoplasm"},
              "cytostome": {"plasma membrane"}}
 
-ORIGIN_BY_ORGANISM = {"toxo": ORIGIN, "pf": ORIGIN_PF}
+#: The rodent-malaria arm has no map of its own: the nearest is the *P. falciparum* schizont map,
+#: reached through the one-to-one orthologue (`scripts/literature_affinage/stage5_orthologues_pb.py`
+#: writes the pairs). So the falciparum rules apply, plus the places a BLOOD-STAGE map can have no
+#: niche for: the liver stage and the mosquito stages. A liver-stage protein found at the hepatocyte
+#: vacuole membrane is the same kind of claim as a blood-stage one at the PVM, and the sporozoite
+#: surface is that stage's plasma membrane; the ookinete crystalloid and micropyle have no
+#: counterpart at all and are left to disagree, as the food vacuole is on the falciparum arm.
+ORIGIN_PB = dict(ORIGIN_PF)
+ORIGIN_PB.update({"hepatocyte PVM": {"PVM"}, "hepatocyte PVM (liver-stage PVM)": {"PVM"},
+                  "hepatocyte cytosol": {"erythrocyte membrane", "Maurer's cleft"},
+                  "sporozoite surface": {"plasma membrane"},
+                  "subpellicular microtubules": {"inner membrane complex"},
+                  "apical complex of the sporozoite or ookinete": {"rhoptries", "micronemes"}})
+
+ORIGIN_BY_ORGANISM = {"toxo": ORIGIN, "pf": ORIGIN_PF, "pb": ORIGIN_PB}
 
 
 def coarse(label: str) -> str:
@@ -110,7 +128,7 @@ ORGANELLE_PF = {"nucleus - histones": "nucleus", "nucleolus": "nucleus",
                 "19S proteasome": "cytosol", "20S proteasome": "cytosol",
                 "knob": "erythrocyte membrane", "erythrocyte surface": "erythrocyte membrane"}
 
-ORGANELLE_BY_ORGANISM = {"toxo": ORGANELLE, "pf": ORGANELLE_PF}
+ORGANELLE_BY_ORGANISM = {"toxo": ORGANELLE, "pf": ORGANELLE_PF, "pb": ORGANELLE_PF}
 
 
 def same_organelle(lit: str, lopit: str, organism: str = "toxo") -> bool:
@@ -218,6 +236,7 @@ def main(argv=None) -> int:
     # Each arm keeps its own hyperLOPIT column: `compartment` is the Barylyuk Toxoplasma map,
     # `lopit_pf_location` the falciparum schizont map.
     column = "compartment" if organism == "toxo" else "lopit_pf_location"
+    # the pb arm uses the falciparum map's column too, carried onto PBANKA ids before this is called
     nodes = pd.read_parquet(args[1], columns=["gene_id", column])
     labels = pd.read_parquet(work / "tables" / "literature_gene_labels.parquet")
     keep = ["gene_id", "lit_compartment"] + [c for c in ("lit_evidence_type",) if c in labels]

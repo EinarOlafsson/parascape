@@ -73,6 +73,18 @@ _PLACE = {
     "ribosome_rnp": {"cytosol"}, "cytoskeleton": {"cytoskeleton"},
     # vacuoles
     "food vacuole": {"vacuole"}, "cytostome": {"vacuole"}, "residual body": {"residual body"},
+    # the rodent-malaria arm (item 138): the mosquito and liver stages have places the blood-stage
+    # maps have no niche for. The sporozoite surface is that stage's own plasma membrane; the
+    # hepatocyte and its vacuole membrane are the liver-stage counterpart of the host cell and the
+    # PVM; the ookinete crystalloid and micropyle are organelles of that stage alone, so they map to
+    # themselves and agree only with the same name.
+    "sporozoite surface": {"plasma membrane"}, "subpellicular microtubules": {"cytoskeleton"},
+    "hepatocyte pvm": {"secreted", "dense granules", "rhoptries"},
+    "hepatocyte pvm (liver-stage pvm)": {"secreted", "dense granules", "rhoptries"},
+    "hepatocyte cytosol": {"secreted", "dense granules", "rhoptries"},
+    "apical complex of the sporozoite or ookinete": {"apical", "micronemes", "rhoptries"},
+    "crystalloid": {"crystalloid"},
+    "micropyle or crystalloid of the ookinete": {"crystalloid", "apical"},
 }
 
 

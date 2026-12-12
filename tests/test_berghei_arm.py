@@ -75,7 +75,13 @@ def test_every_berghei_dataset_names_its_screen_and_the_columns_it_produces():
     columns = set(BERGHEI_SPACE.targets) | set(BERGHEI_SPACE.numbers)
     produced = set()
     for d in native:
-        assert d.pmid and d.citation and d.columns, d.key
+        assert d.columns, d.key
+        if d.level == "reference" and d.kind == "literature":
+            # The rodent-malaria literature arm (item 138) is read from hundreds of papers, so it
+            # names its corpus and the service it was fetched from instead of one pmid.
+            assert d.accession and d.url, d.key
+            continue
+        assert d.pmid and d.citation, d.key
         produced |= set(d.columns)
     assert columns <= produced, sorted(columns - produced)
 

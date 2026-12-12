@@ -25,6 +25,17 @@ audit.py. Outputs in <work>/tables/:
 
 Every finding carries its context and an `evidence_type`:
 
+THE RODENT-MALARIA ARM (`pb`, item 138, 2026-12-12; Einar: "Most studies are on berghei right?").
+The reference is *P. berghei* ANKA, the strain of the reference genome: ANKA is `direct`, a clone or
+reporter line of ANKA (ANKA 2.34, 507, 820, cl15cy1) is `orthology` at 0.95, any other berghei line
+(NK65, K173) at 0.9, and a finding naming no line is `unspecified` -- the same rule as the other two
+arms. The species classes are read FROM berghei, so they are not the falciparum ones renamed: the
+other rodent parasites (*yoelii*, *chabaudi*, *vinckei*) share its subgenus Vinckeia and are the
+closest other species at 0.8, the primate-infecting species (*falciparum*, *vivax*, *knowlesi*) are
+0.6, and anything outside the genus is 0.2. Einar, 2026-12-12: an experiment on another species'
+orthologue is a FINDING with that species, not a doubt, which is why 72 *P. yoelii* and 33
+*P. falciparum* findings are in this table rather than in the doubts file.
+
 - `direct`: measured in the reference STRAIN of the reference species: 3D7 for *P. falciparum*, ME49
   for *T. gondii* (Einar, 2026-12-11: "every strain separate"; until then every falciparum lab line
   was direct). Another line of the same species (NF54, Dd2, HB3, field isolates; RH, PRU, VEG) is
@@ -111,7 +122,7 @@ SOURCE_GROUP = "literature_affinage"
 PLACE_KINDS = ("localisation", "host_facing")
 
 #: The reference species of each arm: a finding measured in it is `direct`.
-REFERENCE_SPECIES = {"toxo": "T. gondii", "pf": "P. falciparum"}
+REFERENCE_SPECIES = {"toxo": "T. gondii", "pf": "P. falciparum", "pb": "P. berghei"}
 
 #: Context fields written as "" or absent by a reader. "unspecified" is said out loud rather than
 #: left blank, so a reader of the table cannot mistake an unrecorded strain for a stated one.
@@ -137,6 +148,12 @@ DIRECT, ORTHOLOGY = "direct", "orthology"
 SAME, SUBGENUS, PRIMATE, RODENT, OUTSIDE, UNKNOWN_DISTANCE = (
     "same species", "same subgenus (Laverania)", "other primate-infecting Plasmodium",
     "rodent-infecting Plasmodium", "outside Plasmodium", "unknown")
+#: The same ordered classes read from *P. berghei*, whose own subgenus is Vinckeia: there the other
+#: rodent parasites (*yoelii*, *chabaudi*, *vinckei*) are the CLOSEST relatives and the
+#: primate-infecting species, *falciparum* among them, are the next class out. The class ORDER is the
+#: phylogeny of the same papers as above (Laverania whole genomes, Otto et al. Nat Microbiol 2018;
+#: lineage divergence times PMID 21118608); only the order is claimed, as on the other arms.
+SUBGENUS_PB = "same subgenus (Vinckeia, other rodent malaria)"
 
 #: The classes, in order, per arm. A species not named here falls to `UNKNOWN_DISTANCE`, which is
 #: treated as the most cautious case and never as the most favourable one.
@@ -155,14 +172,23 @@ DISTANCE_CLASSES = {
              (RODENT, ()),
              (OUTSIDE, ("eimeria", "cryptosporidium", "plasmodium", "falciparum", "berghei",
                         "babesia", "theileria")),),
+    # The rodent-malaria arm, read from *P. berghei*: its own subgenus first, then the
+    # primate-infecting Plasmodium, then anything outside the genus. There is no `RODENT` class here,
+    # because the rodent parasites ARE the closest class.
+    "pb": ((SUBGENUS_PB, ("yoelii", "chabaudi", "vinckei")),
+           (PRIMATE, ("falciparum", "vivax", "knowlesi", "cynomolgi", "malariae", "ovale", "coatneyi",
+                      "inui", "fragile", "simiovale", "brasilianum", "simium", "gonderi", "reichenowi",
+                      "praefalciparum", "gaboni")),
+           (OUTSIDE, ("gallinaceum", "relictum", "juxtanucleare", "gondii", "neospora", "hammondia",
+                      "eimeria", "sarcocystis", "cryptosporidium", "babesia", "theileria")),),
 }
 
 #: The weight each class carries, recorded and used NOWHERE by default (Einar, 2026-12-10: record it,
 #: the benchmark decides). The steps are equal because nothing published justifies unequal ones: this
 #: is an ordering, not a calibration, and a consumer that needs a calibrated weight should fit one
 #: against held-out agreement rather than read these numbers as such.
-ORTHOLOGY_WEIGHT = {SAME: 1.0, SUBGENUS: 0.8, PRIMATE: 0.6, RODENT: 0.4, OUTSIDE: 0.2,
-                    UNKNOWN_DISTANCE: 0.2}
+ORTHOLOGY_WEIGHT = {SAME: 1.0, SUBGENUS: 0.8, SUBGENUS_PB: 0.8, PRIMATE: 0.6, RODENT: 0.4,
+                    OUTSIDE: 0.2, UNKNOWN_DISTANCE: 0.2}
 
 #: Toxoplasma strain classes (module docstring): within the species, so all above the 0.8 of the
 #: closest other genus. Ordered, not calibrated, like the species classes.
@@ -210,6 +236,33 @@ def pf_strain_class(strains: list[str]) -> str:
     classes = [PF_SAME_STRAIN if s == PF_REFERENCE_STRAIN else PF_PARENT if s == PF_PARENT_STRAIN
                else PF_OTHER_LINE for s in strains]
     return max(classes, key=PF_STRAIN_ORDER.index)
+
+
+#: *P. berghei* lines, by the same rule as the falciparum ones (Einar, 2026-12-11: "every strain
+#: separate"). The reference genome is ANKA, so ANKA and its reporter clones (ANKA 2.34, 2.33,
+#: cl15cy1, 507, 820, and the fluorescent lines built on them) are the closest: a clone of the
+#: reference line, 0.95. Every other line -- NK65, K173, SP11, a line of another rodent species'
+#: own naming -- is one class further out at 0.9, and they are not ordered among themselves, because
+#: no published distance to ANKA is agreed for them. All of these are within the species and so
+#: closer than the 0.8 of the nearest other species.
+PB_REFERENCE_STRAIN = "ANKA"
+PB_SAME_STRAIN, PB_REFERENCE_CLONE, PB_OTHER_LINE, PB_STRAIN_UNKNOWN = (
+    "same line (ANKA reference)", "clone or reporter line of ANKA",
+    "other P. berghei line", "P. berghei, line not stated")
+ORTHOLOGY_WEIGHT.update({PB_SAME_STRAIN: 1.0, PB_REFERENCE_CLONE: 0.95, PB_OTHER_LINE: 0.9,
+                         PB_STRAIN_UNKNOWN: 0.9})
+PB_STRAIN_ORDER = (PB_SAME_STRAIN, PB_REFERENCE_CLONE, PB_OTHER_LINE, PB_STRAIN_UNKNOWN)
+#: Names the readers and the Methods use for a clone or reporter line OF ANKA.
+PB_ANKA_CLONES = ("ANKA 507", "ANKA 820", "ANKA 2.34", "ANKA 2.33", "ANKA cl15cy1")
+
+
+def pb_strain_class(strains: list[str]) -> str:
+    """The distance class of a *P. berghei* line set: its farthest member's."""
+    if not strains:
+        return PB_STRAIN_UNKNOWN
+    classes = [PB_SAME_STRAIN if s == PB_REFERENCE_STRAIN
+               else PB_REFERENCE_CLONE if s in PB_ANKA_CLONES else PB_OTHER_LINE for s in strains]
+    return max(classes, key=PB_STRAIN_ORDER.index)
 
 
 def _split(value) -> list[str]:
@@ -296,7 +349,9 @@ def distance_class(species: str, organism: str) -> str:
 
 #: Pairs of PubMed records that carry the SAME abstract. The same gene, kind and finding read from
 #: both is one finding with two sources.
-DUPLICATE_ABSTRACTS = (("41256475", "41309594"), ("41415367", "42144948"))
+DUPLICATE_ABSTRACTS = (("41256475", "41309594"), ("41415367", "42144948"),
+                       # the rodent-malaria corpus: one abstract published as two records
+                       ("25091419", "25097910"))
 
 
 def context(r: dict, organism: str, paper: dict | None = None) -> dict:
@@ -314,7 +369,7 @@ def context(r: dict, organism: str, paper: dict | None = None) -> dict:
     if not raw:
         # The Toxoplasma readers never wrote a species: the whole corpus is T. gondii.
         species, evidence = (reference, DIRECT) if organism == "toxo" else (UNSPECIFIED, "unspecified")
-    elif raw.lower() in {"3d7", "nf54"}:
+    elif raw.lower() in {"3d7", "nf54", "anka"}:
         # A strain written in the species field: still the reference species.
         species, evidence = reference, DIRECT
         if strain == UNSPECIFIED:
@@ -340,6 +395,12 @@ def context(r: dict, organism: str, paper: dict | None = None) -> dict:
         # Cross-strain is orthology for Toxoplasma (Einar, 2026-12-11), ranked by lineage.
         distance = strain_class(_split(strain))
         evidence = DIRECT if distance == SAME_STRAIN else "unspecified" if distance == STRAIN_UNKNOWN else ORTHOLOGY
+    elif organism == "pb" and species == reference:
+        # And for berghei lines: ANKA is the reference genome, its reporter clones 0.95, any other
+        # line 0.9, and a finding naming no line cannot be called a measurement in the reference.
+        distance = pb_strain_class(_split(strain))
+        evidence = DIRECT if distance == PB_SAME_STRAIN else "unspecified" if distance == PB_STRAIN_UNKNOWN \
+            else ORTHOLOGY
     elif organism == "pf" and species == reference:
         # The same for falciparum lines (Einar, 2026-12-11: "every strain separate"). A falciparum
         # sequence carried in another species (a transgenic line) keeps the species rule above.
@@ -514,7 +575,7 @@ def main(argv=None) -> int:
     """Write the five tables and print their sizes."""
     args = sys.argv[1:] if argv is None else argv
     if not 1 <= len(args) <= 2:
-        raise SystemExit("usage: stage3_tables.py WORK_FOLDER [toxo|pf]")
+        raise SystemExit("usage: stage3_tables.py WORK_FOLDER [toxo|pf|pb]")
     work = Path(args[0]); organism = args[1] if len(args) > 1 else "toxo"
     out = work / "tables"; out.mkdir(exist_ok=True)
     F, D = load(work, organism)

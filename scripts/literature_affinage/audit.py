@@ -40,8 +40,17 @@ PF_COMPARTMENTS = {"", "nucleus 1", "nucleus 2", "nucleus - histones", "nucleo-c
                    "host erythrocyte cytosol", "knob", "erythrocyte surface", "crystalloid",
                    "osmiophilic bodies", "cytostome"}
 
+#: the rodent-malaria run (READING_RULES_PB.md): the falciparum schizont niches, which are the nearest
+#: map a *P. berghei* orthologue has, plus the places that map has no niche for because its niches are
+#: of the blood stage -- the liver stage and the mosquito stages have their own (the hepatocyte and its
+#: vacuole membrane, the sporozoite surface, the ookinete crystalloid and micropyle).
+PB_COMPARTMENTS = PF_COMPARTMENTS | {
+    "subpellicular microtubules", "sporozoite surface", "hepatocyte cytosol",
+    "hepatocyte PVM", "hepatocyte PVM (liver-stage PVM)",
+    "apical complex of the sporozoite or ookinete", "micropyle or crystalloid of the ookinete"}
+
 #: a work folder's organism decides the compartment vocabulary; nothing else in the checks differs.
-COMPARTMENTS_BY_ORGANISM = {"toxo": COMPARTMENTS, "pf": PF_COMPARTMENTS}
+COMPARTMENTS_BY_ORGANISM = {"toxo": COMPARTMENTS, "pf": PF_COMPARTMENTS, "pb": PB_COMPARTMENTS}
 
 
 def findings_files(work: Path) -> list:

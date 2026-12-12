@@ -6,13 +6,24 @@ shows by a direct experiment, for a protein that the abstract itself names, were
 checks with no model then screened the result. The scripts, rules and checks are in
 `scripts/literature_affinage/`.
 
-Two arms, one implementation. The Toxoplasma run of 2026-11-24 (2,963 abstracts) was extended on
-2026-12-10 with the papers published since, and the same machinery was run over the *Plasmodium
+Three arms, one implementation. The Toxoplasma run of 2026-11-24 (2,963 abstracts) was extended on
+2026-12-10 with the papers published since; the same machinery was run over the *Plasmodium
 falciparum* literature with that organism's compartments, gene names and reading rules
-(`READING_RULES_PF.md`). The tables have the same columns on both arms and differ only in their
-folder, so a caller names an organism rather than a path.
+(`READING_RULES_PF.md`); and on 2026-12-12 over the rodent-malaria literature -- *P. berghei*,
+*P. yoelii*, *P. chabaudi* -- keyed to PBANKA genes (`READING_RULES_PB.md`, Einar: "Most studies are
+on berghei right?"). The tables have the same columns on every arm and differ only in their folder,
+so a caller names an organism rather than a path.
 
-The five tables per arm (`data/literature_affinage/`, `data/literature_affinage_pf/`):
+On the rodent arm the reference is *P. berghei* ANKA, the strain of the reference genome: a finding
+measured in ANKA is `direct`, a clone or reporter line of ANKA is `orthology` at 0.95 and any other
+berghei line at 0.9, another rodent-malaria species (*yoelii*, *chabaudi*) is the closest OTHER
+species class -- berghei shares the subgenus Vinckeia with them, so they sit where the Laverania sit
+for falciparum, at 0.8 -- and the primate parasites, *falciparum* among them, are 0.6
+(`scripts/literature_affinage/stage3_tables.py`). `parascape.berghei` carries these labels, and the
+PlasmoGEM phenotypes of `parascape.plasmogem_labels`, onto the Toxoplasma and falciparum orthologues.
+
+The five tables per arm (`data/literature_affinage/`, `data/literature_affinage_pf/`,
+`data/literature_affinage_pb/`):
 
 - `literature_findings.parquet`: one row per finding, with its paper, method, method tier and
   context (species, strain, stage, evidence type);
@@ -83,7 +94,8 @@ DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 #: would put PF3D7 and TGME49 rows in one table whose gene ids cannot collide but whose compartment
 #: vocabularies are different, and a reader could not tell which map a compartment belongs to.
 ROOTS = {organisms.TOXOPLASMA: os.path.join(DATA, "literature_affinage"),
-         organisms.FALCIPARUM: os.path.join(DATA, "literature_affinage_pf")}
+         organisms.FALCIPARUM: os.path.join(DATA, "literature_affinage_pf"),
+         organisms.BERGHEI: os.path.join(DATA, "literature_affinage_pb")}
 
 HERE = ROOTS[organisms.TOXOPLASMA]
 SOURCE_GROUP = "literature_affinage"

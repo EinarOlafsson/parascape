@@ -21,7 +21,7 @@ Nothing is interpreted here: `stage4_context_extract.py` reads the cache. Every 
 stage resumes where it stopped. NCBI: tool `parascape-literature`, no e-mail and no key, at most
 3 requests a second (one every 0.36 s here). Europe PMC and PRIDE get the same pacing.
 
-usage: stage4_context_fetch.py WORK_FOLDER [toxo|pf] [--done MARKER]
+usage: stage4_context_fetch.py WORK_FOLDER [toxo|pf|pb] [--done MARKER]
 """
 from __future__ import annotations
 
@@ -45,7 +45,8 @@ DELAY = 0.36                                     # under 3 requests a second
 EPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest/{pmcid}/fullTextXML"
 BIOC = "https://www.ncbi.nlm.nih.gov/research/bionlp/RESTful/pmcoa.cgi/BioC_json/{pmcid}/unicode"
 PRIDE = "https://www.ebi.ac.uk/pride/ws/archive/v2/search/projects?keyword={kw}&pageSize=100&page={page}"
-PRIDE_KEYWORDS = {"toxo": ("Toxoplasma",), "pf": ("Plasmodium", "malaria")}
+PRIDE_KEYWORDS = {"toxo": ("Toxoplasma",), "pf": ("Plasmodium", "malaria"),
+                  "pb": ("Plasmodium", "malaria")}
 LINK_DBS = ("gds", "sra", "bioproject", "biosample")
 #: A project or series links to many samples, which almost always share their parasite attributes;
 #: the first ones are enough to read the strain and stage from, and keep the run polite.
@@ -300,7 +301,7 @@ def pride_project(acc: str, cache: Path) -> None:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("work"); ap.add_argument("organism", choices=("toxo", "pf"))
+    ap.add_argument("work"); ap.add_argument("organism", choices=("toxo", "pf", "pb"))
     ap.add_argument("--done", help="marker file written when the stage finishes")
     ap.add_argument("--limit", type=int, default=0, help="first N papers only (a pilot)")
     a = ap.parse_args(argv)

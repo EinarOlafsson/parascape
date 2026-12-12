@@ -127,9 +127,36 @@ PF_STRAINS = [
     ("A1-H.1", "P. knowlesi", _B + r"A1-?H\.?1" + _E, False),
     ("Sal-1", "P. vivax", _B + r"Sal(?:vador)?-?\s?I?1?" + r"(?=\s+(?:strain|isolate|line))", False),
 ]
+#: The rodent-malaria lines, for the *P. berghei* arm. ANKA is the reference genome and the lines
+#: built on it are named as clones of it ("ANKA 507", "ANKA 2.34"), so each clone is its own entry
+#: and `stage3_tables.pb_strain_class` ranks them one class below bare ANKA. The *falciparum* and
+#: other primate lines are kept at the end, because this corpus also carries experiments on the
+#: falciparum orthologue and those are findings here (Einar, 2026-12-12).
+PB = "P. berghei"
+PB_STRAINS = [
+    ("ANKA 507", PB, _B + r"(?:Pb)?ANKA[ _-]?507" + _E, False),
+    ("ANKA 820", PB, _B + r"(?:Pb)?ANKA[ _-]?820" + _E, False),
+    ("ANKA 2.34", PB, _B + r"(?:Pb)?ANKA[ _-]?2\.34" + _E, False),
+    ("ANKA 2.33", PB, _B + r"(?:Pb)?ANKA[ _-]?2\.33" + _E, False),
+    ("ANKA cl15cy1", PB, _B + r"(?:Pb)?ANKA[ _-]?cl ?15 ?cy ?1" + _E, False),
+    ("ANKA", PB, _B + r"(?:Pb)?ANKA(?![ _-]?(?:507|820|2\.3[34]|cl))" + _E, False),
+    ("NK65", PB, _B + r"NK ?65" + _E, False),
+    ("K173", PB, _B + r"K ?173" + _E, False),
+    ("SP11", PB, _B + r"SP ?11" + _E, True),
+    ("17XNL", "P. yoelii", _B + r"(?:Py)?17X(?:NL)?(?:\s?\(?NL\)?)?(?=[^A-Za-z0-9]|$)", False),
+    ("17XL", "P. yoelii", _B + r"(?:Py)?17XL" + _E, False),
+    ("YM", "P. yoelii", _B + r"YM" + _E, True),
+    ("AS", "P. chabaudi", _B + r"AS" + _E + r"(?=\s+(?:strain|clone|parasites|line))", False),
+    ("AJ", "P. chabaudi", _B + r"AJ" + _E + r"(?=\s+(?:strain|clone|parasites|line))", False),
+    ("CB", "P. chabaudi", _B + r"CB" + _E + r"(?=\s+(?:strain|clone|parasites|line))", False),
+    ("3D7", PF, _B + r"3D7(?:A|-?iGP|-?E5)?(?=[^A-Za-z0-9]|$|[Δ∆])", False),
+    ("NF54", PF, _B + r"NF54(?:attB|-?iGP|/iGP)?(?=[^A-Za-z0-9]|$|[Δ∆])", False),
+    ("Dd2", PF, _B + r"Dd2" + _E, False),
+    ("A1-H.1", "P. knowlesi", _B + r"A1-?H\.?1" + _E, False),
+]
 #: The strains each organism's text is searched for. Plasmodium names are not searched in the
 #: Toxoplasma text ("RH5", "K1") and the other way round.
-VOCAB = {"toxo": TOXO_STRAINS, "pf": PF_STRAINS}
+VOCAB = {"toxo": TOXO_STRAINS, "pf": PF_STRAINS, "pb": PB_STRAINS}
 
 SPECIES_PATTERNS = {
     "toxo": [(TG, r"\b(?:T\.|Toxoplasma)\s*gondii\b"), ("N. caninum", r"\b(?:N\.|Neospora)\s*caninum\b"),
@@ -141,6 +168,8 @@ SPECIES_PATTERNS = {
            ("P. cynomolgi", r"\b(?:P\.|Plasmodium)\s*cynomolgi\b"),
            ("T. gondii", r"\b(?:T\.|Toxoplasma)\s*gondii\b")],
 }
+#: The rodent-malaria arm reads the same species names; the reference is P. berghei.
+SPECIES_PATTERNS["pb"] = SPECIES_PATTERNS["pf"]
 
 STAGES = {
     "toxo": [("tachyzoite", r"tachyzoites?"), ("bradyzoite", r"bradyzoites?|tissue cysts?|in vitro cysts?"),
@@ -152,6 +181,9 @@ STAGES = {
            ("oocyst", r"oocysts?"), ("sporozoite", r"sporozoites?"),
            ("liver stage", r"liver[- ]stages?|exo-?erythrocytic|hepatocytes? infect|EEFs?\b")],
 }
+#: The rodent life cycle has the same stages the falciparum patterns name, plus the zygote and the
+#: merosome, which only the rodent literature measures.
+STAGES["pb"] = STAGES["pf"] + [("zygote", r"zygotes?"), ("merosome", r"merosomes?")]
 #: Deposit fields that say a stage.
 STAGE_KEYS = re.compile(r"stage|dev|life|cell.?type|source|sample.?type|tissue|title|characteristics|description|protocol", re.I)
 STRAIN_KEYS = re.compile(r"strain|isolate|genotype|background|parasite|line|organism|source|characteristics|title", re.I)
@@ -410,8 +442,8 @@ def paper_contexts(work: Path, organism: str) -> pd.DataFrame:
 
 def main(argv=None) -> int:
     args = sys.argv[1:] if argv is None else argv
-    if len(args) != 2 or args[1] not in ("toxo", "pf"):
-        raise SystemExit("usage: stage4_context_extract.py WORK_FOLDER toxo|pf")
+    if len(args) != 2 or args[1] not in ("toxo", "pf", "pb"):
+        raise SystemExit("usage: stage4_context_extract.py WORK_FOLDER toxo|pf|pb")
     work, organism = Path(args[0]), args[1]
     P = paper_contexts(work, organism)
     P.to_parquet(work / "tables" / "paper_contexts.parquet", index=False)

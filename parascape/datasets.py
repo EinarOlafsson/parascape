@@ -215,7 +215,8 @@ OOCYST_ITRAQ_COLUMNS = (
 #: next data release. Rewriting `parascape/data/nodes.parquet` between releases broke the frozen
 #: functional benchmarks bound to its bytes and its column manifest (2026-11-25), so the table is
 #: rebuilt at a release and nowhere else. Key -> the release that ships the columns.
-JOINED_AT_NEXT_RELEASE = {"rip_merip_enrichment": "0.0.17.0", "pulldown_reprocessed": "0.0.14.0", "literature_affinage": "0.0.14.0", "literature_affinage_pf": "0.0.17.0", "ms_uniform_research": "0.0.14.0",
+JOINED_AT_NEXT_RELEASE = {"rip_merip_enrichment": "0.0.17.0", "literature_affinage_pb": "0.0.17.0",
+                          "plasmogem_lifecycle_labels": "0.0.17.0", "plasmogem_lifecycle_labels_pf": "0.0.17.0", "pulldown_reprocessed": "0.0.14.0", "literature_affinage": "0.0.14.0", "literature_affinage_pf": "0.0.17.0", "ms_uniform_research": "0.0.14.0",
                           "string_tgon_measured": "0.0.14.0",
                           "string_tgon_transferred": "0.0.14.0", "corum_human_by_orthology": "0.0.14.0",
                           "chromatin_atac_promoter": "0.0.16.0", "chromatin_histone_promoter": "0.0.16.0"}
@@ -1650,6 +1651,101 @@ REGISTRY = [
                  "literature co-mention and attention columns, so those must never be used to "
                  "score them.",
             organism=organisms.FALCIPARUM),
+    Dataset("literature_affinage_pb", "Experimental findings read from single-gene papers (rodent malaria)",
+            "reference", "literature",
+            "Per gene: the compartment shown by experiment, whether it is shown to act on the host, "
+            "and how many papers report location, phenotype, activity, partners, complexes and structure",
+            ("lit_compartment", "lit_host_facing", "lit_n_papers", "lit_n_localisation", "lit_n_phenotype",
+             "lit_n_activity", "lit_n_partner", "lit_n_complex", "lit_n_host_facing", "lit_n_structure",
+             "lit_evidence_type", "lit_species", "lit_strains", "lit_stages", "lit_n_direct",
+             "lit_n_orthology", "lit_n_contexts", "lit_source_species", "lit_phylo_distance",
+             "lit_orthology_weight"),
+            "251 genes, 323 papers", accession="PubMed abstracts via NCBI E-utilities",
+            url="https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi",
+            path="parascape/data/literature_affinage_pb/literature_gene_labels.parquet",
+            note="READ, not deposited, 2026-12-12 (Einar: 'why do you compare to p.f. Most studies are on "
+                 "berghei right?'): the same run as the other two arms over the RODENT-MALARIA "
+                 "literature -- P. berghei, P. yoelii, P. chabaudi -- with its own reading rules "
+                 "(scripts/literature_affinage/READING_RULES_PB.md). The corpus is the whole PubMed "
+                 "result for the three species (8,258 papers); 689 of them name a PBANKA gene, and the "
+                 "130 gene-paper pairs already read on the falciparum arm were skipped, leaving 601 "
+                 "papers read in 10 batches. 623 findings, 251 genes, 323 papers; 101 genes get a "
+                 "compartment, 21 are shown acting on the host, 36 partner pairs, 91 doubts. The "
+                 "compartments are the 24 falciparum schizont hyperLOPIT niches plus the places a "
+                 "blood-stage map has no niche for -- the hepatocyte and its vacuole membrane, the "
+                 "sporozoite surface, the ookinete crystalloid and micropyle. EVERY finding carries its "
+                 "context (item 134): species, strain and life-cycle stage, the strain read from the "
+                 "deposits linked to the paper (22 papers) or the Methods of its PMC full text (135); "
+                 "166 papers state none. The reference is ANKA, the strain of the reference genome: 274 "
+                 "findings are direct, 34 come from a clone or reporter line of ANKA (weight 0.95) and "
+                 "13 from another berghei line (0.9), 78 from another rodent-malaria species -- which "
+                 "share the subgenus Vinckeia with berghei and are therefore the CLOSEST other species, "
+                 "0.8, not the 0.4 the falciparum arm gives them -- 38 from a primate-infecting "
+                 "Plasmodium (0.6) and 2 from Toxoplasma (0.2); 184 findings name no line. Einar, "
+                 "2026-12-12: an experiment on another species orthologue is a finding with that "
+                 "species, not a doubt. P. berghei has no hyperLOPIT map, so the agreement check of the "
+                 "other arms runs against the falciparum schizont map through the one-to-one "
+                 "orthologue: 59.3 % of the 27 genes both place agree at the organelle level against "
+                 "10.8 % with the labels shuffled (63.2 % of 19 for the findings measured in ANKA). "
+                 "`pbanka_orthologues.parquet` beside the tables holds the mapping to PF3D7 and TGME49 "
+                 "(OrthoMCL release 6.21 groups file; the PlasmoDB ortholog tables need a login since "
+                 "VEuPathDB release 71, so they were not used): 2,217 one-to-one pairs with T. gondii "
+                 "and 3,640 with P. falciparum.", organism="Pb"),
+    # The PlasmoGEM screens above are measurements; these are the LABELS built from them (item 138,
+    # step 2) -- one three-class call per life-cycle step, carried onto the Toxoplasma and falciparum
+    # one-to-one orthologues. Both records point at the same long table, which also holds the native
+    # berghei rows; `parascape.plasmogem_labels` holds the rules and `scripts/labels/
+    # build_plasmogem_labels.py` writes it.
+    Dataset("plasmogem_lifecycle_labels", "PlasmoGEM life-cycle knockout phenotypes (copied by orthology)",
+            "reference", "orthology",
+            "Whether the P. berghei orthologue can be lost at each step of the malaria life cycle",
+            ("pgem_label_blood", "pgem_label_male_gametocyte", "pgem_label_female_gametocyte",
+             "pgem_label_male_fertility", "pgem_label_female_fertility", "pgem_label_oocyst",
+             "pgem_label_sporozoite", "pgem_label_liver"),
+            "1,353 of 8,140 Toxoplasma genes (16.6%); blood stage 1,351", pmid="28708996",
+            citation="Bushell E et al. Cell 2017;170:260-272.e8; Stanway RR et al. Cell 2019;179:1112-1128.e26; "
+                     "Russell AJC et al. Cell Host Microbe 2023;31:305-319.e10; Sayers CP et al. Cell Systems "
+                     "2024;15:1075-1091.e6; OrthoMCL release 6.21",
+            url="https://plasmogem.serve.scilifelab.se/pgem/api/v1/genes/{id}/phenotypes",
+            path="parascape/data/plasmogem_labels/plasmogem_lifecycle_labels.parquet",
+            note="LABELS, not a measurement of this organism: the knockout phenotypes of the four "
+                 "PlasmoGEM screens above (the `pb_plasmogem_*` datasets, which hold the numbers as "
+                 "measured in P. berghei) turned into one call per life-cycle step and carried onto the "
+                 "ONE-TO-ONE P. berghei orthologue of each gene (OrthoMCL release 6.21 orthogroups, the "
+                 "same groups file every other orthology bridge here uses; PlasmoDB ortholog tables now "
+                 "need a login, so they are not used). An orthogroup with paralogues on either side names "
+                 "no single orthologue and transfers nothing. Classes: `essential` (the knockout cannot be "
+                 "made, or the step is lost), `dispensable` (lost at no measured cost) and, for the blood "
+                 "stage alone, `slow`, the only step that measures a growth rate. 'Insufficient data', "
+                 "'No power' and 'No data' are the screen declining to answer and are left UNLABELLED, "
+                 "never read as 'not reduced' -- at the mosquito and liver steps that is a third to a half "
+                 "of the genes measured. Every row records the evidence type (`orthology`), the berghei "
+                 "gene it came from, the item-134 distance class (`outside Plasmodium`) and its weight "
+                 "(0.2), which is recorded and applied nowhere. Rules and columns: "
+                 "`parascape.plasmogem_labels`; built by `scripts/labels/build_plasmogem_labels.py`; "
+                 "label-catalogue entries, one per step, under 'knockout phenotype, ... (PlasmoGEM "
+                 "P. berghei, copied by orthology)'.", organism=organisms.TOXOPLASMA),
+    Dataset("plasmogem_lifecycle_labels_pf", "PlasmoGEM life-cycle knockout phenotypes, P. falciparum "
+            "(copied by orthology)", "reference", "orthology",
+            "Whether the P. berghei orthologue can be lost at each step of the malaria life cycle",
+            ("pgem_label_blood", "pgem_label_male_gametocyte", "pgem_label_female_gametocyte",
+             "pgem_label_male_fertility", "pgem_label_female_fertility", "pgem_label_oocyst",
+             "pgem_label_sporozoite", "pgem_label_liver"),
+            "2,155 of 5,720 P. falciparum genes (37.7%); blood stage 2,150", pmid="28708996",
+            citation="Bushell E et al. Cell 2017;170:260-272.e8; Stanway RR et al. Cell 2019;179:1112-1128.e26; "
+                     "Russell AJC et al. Cell Host Microbe 2023;31:305-319.e10; Sayers CP et al. Cell Systems "
+                     "2024;15:1075-1091.e6; OrthoMCL release 6.21",
+            url="https://plasmogem.serve.scilifelab.se/pgem/api/v1/genes/{id}/phenotypes",
+            path="parascape/data/plasmogem_labels/plasmogem_lifecycle_labels.parquet",
+            note="The same labels on the falciparum side of the map, from the same long table, built the "
+                 "same way: the PlasmoGEM call of the ONE-TO-ONE P. berghei orthologue (OrthoMCL 6.21; "
+                 "3,640 one-to-one pairs, the pairing `fitness_inference` also found and which agrees with "
+                 "the pairing the PlasmoGEM consortium publishes, Spearman 0.999). What differs from the "
+                 "Toxoplasma record is the distance crossed: berghei is `rodent-infecting Plasmodium` from "
+                 "P. falciparum (weight 0.4), not `outside Plasmodium` (0.2). NOTE for a benchmark: the "
+                 "eight PlasmoGEM conditions of the falciparum fitness matrix "
+                 "(`fitness_inference.PB_CONDITIONS`) are the SAME measurement, so a model scored on these "
+                 "labels must not be given those columns.", organism=organisms.FALCIPARUM),
     Dataset("curated_enteric_fitness", "Enteric / sexual-cycle fitness per gene (CURATED)",
             "reference", "literature",
             "Gene disruptions carried through the feline stage with oocyst output measured",

@@ -4,7 +4,7 @@
 Per gene and unperturbed ATAC arm: mean log2 CPM + 1 of fragments in TSS-1000..TSS+200
 
     level / kind : DNA / ATACseq
-    provides     : atac_promoter_prjna1047515, atac_promoter_prjna1119404, atac_promoter_prjna923619
+    provides     : atac_promoter_prjna1047515, atac_promoter_prjna1119404, atac_promoter_prjna1133890_morc_kd_ut_replicate, atac_promoter_prjna1133890_rfts_kd_ut_replicate, atac_promoter_prjna1133890_snf2l_kd_ut_replicate, atac_promoter_prjna1133890_snf2h_kd_ut_replicate, atac_promoter_prjna923619
     coverage     : ~8,100 genes per column
     accession    : ENA/SRA BioProjects listed in parascape/data/chromatin_genes/chromatin_columns.tsv
     url          : https://www.ebi.ac.uk/ena/portal/api/filereport?result=read_run&accession=<study>

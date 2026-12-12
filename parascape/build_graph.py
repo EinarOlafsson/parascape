@@ -26,7 +26,7 @@ import pandas as pd
 
 from . import (cellcycle, chromatin, codons, corpus, expression, identity, interaction_studies,
                phenotype_screen, resistance, drug_sensitivity, enteric, literature_findings,
-               interaction_labels, ms_genes, chromatin_genes, rip_merip,
+               interaction_labels, ms_genes, chromatin_genes, rip_merip, plasmogem_labels,
                deposits, iedb, interactions, palmitome, small_tables,
                literature,
                proteomics,
@@ -165,6 +165,10 @@ def load_nodes() -> pd.DataFrame:
                   ms_genes.labels(BASE, resolve=resolve, log=log),
                   chromatin_genes.labels(BASE, resolve=resolve, log=log),
                   rip_merip.labels(BASE, resolve=resolve, log=log),
+                  # The PlasmoGEM life-cycle calls of the one-to-one P. berghei orthologue (item
+                  # 138). Copied by orthology, which is why the columns are named `pgem_label_*` and
+                  # the catalogue files them as such; nothing here is measured in Toxoplasma.
+                  plasmogem_labels.labels("Tg", log=log),
                   interactions.pulldown_labels(BASE, resolve=resolve, log=log),
                   deposits.parasite_columns(BASE, "Tg", n.gene_id.astype(str),
                                             resolve=resolve, log=log)):
@@ -722,6 +726,7 @@ def release_tables(resolve=None) -> list:
             ms_genes.labels(BASE, resolve=resolve, log=log),
             chromatin_genes.labels(BASE, resolve=resolve, log=log),
             rip_merip.labels(BASE, resolve=resolve, log=log),
+            plasmogem_labels.labels("Tg", log=log),
             interactions.pulldown_labels(BASE, resolve=resolve, log=log)]
 
 
