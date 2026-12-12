@@ -410,6 +410,10 @@ def score(out):
     if stacks:
         pd.concat([B.kept_vs_best(T, m).assign(method=m) for m in stacks]).to_csv(
             os.path.join(out, "kept_stack.csv"), index=False)
+        for m in stacks:                       # which base methods each combiner leans on, per label
+            B.stack_weights(out, m, "held-out").to_csv(os.path.join(out, f"weights_{m}.csv"))
+        B.method_summary(T, G.training_labels(gg)).to_csv(os.path.join(out, "review_method_summary.csv"),
+                                                          index=False)
     G.leakage_audit(gg, G.training_labels(gg) + list(ORTHO_MAIN)).to_csv(
         os.path.join(out, "leakage_audit.tsv"), sep="\t", index=False)
     open(os.path.join(out, "score.DONE"), "w").write(time.ctime() + "\n")
