@@ -471,9 +471,11 @@ def cluster_stability(C: np.ndarray) -> np.ndarray:
 
 
 def zoom_choice(T: dict, genes, C: np.ndarray, gene_ids, min_stability=0.8, min_known=10, min_purity=0.6,
-                min_unlabelled=3) -> pd.DataFrame:
-    """Candidate (cluster, label class) zooms with stability, purity, n known / unlabelled and gene ids; one
-    chosen per category (relaxed to stability 0.7 / purity 0.5 when a category has none)."""
+                min_unlabelled=3, min_cluster_share=0.25) -> pd.DataFrame:
+    """Candidate (cluster, label class) zooms with stability, purity (known / labelled for the type), cluster
+    share (known / cluster size), n known / unlabelled and gene ids; one chosen per category (relaxed to
+    stability 0.7, purity 0.5 and half the cluster share when a category has none). The cluster share keeps a few known members lost in a
+    large cluster from being shown as a module of that class."""
     cl = C[0]; stab = cluster_stability(C); gid = np.asarray(gene_ids)[genes]
     gpos = {g: k for k, g in enumerate(genes)}
     rows = []
@@ -499,10 +501,11 @@ def zoom_choice(T: dict, genes, C: np.ndarray, gene_ids, min_stability=0.8, min_
     if R.empty:
         return R
     R["rank_score"] = R.n_known * R.purity
-    R["eligible"] = ((R.stability >= min_stability) & (R.n_known >= min_known) & (R.purity >= min_purity)
-                     & (R.n_unlabelled >= min_unlabelled))
-    R["eligible_relaxed"] = ((R.stability >= 0.7) & (R.n_known >= min_known) & (R.purity >= 0.5)
-                             & (R.n_unlabelled >= min_unlabelled))
+    R["cluster_share"] = R.n_known / R.cluster_size
+    common = (R.n_known >= min_known) & (R.n_unlabelled >= min_unlabelled)
+    R["eligible"] = common & (R.stability >= min_stability) & (R.purity >= min_purity) & (R.cluster_share >= min_cluster_share)
+    # relaxed (a sparse label such as hyperLOPIT covers < 10 % of genes): half the cluster share
+    R["eligible_relaxed"] = common & (R.stability >= 0.7) & (R.purity >= 0.5) & (R.cluster_share >= min_cluster_share / 2)
     R = R.sort_values(["tier", "rank_score"], ascending=[True, False]).reset_index(drop=True)
     R["chosen"] = False; R["relaxed"] = False; used = set()
     for cat in CATEGORY_ORDER:

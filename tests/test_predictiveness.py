@@ -89,7 +89,7 @@ def test_zoom_choice_picks_a_stable_labelled_cluster(tmp_path):
     ch = E[E.chosen]
     assert len(ch) == 1 and ch.iloc[0].category == "location"
     r = ch.iloc[0]
-    assert r.stability >= 0.8 and r.n_known >= 10 and r.n_unlabelled >= 3
+    assert r.stability >= 0.8 and r.n_known >= 10 and r.n_unlabelled >= 3 and r.cluster_share >= 0.25
     assert len(r.candidate_ids.split()) == r.n_unlabelled
 
 
