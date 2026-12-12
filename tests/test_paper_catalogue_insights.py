@@ -122,3 +122,21 @@ def test_examples_by_class():
     names = ["A", None, "C", "D", "E", "F", "G"]
     w = [1, 9, 5, 2, 3, 99, 1]
     assert pc.examples_by_class(y, names, w, 2) == [2, 4]
+
+
+def test_kegg_is_host_map():
+    from parascape import label_catalogue as LC
+    assert LC.kegg_is_host_map("Toxoplasmosis (tgo05145)")
+    assert LC.kegg_is_host_map("Th17 cell differentiation (tgo04659)")
+    assert not LC.kegg_is_host_map("Ribosome (tgo03010)")
+    assert not LC.kegg_is_host_map("IgSF CAM signaling (tgo04517)")
+    assert not LC.kegg_is_host_map("Phagosome (tgo04145)")
+    assert not LC.kegg_is_host_map("module 01")
+
+
+def test_kegg_label_table_has_no_host_maps():
+    import os
+    from parascape import label_catalogue as LC
+    p = os.path.join(os.path.dirname(LC.__file__), "data", "interaction_labels", "kegg_pathway_label.tsv")
+    k = pd.read_csv(p, sep="\t", dtype=str)
+    assert not k["label"].map(LC.kegg_is_host_map).any()

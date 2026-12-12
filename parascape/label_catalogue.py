@@ -88,7 +88,9 @@ ENTRIES: dict = {
         evidence=COPIED, sources=("kegg_tgo",), column="parascape/data/interaction_labels/kegg_pathway_label.tsv",
         made=("KEGG T. gondii ME49 (tgo) gene-pathway links, NCBI gene ids mapped to TGME49 through NCBI E-utilities "
               "(857 of 881 genes); global and overview maps (tgo011xx/012xx) left out; each gene takes its most "
-              "specific pathway with >= 10 genes (763 genes, 35 pathways)."),
+              "specific pathway with >= 10 genes (763 genes, 35 pathways). KEGG Human Diseases and Organismal Systems "
+              "maps (`kegg_is_host_map`; here only Toxoplasmosis tgo05145, 51 genes) are host or human biology, not "
+              "parasite pathways: their genes are unlabelled (Einar via coordinator, 2026-12-12, item 137)."),
         left_out="nothing (no feature is built from KEGG)"),
     "hyperLOPIT niche (copied by orthology)": dict(
         evidence=COPIED, sources=("ortholopit",), column="ortholopit_label",
@@ -201,6 +203,23 @@ EXTRA_SOURCES: dict = {
     "ortholopit": dict(name="hyperLOPIT niches transferred from orthologs (ParaScape localization.py)",
                        citation="", pmid="", url=""),
 }
+
+
+#: KEGG map-number ranges of the Human Diseases (05xxx, drug development 07xxx) and Organismal Systems
+#: (immune, endocrine, circulatory, digestive, excretory, nervous, sensory, development, aging, environmental
+#: adaptation) branches: host or human biology, never a parasite pathway label.
+KEGG_HOST_RANGES = ((5000, 5999), (7000, 7999), (4210, 4213), (4260, 4272), (4360, 4382), (4610, 4672),
+                    (4710, 4714), (4720, 4750), (4910, 4980))
+
+
+def kegg_is_host_map(label: str) -> bool:
+    """True for a KEGG pathway label ("Name (tgo05145)") of the Human Diseases or Organismal Systems branch."""
+    import re
+    m = re.search(r"\((?:tgo|map|ko)(\d{5})\)\s*$", str(label))
+    if not m:
+        return False
+    n = int(m.group(1))
+    return any(lo <= n <= hi for lo, hi in KEGG_HOST_RANGES)
 
 
 def source_record(key: str) -> dict:
