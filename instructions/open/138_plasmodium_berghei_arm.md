@@ -1,0 +1,5 @@
+# 138 Plasmodium berghei arm: literature, PlasmoGEM phenotype labels, and Toxo comparison
+Einar 2026-12-12: "why do you compare to p.f. Most studies are on berghei right?" Asked (P. falciparum has most omics and the only Plasmodium hyperLOPIT; P. berghei has most in vivo genetics; our Plasmodium literature run read only papers naming a P. falciparum gene), he chose "Add berghei arm".
+UNDERSTOOD AS: (1) a P. berghei literature corpus (papers on PBANKA genes, incl. P. yoelii/chabaudi rodent work) read with the item-132 rules, findings keyed to PBANKA ids with species/strain/stage, mapped to PF3D7 and TGME49 by orthology with item-134 weights; (2) PlasmoGEM (Bushell 2017, Stanway 2019 and later) knockout phenotypes across the life cycle as labels; (3) figures compare Toxoplasma calls to both P. falciparum and P. berghei.
+STATE 2026-12-12: recorded; corpus build started.
+- [ ] berghei corpus + batches  [ ] readers  [ ] tables + load  [ ] PlasmoGEM phenotype labels  [ ] Toxo vs berghei comparison panel
