@@ -1,0 +1,103 @@
+"""Functional tests of parascape.predictiveness on a small synthetic fixture: a view that encodes the classes is
+found predictive and significant, a noise view is not, the all-minus-source row really leaves the source view out,
+every cell keeps its 15 fold values, the scorers agree with scikit-learn, the zoom choice finds the stable
+labelled cluster, and the packaged source-removal table covers every T. gondii label type."""
+import json
+import os
+
+import numpy as np
+import pandas as pd
+import pytest
+
+pytest.importorskip("leidenalg")
+pytest.importorskip("igraph")
+
+from parascape import predictiveness as PR  # noqa: E402
+
+
+def _fixture(tmp_path):
+    rng = np.random.default_rng(0)
+    n = 360
+    ids = [f"G{i:04d}" for i in range(n)]
+    cls = np.repeat(["apicoplast", "micronemes", "nucleus"], n // 3)
+    centres = {"apicoplast": 0, "micronemes": 1, "nucleus": 2}
+    sig = np.zeros((n, 5))
+    for i, c in enumerate(cls):
+        sig[i, centres[c]] = 6.0
+    sig += rng.normal(0, 1, sig.shape)
+    noise = rng.normal(0, 1, (n, 5))
+    cols_s, cols_n = [f"s{i}" for i in range(5)], [f"n{i}" for i in range(5)]
+    G = pd.DataFrame(np.hstack([sig, noise]), columns=cols_s + cols_n); G.insert(0, "gene_id", ids)
+    G.to_parquet(tmp_path / "genes.parquet")
+    pd.DataFrame({"gene_id": ids, "signal": True, "noise": True}).to_parquet(tmp_path / "coverage.parquet")
+    (tmp_path / "views.json").write_text(json.dumps([{"name": "signal", "columns": cols_s},
+                                                     {"name": "noise", "columns": cols_n}]))
+    labelled = rng.random(n) < 0.8                                    # 20 % unlabelled: zoom candidates
+    L = pd.DataFrame({"gene_id": np.array(ids)[labelled], "type": "compartment", "label": "test niche",
+                      "value": cls[labelled]})
+    L.to_parquet(tmp_path / "labels.parquet")
+    (tmp_path / "removal.tsv").write_text("type\tremoved_views\treason\tunsure\ncompartment\tsignal\ttest\tFalse\n")
+    return tmp_path
+
+
+def test_scores_find_the_signal_and_leave_the_source_out(tmp_path):
+    d = _fixture(tmp_path)
+    out = d / "out"
+    S = PR.score(str(d), str(d / "labels.parquet"), None, str(out), perms=40, removal=str(d / "removal.tsv"))
+    S = S.set_index("row")
+    assert S.loc["signal", "auroc_mean"] > 0.9 and S.loc["signal", "q_auroc"] < 0.05
+    assert S.loc["noise", "auroc_mean"] < 0.7
+    ams = S.loc[PR.ALL_MINUS_SOURCE]
+    assert ams["embedding"] == "noise" and ams["removed_views"] == "signal"
+    assert ams["auroc_mean"] < 0.7
+    P = pd.read_csv(out / "scores_tg_auroc_points.csv")
+    assert (P.groupby(["row", "type"]).size() == PR.NFOLD * len(PR.SEEDS)).all()
+    assert set(P.res) <= set(PR.RESOLUTIONS)
+    assert (out / "resolution_sweep_tg_auroc.csv").exists()
+
+
+def test_compare_with_parts_and_holm():
+    rng = np.random.default_rng(2)
+    types = [f"t{i}" for i in range(12)]
+    rows = [dict(row=PR.ALL_MINUS_SOURCE, type=t, testable=True, auroc_mean=0.8 + 0.01 * rng.random()) for t in types]
+    rows += [dict(row="transcript", type=t, testable=True, auroc_mean=0.6 + 0.01 * rng.random()) for t in types]
+    rows += [dict(row="esm", type=t, testable=True, auroc_mean=0.8 + 0.02 * (rng.random() - 0.5)) for t in types]
+    R = PR.compare_with_parts(pd.DataFrame(rows), parts={"RNA-seq": "transcript", "ESM": "esm"}).set_index("comparison")
+    assert R.loc["ParaScape vs RNA-seq", "p_holm"] < 0.01 and R.loc["ParaScape vs RNA-seq", "n_label_types"] == 12
+    assert R.loc["ParaScape vs ESM", "p_holm"] > 0.05
+    assert list(PR.holm([0.01, 0.04, 0.03])) == pytest.approx([0.03, 0.06, 0.06])
+
+
+def test_scorers_match_sklearn():
+    from sklearn.metrics import average_precision_score, roc_auc_score
+    rng = np.random.default_rng(1)
+    S = rng.random((200, 3)); Y = np.zeros((200, 3), bool); Y[np.arange(200), rng.integers(0, 3, 200)] = True
+    ref = np.mean([roc_auc_score(Y[:, c], S[:, c]) for c in range(3)])
+    assert PR.auroc(S, Y) == pytest.approx(ref)
+    ap, chance = PR.auprc(S, Y)
+    assert ap == pytest.approx(np.mean([average_precision_score(Y[:, c], S[:, c]) for c in range(3)]))
+    assert chance == pytest.approx(Y.mean(0).mean())
+
+
+def test_zoom_choice_picks_a_stable_labelled_cluster(tmp_path):
+    d = _fixture(tmp_path)
+    G, cov, V = PR.load_inputs(str(d))
+    ids = G.index.astype(str).to_numpy()
+    T = PR.targets(pd.read_parquet(d / "labels.parquet"), ids)
+    genes, _, C = PR.embed(["signal"], G, cov, V, None, resolutions=(0.5,))
+    E = PR.zoom_choice(T, genes, C[0.5], ids)
+    ch = E[E.chosen]
+    assert len(ch) == 1 and ch.iloc[0].category == "location"
+    r = ch.iloc[0]
+    assert r.stability >= 0.8 and r.n_known >= 10 and r.n_unlabelled >= 3
+    assert len(r.candidate_ids.split()) == r.n_unlabelled
+
+
+def test_source_removal_covers_every_tg_label_type():
+    REM = PR.source_removal()
+    tg = pd.read_parquet(os.path.join(PR.DATA, "label_types", "tg_label_types.parquet"))
+    assert set(tg["type"]) <= set(REM.index)
+    views = {"transcript", "translation", "chromatin", "protein_abundance", "fitness", "place", "interaction",
+             "sequence", "structure_computed", "conservation", "esm", "secondary_structure", "3di"}
+    for t in REM.index:
+        assert set(PR.removed_views(REM, t)) <= views

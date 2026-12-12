@@ -1,0 +1,45 @@
+type	removed_views	reason	unsure
+lineage-specific	sequence structure_computed esm secondary_structure 3di conservation	OrthoMCL groups are built from protein sequence similarity; paralog_number is an OrthoMCL column	False
+signal peptide / TM / GPI	sequence structure_computed esm secondary_structure 3di	predicted from the protein sequence (n_tm is a sequence column)	False
+strain-polymorphic / selection	conservation	computed from the strain SNP counts that make up the conservation view	False
+chromatin state at the gene	chromatin	promoter histone ChIP-seq; the chromatin view is promoter ATAC / CUT&Tag / H4ac, the same modality	False
+stage-specific	transcript	called from the stage RNA-seq columns of the transcript view	True
+synthetic-lethal partner	fitness	GRA17 synthetic-lethal screen columns are in the fitness view	False
+fitness in vivo	fitness	in vivo CRISPR scores are fitness-view columns	False
+fitness in vitro	fitness	fibroblast phenotype score is a fitness-view column	False
+intrinsically disordered	sequence structure_computed esm secondary_structure 3di	AlphaFold pLDDT (structure_computed); 3Di and secondary structure come from the same models; ESM and sequence from the same sequence	False
+mRNA stability	transcript	actinomycin D decay column is in the transcript view	False
+translation efficiency	translation transcript	Ribo-seq TE columns are in the translation view; TE is footprints over mRNA, so mRNA levels are removed too	True
+RNA-binding / m6A	transcript	BFD2 RIP column is in the transcript view; m6A/m5C calls come from RNA sequencing	False
+PTM	protein_abundance	mass-spectrometry PTM datasets; detection depends on protein abundance	True
+physical partner	interaction	partner counts by method are the interaction view	False
+GO process	sequence structure_computed esm secondary_structure 3di conservation	GO terms are mostly copied by orthology / sequence homology	True
+interaction module	interaction transcript sequence structure_computed esm secondary_structure 3di conservation	STRING modules (copied by orthology) combine physical evidence, co-expression and homology transfer	True
+calcium-responsive	protein_abundance	thermal-shift proteomics (mass spectrometry)	True
+fold class	sequence structure_computed esm secondary_structure 3di conservation	AlphaFold + TM-align clusters; structure similarity counts and 3Di come from the same models, families from sequence	False
+compartment	place	hyperLOPIT niche; the place view is the hyperLOPIT assignment probabilities	False
+InterPro domain family	sequence structure_computed esm secondary_structure 3di conservation	Pfam families are sequence-profile matches	False
+life-cycle requirement (PlasmoGEM)	sequence structure_computed esm secondary_structure 3di conservation	P. berghei knockout phenotypes copied by orthology; fitness kept (another organism, a different experiment)	True
+EC	sequence structure_computed esm secondary_structure 3di conservation	EC numbers are assigned largely by sequence homology	True
+cell-cycle phase	transcript	single-cell RNA phase calls; cell-cycle pseudotime and time-course columns are in the transcript view	False
+antisense / alternative transcription	transcript	Nanopore RNA transcript models	False
+abundance class	protein_abundance	protein abundance tertiles	False
+host-facing	place interaction	literature localisation, hyperLOPIT and PVM proximity labelling (BioID counts and host targets are interaction columns)	False
+pathway	sequence structure_computed esm secondary_structure 3di conservation	KEGG pathways copied by orthology	True
+palmitoylated	protein_abundance	palmitome mass spectrometry	True
+complex	interaction sequence structure_computed esm secondary_structure 3di conservation	CORUM human complexes copied by orthology	False
+kinase / phosphatase substrate	protein_abundance	thiophosphate phosphoproteomics	True
+imaging phenotype	fitness	split-Cas9 imaging screen of fitness-conferring genes	True
+multigene family	sequence structure_computed esm secondary_structure 3di conservation place	named from product annotation (sequence families); GRA / ROP / MIC names encode the organelle	True
+secreted / exported	sequence structure_computed esm secondary_structure 3di place interaction	secretome fractionation, PVM proximity labelling and TEXEL motif after a signal peptide	False
+host-transcription effector	interaction fitness	parasite CRISPR screen read out on host transcription; host-target counts are interaction columns	True
+differentiation regulator	fitness	CRISPR differentiation reporter screen (same library and modality as the fitness screens)	True
+condition-specific fitness	fitness	glucose and density CRISPR screen columns are in the fitness view	False
+antigen / epitope		IEDB mapped epitopes; no view holds epitope data	True
+transporter / channel family	sequence structure_computed esm secondary_structure 3di conservation	InterPro family names	False
+sub-organelle position	place interaction	organelle-surface TurboID proximity labelling	False
+host-cell destination	place interaction	literature localisation in the host cell	True
+transcription factor	sequence structure_computed esm secondary_structure 3di conservation	AP2 / Myb domain matches	False
+host-protein interactor	interaction	host-protein IP; host targets are interaction columns	False
+drug resistance / sensitivity	conservation	curated resistance alleles (strain variants)	True
+drug-target engagement	protein_abundance	thermal proteome profiling (P. falciparum only)	True

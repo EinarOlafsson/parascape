@@ -66,6 +66,7 @@ parascape-discover = "parascape.discover:main"
 parascape-install-gpu = "parascape.install_gpu:main"
 parascape-expression = "parascape.rna_profiles:main"
 parascape-data = "parascape.data_manager:main"
+parascape-predictiveness = "parascape.predictiveness:main"
 
 [project.urls]
 Homepage = "https://github.com/EinarOlafsson/parascape"
@@ -78,7 +79,7 @@ packages = ["parascape", "parascape.spaces", "parascape.backdrops", "parascape.p
 include-package-data = false
 
 [tool.setuptools.package-data]
-parascape = ["data_manifest.json", "pack_index.json", "data/icons/*.svg", "data/icons/spacr/*.png"]
+parascape = ["data_manifest.json", "pack_index.json", "data/icons/*.svg", "data/icons/spacr/*.png", "data/label_types/source_removal.tsv"]
 
 [tool.setuptools.exclude-package-data]
 parascape = ["data/embeddings/*"]
