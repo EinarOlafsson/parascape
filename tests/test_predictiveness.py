@@ -101,3 +101,66 @@ def test_source_removal_covers_every_tg_label_type():
              "sequence", "structure_computed", "conservation", "esm", "secondary_structure", "3di"}
     for t in REM.index:
         assert set(PR.removed_views(REM, t)) <= views
+
+
+def test_calibration_is_conservative_and_monotone():
+    s = np.array([0.9] * 10 + [0.5] * 10 + [0.1] * 20)
+    y = np.array([1] * 9 + [0] + [1] * 6 + [0] * 4 + [0] * 20, bool)
+    th, cons = PR.calibration(s, y)
+    assert list(th) == [0.9, 0.5, 0.1]
+    assert cons == pytest.approx([0.9, 0.75, 15 / 40])
+    assert (np.diff(cons) <= 0).all()
+    est = PR.calibrated_precision([0.95, 0.9, 0.7, 0.5, 0.05], th, cons)
+    assert est == pytest.approx([0.9, 0.9, 0.75, 0.75, 0.0])
+    th2, _ = PR.calibration(s[:5], y[:5])                             # fewer than 10 held-out genes: no curve
+    assert len(th2) == 0 and PR.calibrated_precision([0.9], th2, _)[0] == 0
+
+
+def test_calls_label_unlabelled_genes_from_a_predictive_view(tmp_path):
+    d = _fixture(tmp_path)
+    out = d / "out"
+    # source removal points at the noise view, so the all-minus-source embedding is the signal view
+    (d / "removal.tsv").write_text("type\tremoved_views\treason\tunsure\ncompartment\tnoise\ttest\tFalse\n")
+    R, GL = PR.calls(str(d), str(d / "labels.parquet"), None, str(out), perms=40, removal=str(d / "removal.tsv"))
+    r = R.set_index("type").loc["compartment"]
+    L = pd.read_parquet(d / "labels.parquet")
+    assert r.testable and r.significant and r.embedding == "signal"
+    assert r.n_known == len(L) and r.n_candidates == 360 - len(L)
+    assert r["new_0.9"] <= r["new_0.8"] <= r["new_0.7"] <= r.n_candidates
+    assert r["new_0.9"] >= 0.8 * r.n_candidates                       # the classes are well separated
+    assert len(r["precision_folds_0.9"].split()) == PR.NFOLD and r["precision_mean_0.9"] >= 0.9
+    # every call is an unlabelled gene, its precision passes the level it is listed at, and the class is right
+    assert not set(GL.gene_id) & set(L.gene_id)
+    assert (GL.estimated_precision >= GL.min_precision_passed).all()
+    truth = dict(zip([f"G{i:04d}" for i in range(360)], np.repeat(["apicoplast", "micronemes", "nucleus"], 120)))
+    top = GL[GL.min_precision_passed == 0.9]
+    assert (top.label_class == top.gene_id.map(truth)).mean() >= 0.9
+    assert (out / "calls_tg_summary.csv").exists() and (out / "calls_tg_genes.csv").exists()
+
+
+def test_calls_on_a_noise_embedding_are_not_significant(tmp_path):
+    d = _fixture(tmp_path)
+    R, GL = PR.calls(str(d), str(d / "labels.parquet"), None, str(d / "out"), perms=40, removal=str(d / "removal.tsv"))
+    r = R.set_index("type").loc["compartment"]
+    assert r.embedding == "noise" and not r.significant
+    assert r["new_0.9"] == 0 and r.max_precision < 0.9
+
+
+def test_open_world_types_count_unlabelled_genes_as_wrong(tmp_path):
+    """A membership type (only members listed): calls are calibrated over every gene, so a class whose members are
+    scattered among many unlabelled genes cannot reach high precision, while a tight class can."""
+    rng = np.random.default_rng(4)
+    n = 300
+    genes = np.arange(n)
+    cl = np.repeat(np.arange(10), 30)                                  # 10 clusters of 30
+    C = {1.0: np.vstack([cl, cl, cl])}
+    sets = {i: frozenset(["tight"]) for i in range(0, 27)}            # 27 of the 30 in cluster 0
+    sets |= {int(i): frozenset(["scattered"]) for i in rng.choice(np.arange(60, 300), 25, replace=False)}
+    r = PR.type_calls(dict(kind="cls", sets=sets, note=""), set(sets), genes, C, genes.astype(str),
+                      open_world=True)
+    summ, calls = r
+    assert summ["open_world"] and summ["n_candidates"] == n - len(sets)
+    assert set(calls.label_class) <= {"tight"}
+    assert set(calls.gene_id.astype(int)) <= {27, 28, 29}               # only the unlabelled genes of cluster 0
+    S, Y, names = PR.setup_open(dict(kind="cls", sets=sets), genes)
+    assert names[-1] == PR.NO_LABEL and Y[:, -1].sum() == n - len(sets) and len(Y) == n
