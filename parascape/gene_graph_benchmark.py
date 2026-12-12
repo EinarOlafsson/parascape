@@ -1226,3 +1226,34 @@ def map_partitions(gg: G.GeneGraph, E_mofa: np.ndarray, seeds=(0, 1, 2, 3, 4)) -
                         "clusters": int(len(set(full[full >= 0]))), "genes clustered": int((full >= 0).sum()),
                         **{f"F1: {k}": v for k, v in per.items()}})
     return pd.DataFrame(out)
+
+
+# ============================================================================================ review summary
+BIAS_CONTROLS = ("bias:study", "bias:degree", "bias:all")
+
+
+def gain_table(table: pd.DataFrame, labels=None, splits=("family", "held-out", "study-holdout")) -> pd.DataFrame:
+    """Per method, label and split: mean AUPRC over seeds, the gain over the best study-bias control
+    (Gillis & Pavlidis 2011) and over the shuffled floor (the method's own shuffled run, else the best
+    shuffled run of any method for that label). The 'report every method as gain over the controls' table."""
+    t = table if labels is None else table[table["label"].isin(labels)]
+    m = t[t["split"].isin(splits)].groupby(["method", "label", "split"])["auprc"].mean().rename("auprc")
+    ctrl = t[t["method"].isin(BIAS_CONTROLS) & t["split"].isin(splits)].groupby(
+        ["label", "split", "method"])["auprc"].mean().groupby(["label", "split"]).max().rename("control")
+    sh = t[t["split"] == "shuffled"].groupby(["method", "label"])["auprc"].mean().rename("floor")
+    sh_any = t[t["split"] == "shuffled"].groupby("label")["auprc"].max()
+    out = m.reset_index().join(ctrl, on=["label", "split"]).join(sh, on=["method", "label"])
+    out["floor"] = out["floor"].fillna(out["label"].map(sh_any))
+    out["gain over controls"] = out["auprc"] - out["control"]
+    out["gain over floor"] = out["auprc"] - out["floor"]
+    return out
+
+
+def method_summary(table: pd.DataFrame, labels, splits=("family", "held-out", "study-holdout")) -> pd.DataFrame:
+    """Per method and split, over the given labels: mean AUPRC, mean gain over the study-bias controls and
+    over the floor, and the number of labels where the method beats the controls."""
+    g = gain_table(table, labels, splits)
+    return g.groupby(["method", "split"]).agg(labels=("label", "nunique"), auprc=("auprc", "mean"),
+                                               gain_controls=("gain over controls", "mean"),
+                                               beats_controls=("gain over controls", lambda x: int((x > 0).sum())),
+                                               gain_floor=("gain over floor", "mean")).reset_index()
