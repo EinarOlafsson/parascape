@@ -869,7 +869,7 @@ def zoom_choice(T: dict, genes, C: np.ndarray, gene_ids, min_stability=0.8, min_
 PRECISIONS = (0.95, 0.9, 0.85, 0.8, 0.75, 0.7)
 #: classes that say "no" (negatives or the default state): never called as a new label
 NO_CALL = set(NEG) | {"none predicted", "no excess", "not responsive", "not synthetic-lethal", "no effect", "no change",
-                      "not enriched", "mixed"}
+                      "not enriched", "mixed", "tested, not engaged"}
 NO_LABEL = "no label of this type"
 #: membership types: the catalogue lists the members of each class only (an EC number, a complex, a domain family,
 #: a TF family ...), so a gene without a label may belong to no class at all. Their precision is measured against

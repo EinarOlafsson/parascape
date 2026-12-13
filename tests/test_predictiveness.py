@@ -326,3 +326,15 @@ def test_inputs_chromatin_view_subtracts_the_input(tmp_path):
     assert list(V.columns) == ["chip__PRJTEST__S1_HP1_ChIP", "chip__PRJTEST__S5_AP2_in_a_line_IP"]
     assert V.iloc[:, 0].tolist() == pytest.approx([1.5, 2.5, 3.5, 4.5, 5.5, 6.5])   # minus mean(4, 3)
     assert prov[0]["n_input"] == 2
+
+
+def test_no_results_of_both_catalogues_are_never_called():
+    """Every class that reports a negative test result in the T. gondii or P. falciparum catalogue is in NO_CALL."""
+    neg = {"not host-facing", "no defect", "not responsive", "not synthetic-lethal", "no effect", "no change",
+           "not enriched", "tested, not engaged", "none predicted", "no stage bias", "no excess"}
+    assert neg <= PR.NO_CALL
+    for org in ("tg", "pf"):
+        L = pd.read_parquet(os.path.join(PR.DATA, "label_types", f"{org}_label_types.parquet"))
+        vals = set(L["value"].astype(str))
+        flagged = {v for v in vals if v.lower().startswith(("not ", "no ", "tested, not"))}
+        assert flagged <= PR.NO_CALL, (org, flagged - PR.NO_CALL)
