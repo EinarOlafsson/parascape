@@ -24,7 +24,8 @@ def _setup(noise=0.3, n=400, seed=0):
 
 def test_nested_calibration_is_honest_and_ignores_the_checked_fold():
     ts, _, _ = _setup()
-    N = CC.nested_calls(ts, ["logistic"] * 5)
+    N, K = CC.nested_calls(ts, ["logistic"] * 5, cand=np.arange(320, 400))
+    assert set(K.fold) == set(range(5)) and K.gene.between(320, 399).all() and (K.estimated >= 0.7).all()
     t = CC.calibration_table(N.assign(type="t"), "type")
     d = t[t.level == 0.9]
     assert len(d) == 5 and d.observed.mean() > 0.85 and (t.n_calls >= t.band_n).all()
@@ -32,13 +33,13 @@ def test_nested_calibration_is_honest_and_ignores_the_checked_fold():
     ts2 = dict(ts, Y=ts["Y"].copy()); ts2["Y"][ts["fo"] == 2] = ts["Y"][ts["fo"] == 2][:, ::-1]
     y = np.full(len(ts["ctx"]["y"]), None, object); y[ts["rws"]] = PR.label_strings(ts2["Y"], ts["names"])
     ts2["ctx"] = dict(ts["ctx"], y=y)
-    a, b = (x[x.fold == 2].reset_index(drop=True) for x in (N, CC.nested_calls(ts2, ["logistic"] * 5)))
+    a, b = (x[x.fold == 2].reset_index(drop=True) for x in (N, CC.nested_calls(ts2, ["logistic"] * 5)[0]))
     assert np.allclose(a.estimated, b.estimated) and (a.correct != b.correct).all()
 
 
 def test_noise_is_rarely_called_at_high_precision():
     ts, _, _ = _setup(noise=50)
-    N = CC.nested_calls(ts, ["logistic"] * 5)
+    N, _ = CC.nested_calls(ts, ["logistic"] * 5)
     assert (N.estimated >= 0.9).mean() < 0.1
 
 
@@ -81,3 +82,36 @@ def test_examples_drop_calls_the_annotation_already_states():
     N = CC.novelty(GL, {"compartment": dict(sets={0: frozenset(["apicoplast"])})}, ["m"], E())
     assert dict(zip(N.gene_id, N.verdict)) == {"g1": "supported", "g2": "new"}
     assert list(CC.pick_examples(N).gene_id) == ["g2"]
+
+
+def test_label_status_and_novelty_summary():
+    ids = [f"g{i}" for i in range(6)]
+    T = {"compartment": dict(sets={0: frozenset(["IMC"])}), "calcium-responsive": dict(sets={1: frozenset(["not responsive"])})}
+    R = pd.DataFrame(dict(type=list(T), testable=True, significant=True, n_candidates=5))
+    GL = pd.DataFrame(dict(gene_id=["g2", "g3"], label_type=["compartment", "calcium-responsive"], estimated_precision=[0.9, 0.9]))
+    S = CC.label_status(T, {t: set(d["sets"]) for t, d in T.items()}, ids, R, GL)
+    assert list(S["location"]) == ["known", "none", "new", "none", "none", "none"]
+    assert S.loc["g1", "expression / regulation / stage"] == "none" and S.loc["g3", "expression / regulation / stage"] == "new"
+    N = pd.DataFrame(dict(label_type=["compartment"] * 4 + ["fitness in vitro"], verdict=["likely wrong", "validated",
+                     "new", "new", "not stated by annotations"], novelty_layer=["annotated in ToxoDB"] * 2 +
+                     ["not found anywhere", "implied by domains", "measurement"]))
+    M = CC.novelty_summary(N).set_index("category")
+    assert M.loc["location"].tolist() == [1, 0, 1, 0, 1, 1, 0] and M.loc["fitness / phenotype", "measured label, not checkable"] == 1
+
+
+def test_drivers_find_the_view_with_the_signal_and_not_the_noise():
+    ts, cv, lab = _setup()
+    j = ts["names"].index("high"); q = np.arange(320, 400)[lab[320:400] == "high"]
+    calls = pd.DataFrame(dict(q=q, j=j), index=[f"c{i}" for i in q])
+    obs, null = CC.type_drivers(ts, calls, ["logistic"] * 5, "logistic", 1.0, cv, False, perms=8)
+    D = CC.drivers_table([dict(category="location", type="t", obs=obs, null=null, n=len(calls))], 8).set_index("view")
+    assert D.loc["a", "significant"] and not D.loc["b", "significant"] and D.loc["a", "contribution"] > 1
+
+
+def test_yield_table_counts_union_per_fold():
+    K = pd.DataFrame(dict(category="X", type=["a", "a", "b", "b"], fold=[0, 1, 0, 3], gene_id=["g1", "g1", "g2", "g3"],
+                          estimated=[0.95, 0.75, 0.9, 0.9]))
+    C = pd.DataFrame(dict(category="X", level=[0.7, 0.8], observed=[0.6, 0.85], n_calls=[10, 10]))
+    Y = CC.yield_table(K, C, {"a": False, "b": True}, (0.7, 0.8)).set_index(["level", "fold"])
+    assert Y.loc[(0.8, 0), "new_genes"] == 3 and Y.loc[(0.8, 1), "new_genes"] == 2 and Y.loc[(0.7, 1), "new_genes"] == 3
+    assert Y.loc[(0.8, 2), "observed_precision"] == 0.85
