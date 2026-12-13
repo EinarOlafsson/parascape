@@ -183,8 +183,9 @@ def novelty(GL: pd.DataFrame, T: dict, ids, E, p: float = 0.8) -> pd.DataFrame:
 
 def view_support(ts: dict, name: str, tr, query, j: int, col_view, res=None) -> pd.DataFrame:
     """query genes x views: how much each data type adds to the score of class j. Weighted views: its weighted cluster
-    share above the training share of the class. Learners: the drop of the score when the gene loses that data type
-    (its columns set to missing; the model is not refitted). Cluster / kNN share: none (one joint embedding)."""
+    share above the training share of the class. Learners: the drop of the log-odds of the score when the gene loses
+    that data type (its columns set to missing, the model refitted once with the blanked copies as unlabelled rows;
+    log-odds because a score near 1 barely moves on the probability scale). Cluster / kNN share: none."""
     ctx, Y = ts["ctx"], ts["Y"]; query = np.asarray(query, int)
     if name == "weighted views":
         prior = Y[tr][:, j].mean(); fit = PR._fit_views(ctx, Y, tr)
@@ -199,7 +200,8 @@ def view_support(ts: dict, name: str, tr, query, j: int, col_view, res=None) -> 
     big = dict(ctx, X=np.vstack([ctx["X"]] + blocks), P=np.zeros((n + extra, 1)),
                y=np.r_[ctx["y"], np.full(extra, None, object)], fam=np.r_[ctx["fam"], np.full(extra, "query", object)])
     s = PR.predictor_scores(name, big, Y, tr, np.arange(n, n + extra), res)[:, j].reshape(len(blocks), m)
-    return pd.DataFrame({v: s[0] - s[i + 1] for i, v in enumerate(views)})
+    lo = np.log(np.clip(s, 1e-6, 1 - 1e-6) / (1 - np.clip(s, 1e-6, 1 - 1e-6)))
+    return pd.DataFrame({v: lo[0] - lo[i + 1] for i, v in enumerate(views)})
 
 
 def pick_examples(N: pd.DataFrame, per_category: int = 2) -> pd.DataFrame:
