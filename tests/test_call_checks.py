@@ -124,3 +124,22 @@ def test_reliability_curve_pools_folds_and_stops_where_calls_run_out():
     assert R.loc[0.6, "n_calls"] == 100 and R.loc[0.6, "observed"] == 0.8 and R.loc[0.6, "n_folds"] == 5
     assert R.loc[0.8, "observed"] == 1.0 and R.loc[0.8, "fold_min"] == 1.0
     assert R.loc[0.95, "n_calls"] == 10 and R.loc[0.95, "supported"] and not R.loc[0.98, "supported"]
+
+
+def test_dark_genes_gain_first_labels_per_category():
+    ids = [f"g{i}" for i in range(6)]
+    prod = {"g0": "hypothetical protein", "g1": "Hypothetical protein, conserved", "g2": "hypothetical protein",
+            "g3": "hypothetical oocyst wall protein HOWP1", "g4": "actin", "g5": "hypothetical protein"}
+    dark = CC.dark_genes(prod, ids)
+    assert dark.tolist() == [True, True, True, False, False, True]
+    T = {"compartment": dict(sets={0: frozenset(["IMC"])}), "fitness in vitro": dict(sets={})}
+    R = pd.DataFrame(dict(type=list(T), testable=True, significant=True, n_candidates=5))
+    GL = pd.DataFrame(dict(gene_id=["g1", "g2", "g1", "g4"], label_type=["compartment", "compartment", "fitness in vitro", "compartment"],
+                           estimated_precision=[0.95, 0.85, 0.82, 0.99]))
+    C, G = CC.dark_lighting(T, {t: set(d["sets"]) for t, d in T.items()}, ids, R, GL, dark)
+    c = C.set_index("category")
+    assert c.loc["location"].tolist()[:2] == [4, 1]                                     # 4 dark, g0 known
+    assert (c.loc["location", "new_0.8"], c.loc["location", "new_0.8_only"], c.loc["location", "new_0.9"]) == (2, 1, 1)
+    assert c.loc["location", "none_after"] == 1 and c.loc["fitness / phenotype", "new_0.8"] == 1   # g4 is not dark
+    assert G.loc["g1", "categories_gained_0.8"] == 2 and G.loc["g1", "categories_gained_0.9"] == 1
+    assert G.loc["g5", "categories_gained_0.8"] == 0 and c.loc["any category", "new_0.8"] == 2

@@ -9,6 +9,8 @@
   `calls` itself fits one curve on the pooled held-out scores, so its own per-fold precisions are not independent.
 * **Novelty** (`novelty`): each call against the ToxoDB product, name, GO, EC and user comments of the gene
   (`annotation_evidence`, `inference_findings.annotation_verdict`), then orthologues, domains, databases, papers.
+* **Dark genome** (`dark_genes`, `dark_lighting`): the genes ToxoDB calls "hypothetical protein" and the labels
+  they gain, per category and per gene (Fig 2B).
 * **Gene map** (`label_status`): per gene and category, none / known / new, for the category maps on the Fig 1E UMAP.
 * **Novelty summary** (`novelty_summary`): per category, the calls stated nowhere, recoverable elsewhere, already in
   ToxoDB (experimental / inferred) or contradicting it.
@@ -18,7 +20,7 @@
   nested calibration, with the precision those calls reach on the held-out fold.
 * **Examples** (`examples`): the best calls the annotation does not already state (not drawn as a figure).
 
-CLI: ``python -m parascape.call_checks coverage|map|calibration|novelty|drivers|examples --inputs ... --labels ... --out ... --tag ...``
+CLI: ``python -m parascape.call_checks coverage|map|dark|calibration|novelty|drivers|examples --inputs ... --labels ... --out ... --tag ...``
 (after `predictiveness calls` with the same arguments).
 """
 from __future__ import annotations
@@ -104,6 +106,41 @@ def coverage(T: dict, known: dict, ids, R: pd.DataFrame, GL: pd.DataFrame, subse
                              after_pct=100 * float(after[k][m].mean()),
                              types="; ".join(t for t in T if t not in left_out and k in (cat[t], "any category"))))
     return pd.DataFrame(rows), left_out
+
+
+# --------------------------------------------------------------------------------------------- dark genome
+#: ToxoDB product descriptions of a gene nobody has characterised (the "dark" genes of Fig 2B)
+DARK_PRODUCTS = ("hypothetical protein", "hypothetical protein, conserved")
+
+
+def dark_genes(products: dict, ids) -> np.ndarray:
+    """True for genes whose ToxoDB product description is exactly one of `DARK_PRODUCTS` (case ignored)."""
+    return np.array([str(products.get(g, "")).strip().lower() in DARK_PRODUCTS for g in ids])
+
+
+def dark_lighting(T: dict, known: dict, ids, R: pd.DataFrame, GL: pd.DataFrame, dark, levels=(0.8, 0.9)) -> tuple:
+    """How the dark genes gain labels. Returns (per category, per gene).
+    Per category: dark genes with a label before, gaining their first label of the category at >= each level (and
+    not at the stricter one: `new_<p>_only`), and still without one. Per gene (dark genes only): status per category
+    at the loosest level and the number of categories gained at each level. Same label rules as `label_masks`."""
+    ids = np.asarray(ids, str); dark = np.asarray(dark, bool); lv = sorted(levels)
+    M = {p: label_masks(T, known, ids, R, GL, p) for p in lv}
+    before = M[lv[0]][0]; cats = [k for k in before if k != "any category"]
+    rows = []
+    for k in cats + ["any category"]:
+        b = before[k] & dark
+        new = {p: M[p][1][k] & dark & ~b for p in lv}
+        row = dict(category=k, n_dark=int(dark.sum()), known_before=int(b.sum()))
+        for i, p in enumerate(lv):
+            row[f"new_{p:g}"] = int(new[p].sum())
+            row[f"new_{p:g}_only"] = int((new[p] & ~new[lv[i + 1]]).sum()) if i + 1 < len(lv) else int(new[p].sum())
+        row["none_after"] = int((dark & ~b & ~new[lv[0]]).sum())
+        rows.append(row)
+    G = pd.DataFrame({k: np.where(before[k], "known", np.where(M[lv[0]][1][k], "new", "none"))[dark] for k in cats},
+                     index=pd.Index(ids[dark], name="gene_id"))
+    for p in lv:
+        G[f"categories_gained_{p:g}"] = sum((M[p][1][k] & ~before[k])[dark].astype(int) for k in cats)
+    return pd.DataFrame(rows), G
 
 
 # --------------------------------------------------------------------------------------------- calibration
@@ -461,7 +498,7 @@ def examples(w: dict, R: pd.DataFrame, GL: pd.DataFrame, E, p: float = 0.8, per_
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m parascape.call_checks", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["coverage", "map", "calibration", "novelty", "drivers", "examples"])
+    ap.add_argument("cmd", choices=["coverage", "map", "dark", "calibration", "novelty", "drivers", "examples"])
     ap.add_argument("--inputs", required=True); ap.add_argument("--labels", required=True)
     ap.add_argument("--gene-graph", default=None); ap.add_argument("--out", required=True)
     ap.add_argument("--organism", default="tg"); ap.add_argument("--tag", default="calls")
@@ -486,6 +523,10 @@ def main(argv=None) -> int:
     if a.organism != "tg":
         raise SystemExit("coverage of hypothetical proteins and novelty read the ToxoDB export: T. gondii only")
     E = Evidence()
+    if a.cmd == "dark":
+        C, G = dark_lighting(w["T"], w["known"], w["ids"], R, GL, dark_genes(E.product, w["ids"]))
+        C.to_csv(base + "dark.csv", index=False); G.to_csv(base + "dark_genes.csv")
+        return 0
     if a.cmd == "coverage":
         hyp = np.array(["hypothetical protein" in str(E.product.get(g)).lower() for g in w["ids"]])
         C, left = coverage(w["T"], w["known"], w["ids"], R, GL, {"hypothetical proteins": hyp}, a.level)
