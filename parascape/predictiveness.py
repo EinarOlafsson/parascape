@@ -22,14 +22,17 @@ Paper Fig 1C-F (item 137, 2026-12-12). One implementation for the app, the CLI a
   stop at 10 exceedances); Benjamini-Hochberg over all testable cells (`infer_benchmark.bh`).
 * **Source removal.** `data/label_types/source_removal.tsv`: per label type the views removed for the
   "all minus source" row, with the reason (whole views, conservative).
-* **New calls (Fig 2A, `calls`).** On the all-minus-source embedding of each label type, one Leiden seed, the same
-  family folds and nested resolution: every labelled gene gets a held-out score; per class, the held-out precision of
-  the genes scoring >= s (cluster shares averaged over the 3 Leiden seeds; at least 10 genes) made conservative (minimum over stricter thresholds) is the calibrated
-  precision of a call at s. Genes with no label of the type are scored by the cluster shares of all labelled genes
-  and called "new" at calibrated precision >= 0.9 / 0.8 / 0.7; negative classes are never called. Positive-only and
-  membership types (`OPEN_WORLD`: EC, complex, domain family ...) are calibrated over every gene, genes without a
-  label counting as wrong, and their candidates are scored out of fold. The 5 per-fold held-out precisions are kept. Significance is the AUROC
-  permutation test of `score`, BH across label types.
+* **New calls (Fig 2A, `calls`).** On the all-minus-source embedding of each label type and the same family folds:
+  per outer fold, a per-gene predictor (`PREDICTORS`: ParaScape weighted views, cluster share averaged over the 3 Leiden seeds, share among
+  the 15 nearest labelled genes on the integrated PCs, the item-136 logistic regression and XGBoost of `methods`)
+  is chosen on 4 inner family folds of the training genes and scores the held-out genes. Per class, the held-out
+  precision of the genes scoring >= s (at least 10 genes), made conservative (minimum over stricter thresholds), is
+  the calibrated precision of a call at s. Genes with no label of the type are called "new" at calibrated precision
+  >= each of `PRECISIONS` (0.95 ... 0.7); negative classes are never called. Positive-only and membership types (`OPEN_WORLD`: EC,
+  complex, domain family ...) are calibrated over every gene, genes without a label counting as wrong (strict:
+  under-estimates precision where members are unrecorded), and their candidates are scored out of fold. The 5
+  per-fold held-out precisions are kept. Significance: labels shuffled among the held-out genes of each fold
+  against the fixed held-out scores (`heldout_test`), BH across label types.
 * **Zooms.** `zoom_choice`: stable clusters (best-match Jaccard across seeds, `cluster_stability`) holding many
   known members of one label class and several unlabelled genes, one per label category.
 
@@ -296,12 +299,16 @@ def class_scores(Y, cl, ncl, tr, te):
 def auroc(S, Yt) -> float:
     """Macro one-vs-rest AUROC over classes with positive and negative genes (ties = average rank)."""
     from scipy.stats import rankdata
+    return auroc_ranked(rankdata(S, axis=0), Yt)
+
+
+def auroc_ranked(R, Yt) -> float:
+    """`auroc` from the column ranks R of the scores (lets a permutation test rank the scores once)."""
     npos = Yt.sum(0); nneg = len(Yt) - npos
     ok = (npos > 0) & (nneg > 0)
     if not ok.any():
         return np.nan
-    R = rankdata(S[:, ok], axis=0)
-    return float((((R * Yt[:, ok]).sum(0) - npos[ok] * (npos[ok] + 1) / 2) / (npos[ok] * nneg[ok])).mean())
+    return float((((R[:, ok] * Yt[:, ok]).sum(0) - npos[ok] * (npos[ok] + 1) / 2) / (npos[ok] * nneg[ok])).mean())
 
 
 def auprc(S, Yt) -> tuple:
@@ -806,8 +813,8 @@ def zoom_choice(T: dict, genes, C: np.ndarray, gene_ids, min_stability=0.8, min_
 
 
 # --------------------------------------------------------------------------------------------- calls (Fig 2A)
-#: minimum held-out precision of a new call (Fig 2A: dark, mid and light blue)
-PRECISIONS = (0.9, 0.8, 0.7)
+#: minimum held-out precision of a new call (Fig 2A columns)
+PRECISIONS = (0.95, 0.9, 0.85, 0.8, 0.75, 0.7)
 #: classes that say "no" (negatives or the default state): never called as a new label
 NO_CALL = set(NEG) | {"none predicted", "no excess", "not responsive", "not synthetic-lethal", "no effect", "no change",
                       "not enriched", "mixed"}
@@ -863,55 +870,177 @@ def calibrated_precision(x, th, cons) -> np.ndarray:
     return np.where(j < len(th), cons[np.minimum(j, len(th) - 1)], 0.0)
 
 
-def type_calls(tgt: dict, known: set, genes, C: dict, fam, precisions=PRECISIONS, seed: int = 0, gene_ids=None,
-               open_world: bool = False, ensemble: bool = True):
-    """New calls for one label type on one embedding (5-fold CV grouped by family, one Leiden seed).
+#: per-gene predictors for the calls (Einar 2026-12-12); one is chosen per label type and outer fold on inner folds
+PREDICTORS = ("weighted views", "cluster share", "kNN share", "logistic", "xgboost")
+#: XGBoost (one thread per booster in `methods.xgboost_proba`) is tried only up to this many classes (run time)
+XGB_MAX_CLASSES = 10
+N_INNER = 4
 
-    * Held-out scores: the nested resolution of each outer fold (`choose_resolutions`, seed 0), cluster shares from
-      the training genes of the fold (`class_scores`), averaged over the Leiden seeds of the partition (`ensemble`;
-      one seed gives only a few distinct scores); every labelled gene is scored once, out of fold.
+
+def label_strings(Y, names) -> np.ndarray:
+    """One class name per labelled row for the single-label learners: the class, or the rarest of several."""
+    rare = np.argsort(Y.sum(0), kind="mergesort")
+    first = np.array([next(j for j in rare if row[j]) for row in Y])
+    return np.asarray(names, object)[first]
+
+
+def predictor_scores(name: str, ctx: dict, Y, tr, query, res=None) -> np.ndarray:
+    """Scores (query genes x classes) of one predictor trained on the labelled rows `tr` (bool over rows).
+
+    * weighted views: ParaScape's own integration (`integrate`, "weighted views"): per view, cluster shares at the
+      resolution best on inner folds of the training genes, averaged with weights = inner AUROC above chance
+      (`_inner`, `_weights`);
+    * cluster share: share of the labelled training genes in the gene's Leiden cluster (`cluster_shares`) on the
+      concatenated embedding, averaged over the Leiden seeds at resolution `res`;
+    * kNN share: share among its 15 nearest labelled training genes in the same embedding (the integrated PCs);
+    * logistic / xgboost: `methods.logistic_proba` / `methods.xgboost_proba` (the item-136 learners) on the
+      feature columns of the input views; positive-only types by PU bagging.
+    `query` = embedding gene indices; ctx holds rws, P (PCs), C (partitions), Cv (per-view partitions on the
+    embedding genes, `_on`), fl (families of the rows), X (features), y (label strings per embedding gene), fam,
+    names, pu."""
+    rws, names = ctx["rws"], ctx["names"]
+    query = np.asarray(query, int)
+    if not len(query):
+        return np.zeros((0, Y.shape[1]))
+    if name == "cluster share":
+        return np.mean([cluster_shares(Y, Pp[rws], Pp.max() + 1, tr)[Pp[query]] for Pp in ctx["C"][res]], axis=0)
+    if name == "weighted views":
+        tri = np.where(tr)[0]
+        inn = family_folds(ctx["fl"][tri], N_INNER, 100)
+        parts, emb = [], []
+        for v, Cr in ctx["Cv"].items():            # per view: resolution chosen on inner folds of the training genes
+            sc = {r: np.nanmean(_inner(Y, Cr[r][0][rws], Cr[r][0].max() + 1, tri, inn)) for r in Cr}
+            r = max(sc, key=sc.get)
+            parts.append((Cr[r][0][rws], Cr[r][0].max() + 1)); emb.append(Cr[r][0])
+        w = _weights(Y, parts, tri, inn)
+        return sum(wi * cluster_shares(Y, cl[rws], ncl, tr)[cl[query]]
+                   for (_, ncl), cl, wi in zip(parts, emb, w) if wi > 0) / w[w > 0].sum()
+    if name == "kNN share":
+        from sklearn.neighbors import NearestNeighbors
+        tri = rws[tr]
+        nn = NearestNeighbors(n_neighbors=min(K, len(tri))).fit(ctx["P"][tri])
+        idx = nn.kneighbors(ctx["P"][query], return_distance=False)
+        return Y[tr][idx].mean(1)
+    from . import methods as MT
+    trm = np.zeros(len(ctx["P"]), bool); trm[rws[tr]] = True
+    tem = np.zeros(len(ctx["P"]), bool); tem[query] = True
+    if name == "logistic":
+        Pq = MT.logistic_proba(ctx["X"], ctx["y"], trm, tem, list(names), pu_positive=ctx["pu"])
+    elif name == "xgboost":
+        Pq = MT.xgboost_proba(ctx["X"], ctx["y"], trm, tem, list(names), ctx["fam"], pu_positive=ctx["pu"])
+    else:
+        raise ValueError(name)
+    return np.asarray(Pq, float)[np.searchsorted(np.flatnonzero(tem), query)]
+
+
+def predictors_for(names, predictors=PREDICTORS) -> list:
+    out = []
+    for p in predictors:
+        if p == "xgboost":
+            try:
+                import xgboost  # noqa: F401
+            except ImportError:
+                continue
+            if len(names) > XGB_MAX_CLASSES:
+                continue
+        out.append(p)
+    return out
+
+
+def heldout_test(oof, Y, fo, perms: int = 1000, seed: int = 7) -> tuple:
+    """Shuffled-label test of held-out scores: mean over folds of the macro AUROC, against labels permuted among
+    the held-out genes of each fold (scores fixed: they were made without those labels). Sequential stopping
+    (Besag & Clifford 1991: at 10 exceedances). Returns (statistic, p, permutations)."""
+    from scipy.stats import rankdata
+    parts = [(rankdata(oof[fo == f], axis=0), Y[fo == f]) for f in range(NFOLD) if (fo == f).any()]
+    st = np.nanmean([auroc_ranked(R, Yt) for R, Yt in parts])
+    rng = np.random.default_rng(seed); ge = 0; k = 0
+    for k in range(1, perms + 1):
+        ge += np.nanmean([auroc_ranked(R, Yt[rng.permutation(len(Yt))]) for R, Yt in parts]) >= st
+        if ge >= 10:
+            break
+    return float(st), (1 + ge) / (1 + k), k
+
+
+def type_calls(tgt: dict, known: set, genes, C: dict, fam, precisions=PRECISIONS, seed: int = 0, gene_ids=None,
+               open_world: bool = False, P=None, X=None, predictors=("cluster share",), perms: int = 1000,
+               Cv: dict | None = None):
+    """New calls for one label type on one embedding (5-fold CV grouped by family).
+
+    * Predictors (`predictor_scores`): for every outer fold, each predictor is scored on N_INNER inner family folds
+      of the training genes (macro AUROC) and the best is used for the held-out genes of that fold; the Leiden
+      resolution of the cluster share is the nested choice of `choose_resolutions`. Every labelled gene is scored
+      once, out of fold. All predictors' held-out AUROC per fold are returned for comparison.
     * Calibration per class on the pooled held-out scores (`calibration`).
-    * Candidates: genes of the embedding with no label of the type (`known`), scored by the cluster shares of all
-      labelled genes at the most often chosen resolution. Positive-only and `open_world` types (`setup_open`):
-      every gene of the embedding is held out once and the genes without a label count as wrong; the candidates
-      are those genes, scored out of fold. Negative classes (`NO_CALL`) are never called.
+    * Candidates: genes of the embedding with no label of the type (`known`), scored by the predictor chosen most
+      often, trained on all labelled genes. Positive-only and `open_world` types (`setup_open`): every gene of the
+      embedding is held out once and genes without a label count as wrong; the candidates are those genes, scored
+      out of fold. Negative classes (`NO_CALL`) are never called.
+    * Significance: `heldout_test` on the held-out scores of the chosen predictor.
     * Fold values: per fold, the precision of the held-out calls that pass each p (5 values).
-    `genes` are indices into `gene_ids` (the embedding genes); `known` holds such indices.
-    Returns (summary dict, calls DataFrame) or None when the type is not testable here."""
+    `genes` are indices into `gene_ids` (the embedding genes); `known` holds such indices; P = PCs and X = feature
+    columns of the embedding genes (needed by kNN share and the learners).
+    Returns (summary dict, calls DataFrame, predictor comparison DataFrame, per-class counts DataFrame) or None
+    when not testable here."""
     open_world = open_world or tgt["kind"] == "pos"
-    n_part = None if ensemble else 1                      # cluster shares averaged over the Leiden seeds
     st = setup_open(tgt, genes) if open_world else setup(tgt, genes)
     if st is None:
         return None
     rws, Y, names = st
+    preds = [p for p in predictors_for(names, predictors) if p != "weighted views" or Cv]
+    ys = np.full(len(genes), None, object); ys[rws] = label_strings(Y, names)
+    ctx = dict(rws=rws, names=names, C=C, P=P, X=X, y=ys, fam=np.asarray(fam)[genes], Cv=Cv,
+               fl=np.asarray(fam)[genes[rws]], pu="member" if tgt["kind"] == "pos" else None)
     choice, _, folds = choose_resolutions({"t": st}, C, fam, genes, (seed,))
     fo = folds[("t", seed)]
-    oof = np.zeros(Y.shape, float)
+    fl = np.asarray(fam)[genes[rws]]
+    oof = {p: np.zeros(Y.shape, float) for p in preds}
+    cmp_rows, chosen = [], {}
     for f in range(NFOLD):
-        r = choice[(seed, f)]
-        oof[fo == f] = np.mean([class_scores(Y, P[rws], P.max() + 1, fo != f, fo == f)[0]
-                                for P in C[r][:n_part]], axis=0)
+        tr, te = fo != f, fo == f
+        tri = np.where(tr)[0]; inn = family_folds(fl[tri], N_INNER, 100 + seed)
+        r = choice[(seed, f)]; inner = {}
+        for p in preds:
+            iv = []
+            for g in range(N_INNER):
+                trg = np.zeros(len(Y), bool); trg[tri[inn != g]] = True
+                teg = tri[inn == g]
+                iv.append(auroc(predictor_scores(p, ctx, Y, trg, rws[teg], r), Y[teg]))
+            inner[p] = float(np.nanmean(iv))
+            oof[p][te] = predictor_scores(p, ctx, Y, tr, rws[te], r)
+        chosen[f] = max(inner, key=lambda p: (inner[p], -preds.index(p)))
+        for p in preds:
+            cmp_rows.append(dict(predictor=p, fold=f, inner_auroc=inner[p], auroc=auroc(oof[p][te], Y[te]),
+                                 auprc=auprc(oof[p][te], Y[te])[0], chosen=p == chosen[f],
+                                 resolution=r if p == "cluster share" else np.nan))
+    S = np.zeros(Y.shape)
+    for f in range(NFOLD):
+        S[fo == f] = oof[chosen[f]][fo == f]
+    use = pd.Series(list(chosen.values())).mode().iloc[0]
     res = pd.Series([choice[(seed, f)] for f in range(NFOLD)]).mode().iloc[0]
     callable_ = [j for j, c in enumerate(names) if c not in NO_CALL and c != NO_LABEL]
-    cal = {j: calibration(oof[:, j], Y[:, j]) for j in callable_}
+    cal = {j: calibration(S[:, j], Y[:, j]) for j in callable_}
     gid = np.asarray(genes) if gene_ids is None else np.asarray(gene_ids)[genes]
     if open_world:
         cand = np.array([k for k in np.where(Y[:, -1])[0] if genes[rws[k]] not in known], int)
-        cand_genes, Sc = gid[rws[cand]], oof[cand]
+        cand_genes, Sc = gid[rws[cand]], S[cand]
     else:
         lab = np.zeros(len(genes), bool); lab[rws] = True
         unl = np.array([k for k in range(len(genes)) if not lab[k] and genes[k] not in known], int)
-        tr = np.ones(len(Y), bool)
-        Sc = np.mean([cluster_shares(Y, P[rws], P.max() + 1, tr)[P[unl]] for P in C[res][:n_part]], axis=0)
+        Sc = predictor_scores(use, ctx, Y, np.ones(len(Y), bool), unl, res)
         cand_genes = gid[unl]
     E = np.zeros((len(cand_genes), len(names)))
     Eh = np.zeros(Y.shape)
     for j in callable_:
         E[:, j] = calibrated_precision(Sc[:, j], *cal[j])
-        Eh[:, j] = calibrated_precision(oof[:, j], *cal[j])
+        Eh[:, j] = calibrated_precision(S[:, j], *cal[j])
     best = E.max(1) if len(names) else np.zeros(len(cand_genes))
-    summ = dict(kind=tgt["kind"], open_world=open_world, n_labelled_used=len(rws), n_classes=len(names), n_candidates=len(cand_genes),
-                resolution=res, max_precision=max([float(c[1][0]) if len(c[1]) else 0.0 for c in cal.values()] or [0.0]))
+    stat, p_val, npm = heldout_test(S, Y, fo, perms)
+    summ = dict(kind=tgt["kind"], open_world=open_world, n_labelled_used=len(rws), n_classes=len(names),
+                n_candidates=len(cand_genes), resolution=res, predictors="; ".join(preds),
+                predictor_used="; ".join(chosen[f] for f in range(NFOLD)), predictor_candidates=use,
+                heldout_auroc=stat, p_heldout=p_val, n_perms=npm,
+                max_precision=max([float(c[1][0]) if len(c[1]) else 0.0 for c in cal.values()] or [0.0]))
     for p in precisions:
         summ[f"new_{p:g}"] = int((best >= p).sum())
         fp = []
@@ -923,25 +1052,59 @@ def type_calls(tgt: dict, known: set, genes, C: dict, fam, precisions=PRECISIONS
         summ[f"precision_folds_{p:g}"] = " ".join("nan" if np.isnan(v) else f"{v:.3f}" for v in fp)
         summ[f"precision_mean_{p:g}"] = float(np.nanmean(fp)) if np.isfinite(fp).any() else np.nan
         summ[f"precision_sd_{p:g}"] = float(np.nanstd(fp, ddof=1)) if np.isfinite(fp).sum() > 1 else np.nan
+    per_class = pd.DataFrame([dict(label_class=names[j], n_known_class=int(Y[:, j].sum()),
+                                   max_precision=float(cal[j][1][0]) if len(cal[j][1]) else 0.0,
+                                   **{f"new_{p:g}": int((E[:, j] >= p).sum()) for p in precisions})
+                              for j in callable_])
     rows = []
     lo = min(precisions)
     for k, j in zip(*np.where(E >= lo)):
         rows.append(dict(gene_id=cand_genes[k], label_class=names[j], score=float(Sc[k, j]),
                          estimated_precision=float(E[k, j]),
                          min_precision_passed=max(p for p in precisions if E[k, j] >= p)))
-    return summ, pd.DataFrame(rows, columns=["gene_id", "label_class", "score", "estimated_precision",
-                                             "min_precision_passed"])
+    return (summ, pd.DataFrame(rows, columns=["gene_id", "label_class", "score", "estimated_precision",
+                                              "min_precision_passed"]), pd.DataFrame(cmp_rows), per_class)
 
 
-def calls(inputs, labels, gene_graph, out, organism="tg", perms=200, precisions=PRECISIONS, removal=SOURCE_REMOVAL,
-          seed: int = 0):
+_W = {}
+
+
+def _calls_part(t):
+    """One label type of `calls` (module-level so worker processes can run it); cached as a part file."""
+    w = _W
+    tag = os.path.join(w["part"], t.replace("/", "_").replace(" ", "_") + ".pkl")
+    if os.path.exists(tag):
+        return tag
+    G, cov, V, T, REM, views = w["G"], w["cov"], w["V"], w["T"], w["REM"], w["views"]
+    vs = [v for v in views if v not in removed_views(REM, t)]
+    genes, P, C = embed(vs, G, cov, V, w["cache"])
+    cols = [c for v in vs for c in V[v]]
+    X = G.iloc[genes][cols].to_numpy(np.float32)
+    Cv = None
+    if "weighted views" in w["predictors"]:
+        Cv = {}
+        for v in vs:
+            gv, _, Cvv = embed([v], G, cov, V, w["cache"])
+            Cv[v] = _on(genes, gv, Cvv)
+    r = type_calls(T[t], w["known"][t], genes, C, w["fam"], w["precisions"], w["seed"], w["ids"], t in OPEN_WORLD,
+                   P=P, X=X, predictors=w["predictors"], perms=w["perms"], Cv=Cv)
+    pd.to_pickle(r, tag)
+    log("calls", t, None if r is None else {p: r[0][f"new_{p:g}"] for p in w["precisions"]},
+        None if r is None else r[0]["predictor_used"])
+    return tag
+
+
+def calls(inputs, labels, gene_graph, out, organism="tg", perms=1000, precisions=PRECISIONS, removal=SOURCE_REMOVAL,
+          seed: int = 0, predictors=PREDICTORS, workers: int = 1, tag: str = "calls", existing_only: bool = False):
     """Fig 2A: per label type the known genes and the new genes called at held-out precision >= each p, on the
-    all-minus-source embedding of the type (cached by `score`). Significance = the all-minus-source permutation
-    p of `score` (AUROC), Benjamini-Hochberg across the testable label types. Writes calls_<org>_summary.csv and
-    calls_<org>_genes.csv (gene, label type, class, score, estimated precision). Runs `score` first if its table is
-    missing."""
-    f = os.path.join(out, f"scores_{organism}_auroc.csv")
-    S = pd.read_csv(f) if os.path.exists(f) else score(inputs, labels, gene_graph, out, organism, perms, removal=removal)
+    all-minus-source embedding of the type (embeddings cached by `score`), with the per-gene predictor chosen on
+    inner folds (`type_calls`). Significance = `heldout_test`, Benjamini-Hochberg across the testable label types.
+    Writes <tag>_<org>_summary.csv, <tag>_<org>_genes.csv (gene, label type, class, score, estimated precision)
+    <tag>_<org>_predictors.csv (held-out AUROC / AUPRC per label type, predictor and fold) and
+    <tag>_<org>_classes.csv (per label class: known genes and new genes at each p) and <tag>_<org>_categories.csv
+    (per label category of `label_categories.tsv`: union of the significant types' new genes). `existing_only`:
+    aggregate only the label types already finished (files <tag>_partial_*), computing nothing. Resumable: one
+    part file per label type in <out>/cache_<org>/<tag>_parts; `workers` label types at a time."""
     G, cov, V = load_inputs(inputs)
     views = list(V)
     ids = G.index.astype(str).to_numpy()
@@ -951,34 +1114,95 @@ def calls(inputs, labels, gene_graph, out, organism="tg", perms=200, precisions=
     T = targets(L, ids, gg)
     REM = source_removal(removal)
     ix = {g: i for i, g in enumerate(ids)}
-    A = S[(S.row == ALL_MINUS_SOURCE) & S.testable.astype(bool)].set_index("type")
-    q = pd.Series(bh(A.p_auroc.values), index=A.index)
-    cache = os.path.join(out, f"cache_{organism}")
-    summ, gl = [], []
-    for t in T:
-        known = {ix[g] for g in L.loc[L["type"] == t, "gene_id"] if g in ix} | set(T[t]["sets"])
+    known = {t: {ix[g] for g in L.loc[L["type"] == t, "gene_id"] if g in ix} | set(T[t]["sets"]) for t in T}
+    part = os.path.join(out, f"cache_{organism}", f"{tag}_parts"); os.makedirs(part, exist_ok=True)
+    _W.update(G=G, cov=cov, V=V, T=T, REM=REM, views=views, fam=fam, ids=ids, known=known, part=part,
+              cache=os.path.join(out, f"cache_{organism}"), precisions=precisions, seed=seed,
+              predictors=tuple(predictors), perms=perms)
+    types = list(T)
+    if existing_only:            # progress view of a running job: aggregate the finished label types only
+        types = [t for t in types if os.path.exists(os.path.join(part, t.replace("/", "_").replace(" ", "_") + ".pkl"))]
+        tags = [os.path.join(part, t.replace("/", "_").replace(" ", "_") + ".pkl") for t in types]
+        tag = f"{tag}_partial"
+    elif workers > 1:
+        import multiprocessing as mp
+        with mp.get_context("fork").Pool(workers) as pool:
+            tags = pool.map(_calls_part, types, chunksize=1)
+    else:
+        tags = [_calls_part(t) for t in types]
+    summ, gl, cmp_, cls_ = [], [], [], []
+    for t, f in zip(types, tags):
         vs = [v for v in views if v not in removed_views(REM, t)]
-        base = dict(type=t, n_known=len(known), embedding=embedding_name(vs, views),
+        base = dict(type=t, n_known=len(known[t]), embedding=embedding_name(vs, views),
                     removed_views=" ".join(removed_views(REM, t)))
-        if t not in A.index:
-            summ.append(base | dict(testable=False)); continue
-        genes, _, C = embed(vs, G, cov, V, cache)
-        r = type_calls(T[t], known, genes, C, fam, precisions, seed, ids, t in OPEN_WORLD)
+        r = pd.read_pickle(f)
         if r is None:
             summ.append(base | dict(testable=False)); continue
-        s, g = r
-        summ.append(base | dict(testable=True, auroc=A.loc[t, "auroc_mean"], p_auroc=A.loc[t, "p_auroc"],
-                                q_auroc_types=q[t], significant=bool(q[t] < 0.05)) | s)
-        gl.append(g.assign(label_type=t))
-        log("calls", t, {p: s[f"new_{p:g}"] for p in precisions})
+        s, g, c, k = r
+        summ.append(base | dict(testable=True) | s)
+        gl.append(g.assign(label_type=t)); cmp_.append(c.assign(type=t)); cls_.append(k.assign(type=t))
     R = pd.DataFrame(summ); R.insert(0, "organism", organism)
-    R.to_csv(os.path.join(out, f"calls_{organism}_summary.csv"), index=False)
+    m = R.testable.astype(bool)
+    R.loc[m, "q_heldout"] = bh(R.loc[m, "p_heldout"].values)
+    R["significant"] = R.q_heldout < 0.05
+    R.to_csv(os.path.join(out, f"{tag}_{organism}_summary.csv"), index=False)
     GL = pd.concat(gl) if gl else pd.DataFrame(columns=["gene_id", "label_class", "score", "estimated_precision",
                                                         "min_precision_passed", "label_type"])
     GL = GL[["gene_id", "label_type", "label_class", "score", "estimated_precision", "min_precision_passed"]]
     GL = GL.sort_values(["label_type", "estimated_precision", "score"], ascending=[True, False, False])
-    GL.to_csv(os.path.join(out, f"calls_{organism}_genes.csv"), index=False)
-    return R, GL
+    GL.to_csv(os.path.join(out, f"{tag}_{organism}_genes.csv"), index=False)
+    kid = {t: {ids[i] for i in ks} for t, ks in known.items()}
+    category_counts(R, GL, kid, precisions).to_csv(os.path.join(out, f"{tag}_{organism}_categories.csv"), index=False)
+    CP = pd.concat(cmp_) if cmp_ else pd.DataFrame()
+    CP.to_csv(os.path.join(out, f"{tag}_{organism}_predictors.csv"), index=False)
+    if cls_:
+        K = pd.concat(cls_)
+        K[["type"] + [c for c in K.columns if c != "type"]].to_csv(os.path.join(out, f"{tag}_{organism}_classes.csv"),
+                                                                   index=False)
+    return R, GL, CP
+
+
+LABEL_CATEGORIES = os.path.join(DATA, "label_types", "label_categories.tsv")
+
+
+def label_categories(path: str = LABEL_CATEGORIES) -> pd.DataFrame:
+    """type -> category (about 8 groups for the short Fig 2A), with the category order."""
+    return pd.read_csv(path, sep="\t", keep_default_na=False)
+
+
+def category_counts(R: pd.DataFrame, GL: pd.DataFrame, known: dict, precisions=PRECISIONS,
+                    categories: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Per category: known genes (union over its label types), and new genes at each p = union over its testable
+    label types of the genes with a call of estimated precision >= p (a gene new for two types counts once).
+    `known` = {type: set of gene ids}."""
+    Cg = label_categories() if categories is None else categories
+    cat = dict(zip(Cg["type"], Cg["category"]))
+    missing = sorted(set(R["type"]) - set(cat))
+    if missing:
+        raise ValueError(f"label types without a category: {missing}")
+    best = GL.groupby(["label_type", "gene_id"]).estimated_precision.max().reset_index()
+    rows = []
+    for c in pd.unique(Cg["category"]):
+        types = [t for t in R["type"] if cat[t] == c]
+        if not types:
+            continue
+        tst = [t for t in types if bool(R.set_index("type").loc[t, "testable"])]
+        sig = [t for t in tst if bool(R.set_index("type").loc[t, "significant"])]
+        b = best[best.label_type.isin(sig)]
+        row = dict(category=c, n_types=len(types), n_testable=len(tst), n_significant=len(sig),
+                   types="; ".join(types), n_known=len(set().union(*[known[t] for t in types])))
+        for p in precisions:
+            row[f"new_{p:g}"] = int(b.loc[b.estimated_precision >= p, "gene_id"].nunique())
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def compare_predictors(CP: pd.DataFrame, metric: str = "auroc") -> pd.DataFrame:
+    """Per label type and predictor: mean and SD of the held-out metric over the 5 folds and how often it was
+    chosen on the inner folds."""
+    g = CP.groupby([k for k in ("type", "predictor") if k in CP.columns])
+    return pd.DataFrame({f"{metric}_mean": g[metric].mean(), f"{metric}_sd": g[metric].std(ddof=1),
+                         "times_chosen": g.chosen.sum(), "n_folds": g.size()}).reset_index()
 
 
 # --------------------------------------------------------------------------------------------- CLI
@@ -1007,12 +1231,15 @@ def main(argv=None) -> int:
     c = sub.add_parser("calls", help="known and new genes per label type at held-out precision >= p (Fig 2A)")
     c.add_argument("--inputs", required=True); c.add_argument("--labels", required=True)
     c.add_argument("--gene-graph", default=None); c.add_argument("--out", required=True)
-    c.add_argument("--organism", default="tg"); c.add_argument("--perms", type=int, default=200)
+    c.add_argument("--organism", default="tg"); c.add_argument("--perms", type=int, default=1000)
     c.add_argument("--removal", default=SOURCE_REMOVAL)
     c.add_argument("--precision", type=float, nargs="+", default=list(PRECISIONS))
+    c.add_argument("--predictors", nargs="+", default=list(PREDICTORS), choices=list(PREDICTORS))
+    c.add_argument("--workers", type=int, default=1); c.add_argument("--tag", default="calls")
     a = ap.parse_args(argv)
     if a.cmd == "calls":
-        R, GL = calls(a.inputs, a.labels, a.gene_graph, a.out, a.organism, a.perms, tuple(a.precision), a.removal)
+        R, GL, _ = calls(a.inputs, a.labels, a.gene_graph, a.out, a.organism, a.perms, tuple(a.precision), a.removal,
+                         predictors=a.predictors, workers=a.workers, tag=a.tag)
         log("calls: wrote", len(R), "label types and", len(GL), "gene calls")
     elif a.cmd == "score":
         S = score(a.inputs, a.labels, a.gene_graph, a.out, a.organism, a.perms, removal=a.removal)

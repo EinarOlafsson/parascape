@@ -1,0 +1,45 @@
+type	category
+compartment	location
+sub-organelle position	location
+host-cell destination	host-facing / secreted
+EC	function / pathway
+pathway	function / pathway
+GO process	function / pathway
+transporter / channel family	function / pathway
+complex	complex / interaction
+interaction module	complex / interaction
+physical partner	complex / interaction
+fitness in vitro	fitness / phenotype
+fitness in vivo	fitness / phenotype
+condition-specific fitness	fitness / phenotype
+imaging phenotype	fitness / phenotype
+life-cycle requirement (PlasmoGEM)	fitness / phenotype
+synthetic-lethal partner	fitness / phenotype
+drug resistance / sensitivity	fitness / phenotype
+drug-target engagement	fitness / phenotype
+differentiation regulator	fitness / phenotype
+stage-specific	expression / regulation / stage
+cell-cycle phase	expression / regulation / stage
+mRNA stability	expression / regulation / stage
+translation efficiency	expression / regulation / stage
+abundance class	expression / regulation / stage
+chromatin state at the gene	expression / regulation / stage
+RNA-binding / m6A	expression / regulation / stage
+antisense / alternative transcription	expression / regulation / stage
+transcription factor	expression / regulation / stage
+calcium-responsive	expression / regulation / stage
+InterPro domain family	structure / sequence / family
+fold class	structure / sequence / family
+intrinsically disordered	structure / sequence / family
+signal peptide / TM / GPI	structure / sequence / family
+lineage-specific	structure / sequence / family
+strain-polymorphic / selection	structure / sequence / family
+multigene family	structure / sequence / family
+host-facing	host-facing / secreted
+secreted / exported	host-facing / secreted
+antigen / epitope	host-facing / secreted
+host-transcription effector	host-facing / secreted
+host-protein interactor	host-facing / secreted
+PTM	modification
+palmitoylated	modification
+kinase / phosphatase substrate	modification

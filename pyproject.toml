@@ -79,7 +79,7 @@ packages = ["parascape", "parascape.spaces", "parascape.backdrops", "parascape.p
 include-package-data = false
 
 [tool.setuptools.package-data]
-parascape = ["data_manifest.json", "pack_index.json", "data/icons/*.svg", "data/icons/spacr/*.png", "data/label_types/source_removal.tsv"]
+parascape = ["data_manifest.json", "pack_index.json", "data/icons/*.svg", "data/icons/spacr/*.png", "data/label_types/source_removal.tsv", "data/label_types/label_categories.tsv"]
 
 [tool.setuptools.exclude-package-data]
 parascape = ["data/embeddings/*"]

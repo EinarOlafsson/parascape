@@ -159,26 +159,35 @@ def test_calls_label_unlabelled_genes_from_a_predictive_view(tmp_path):
     out = d / "out"
     # source removal points at the noise view, so the all-minus-source embedding is the signal view
     (d / "removal.tsv").write_text("type\tremoved_views\treason\tunsure\ncompartment\tnoise\ttest\tFalse\n")
-    R, GL = PR.calls(str(d), str(d / "labels.parquet"), None, str(out), perms=40, removal=str(d / "removal.tsv"))
+    R, GL, CP = PR.calls(str(d), str(d / "labels.parquet"), None, str(out), perms=200, removal=str(d / "removal.tsv"))
     r = R.set_index("type").loc["compartment"]
     L = pd.read_parquet(d / "labels.parquet")
     assert r.testable and r.significant and r.embedding == "signal"
     assert r.n_known == len(L) and r.n_candidates == 360 - len(L)
-    assert r["new_0.9"] <= r["new_0.8"] <= r["new_0.7"] <= r.n_candidates
+    assert r["new_0.95"] <= r["new_0.9"] <= r["new_0.85"] <= r["new_0.8"] <= r["new_0.75"] <= r["new_0.7"] <= r.n_candidates
+    K = pd.read_csv(out / "calls_tg_classes.csv")
+    assert set(K.label_class) == {"apicoplast", "micronemes", "nucleus"} and (K["new_0.7"] >= K["new_0.9"]).all()
     assert r["new_0.9"] >= 0.8 * r.n_candidates                       # the classes are well separated
     assert len(r["precision_folds_0.9"].split()) == PR.NFOLD and r["precision_mean_0.9"] >= 0.9
     # every call is an unlabelled gene, its precision passes the level it is listed at, and the class is right
     assert not set(GL.gene_id) & set(L.gene_id)
     assert (GL.estimated_precision >= GL.min_precision_passed).all()
     truth = dict(zip([f"G{i:04d}" for i in range(360)], np.repeat(["apicoplast", "micronemes", "nucleus"], 120)))
-    top = GL[GL.min_precision_passed == 0.9]
+    top = GL[GL.min_precision_passed >= 0.9]
     assert (top.label_class == top.gene_id.map(truth)).mean() >= 0.9
     assert (out / "calls_tg_summary.csv").exists() and (out / "calls_tg_genes.csv").exists()
+    # every predictor scored on the 5 outer folds, exactly one chosen per fold (on inner folds)
+    assert set(CP.predictor) >= {"weighted views", "cluster share", "kNN share", "logistic"}
+    assert (CP.groupby("predictor").size() == PR.NFOLD).all() and (CP.groupby("fold").chosen.sum() == 1).all()
+    assert len(r.predictor_used.split("; ")) == PR.NFOLD
+    C = PR.compare_predictors(CP)
+    assert (C.auroc_mean > 0.9).all() and C.times_chosen.sum() == PR.NFOLD
 
 
 def test_calls_on_a_noise_embedding_are_not_significant(tmp_path):
     d = _fixture(tmp_path)
-    R, GL = PR.calls(str(d), str(d / "labels.parquet"), None, str(d / "out"), perms=40, removal=str(d / "removal.tsv"))
+    R, GL, CP = PR.calls(str(d), str(d / "labels.parquet"), None, str(d / "out"), perms=200,
+                         removal=str(d / "removal.tsv"))
     r = R.set_index("type").loc["compartment"]
     assert r.embedding == "noise" and not r.significant
     assert r["new_0.9"] == 0 and r.max_precision < 0.9
@@ -196,9 +205,53 @@ def test_open_world_types_count_unlabelled_genes_as_wrong(tmp_path):
     sets |= {int(i): frozenset(["scattered"]) for i in rng.choice(np.arange(60, 300), 25, replace=False)}
     r = PR.type_calls(dict(kind="cls", sets=sets, note=""), set(sets), genes, C, genes.astype(str),
                       open_world=True)
-    summ, calls = r
+    summ, calls, _, K = r
+    assert set(K.label_class) == {"tight", "scattered"} and K.set_index("label_class").loc["tight", "n_known_class"] == 27
     assert summ["open_world"] and summ["n_candidates"] == n - len(sets)
     assert set(calls.label_class) <= {"tight"}
     assert set(calls.gene_id.astype(int)) <= {27, 28, 29}               # only the unlabelled genes of cluster 0
     S, Y, names = PR.setup_open(dict(kind="cls", sets=sets), genes)
     assert names[-1] == PR.NO_LABEL and Y[:, -1].sum() == n - len(sets) and len(Y) == n
+
+
+def test_heldout_test_separates_signal_from_noise():
+    rng = np.random.default_rng(3)
+    Y = np.zeros((300, 2), bool); Y[np.arange(300), rng.integers(0, 2, 300)] = True
+    fo = np.arange(300) % PR.NFOLD
+    good = Y + rng.normal(0, 0.3, Y.shape)
+    st, p, n = PR.heldout_test(good, Y, fo, perms=500)
+    assert st > 0.9 and p < 0.01 and n == 500
+    st, p, n = PR.heldout_test(rng.random(Y.shape), Y, fo, perms=500)
+    assert p > 0.05 and n < 500                                        # stops early at 10 exceedances
+
+
+def test_logistic_predictor_beats_clusters_on_a_linear_label(tmp_path):
+    """A label that is a linear threshold of one feature: the learner is chosen on the inner folds."""
+    rng = np.random.default_rng(6)
+    n = 400
+    X = rng.normal(0, 1, (n, 6)).astype(np.float32)
+    lab = np.where(X[:, 0] > 0, "high", "low")
+    genes = np.arange(n)
+    C = {1.0: np.vstack([rng.integers(0, 8, n) for _ in range(3)])}  # clusters unrelated to the label
+    sets = {i: frozenset([lab[i]]) for i in range(n) if rng.random() < 0.7}
+    summ, calls, CP, _ = PR.type_calls(dict(kind="cls", sets=sets), set(sets), genes, C, genes.astype(str), P=X, X=X,
+                                    predictors=("cluster share", "kNN share", "logistic"), perms=200)
+    assert summ["predictor_used"].split("; ").count("logistic") >= 4
+    c = PR.compare_predictors(CP).set_index("predictor")
+    assert c.loc["logistic", "auroc_mean"] > 0.95 > 0.7 > c.loc["cluster share", "auroc_mean"]
+    assert summ["new_0.9"] > 0.8 * summ["n_candidates"]
+
+
+def test_label_categories_cover_both_organisms_and_count_unions():
+    Cg = PR.label_categories()
+    assert Cg["type"].is_unique and 6 <= Cg["category"].nunique() <= 10
+    for org in ("tg", "pf"):
+        types = set(pd.read_parquet(os.path.join(PR.DATA, "label_types", f"{org}_label_types.parquet"))["type"])
+        assert types <= set(Cg["type"]), org
+    cats = pd.DataFrame({"type": ["a", "b", "c"], "category": ["X", "X", "Y"]})
+    R = pd.DataFrame({"type": ["a", "b", "c"], "testable": [True, True, True], "significant": [True, True, False]})
+    GL = pd.DataFrame({"gene_id": ["g1", "g1", "g2", "g3", "g4"], "label_type": ["a", "b", "b", "a", "c"],
+                       "estimated_precision": [0.95, 0.8, 0.75, 0.72, 0.99]})
+    K = PR.category_counts(R, GL, {"a": {"k1"}, "b": {"k1", "k2"}, "c": set()}, (0.9, 0.8, 0.7), cats).set_index("category")
+    assert K.loc["X", "new_0.9"] == 1 and K.loc["X", "new_0.8"] == 1 and K.loc["X", "new_0.7"] == 3   # g1 once
+    assert K.loc["X", "n_known"] == 2 and K.loc["Y", "new_0.7"] == 0                                    # c is n.s.
