@@ -43,7 +43,11 @@ Paper Fig 1C-F (item 137, 2026-12-12). One implementation for the app, the CLI a
   genes only) is the ParaScape predictor; `integrate` writes it as the "all minus source" row.
 * **Fair comparison with the parts.** A part is not scored on label types it is a source of (`part_values`).
 
-CLI: ``python -m parascape.predictiveness score|integrate|umap|zooms|calls ...`` (``parascape-predictiveness``).
+* **Organisms.** `inputs` (`predictiveness_inputs`) writes the genes x features inputs of T. gondii or
+  P. falciparum; `--families` gives the CV families (OrthoMCL groups) when there is no gene graph; source-removal
+  rows may be organism-specific (`source_removal`).
+
+CLI: ``python -m parascape.predictiveness inputs|score|integrate|umap|zooms|calls ...`` (``parascape-predictiveness``).
 """
 from __future__ import annotations
 
@@ -79,10 +83,17 @@ def log(*a):
 
 
 # --------------------------------------------------------------------------------------------- source removal
-def source_removal(path: str = SOURCE_REMOVAL) -> pd.DataFrame:
-    """The source-removal table: type, removed_views (space separated), reason, unsure."""
+def source_removal(path: str = SOURCE_REMOVAL, organism: str | None = None) -> pd.DataFrame:
+    """The source-removal table: type, removed_views (space separated), reason, unsure. Rows with an empty
+    `organism` hold for every organism; a row naming an organism (tg / pf) replaces the general row of that type
+    for that organism (the same label type can come from columns that sit in other views there)."""
     t = pd.read_csv(path, sep="\t", keep_default_na=False)
     t["removed_views"] = t["removed_views"].astype(str)
+    if "organism" not in t.columns:
+        t["organism"] = ""
+    general = t[t.organism == ""]
+    own = t[t.organism == organism] if organism else t.iloc[:0]
+    t = pd.concat([general[~general.type.isin(own.type)], own], ignore_index=True)
     return t.set_index("type")
 
 
@@ -199,8 +210,33 @@ def families_from_gene_graph(path: str, ids) -> np.ndarray:
     return np.where(fam == "", np.asarray(ids, str), fam)
 
 
+def families_from_table(path: str, ids) -> np.ndarray:
+    """Gene families from a gene_id, family table (`predictiveness_inputs` writes families.parquet); a gene
+    without a family is its own family."""
+    t = pd.read_parquet(path) if path.endswith(".parquet") else pd.read_csv(path, sep=None, engine="python")
+    fam = t.astype(str).set_index("gene_id")["family"].reindex(np.asarray(ids, str))
+    bad = (fam.isna() | fam.isin(["", "nan", "None"])).to_numpy()
+    return np.where(bad, np.asarray(ids, str), fam.fillna("").to_numpy(str))
+
+
+def gene_families(gene_graph, families, ids) -> np.ndarray:
+    """The CV families: a families table if given, else the gene graph's, else every gene its own family."""
+    if families:
+        return families_from_table(families, ids)
+    return families_from_gene_graph(gene_graph, ids) if gene_graph else np.asarray(ids, str).copy()
+
+
+#: label types whose measured rows are used when the catalogue also holds papers / orthology rows (as the T. gondii
+#: gene graph uses the measured hyperLOPIT niche for compartment): type -> text in the catalogue `label`
+MEASURED_FIRST = {"compartment": "hyperLOPIT"}
+
+
 def targets(labels: pd.DataFrame, ids, gg: dict | None = None) -> dict:
-    """label type -> dict(kind 'cls' | 'pos', sets {gene index: frozenset(classes)}, note)."""
+    """label type -> dict(kind 'cls' | 'pos', sets {gene index: frozenset(classes)}, note).
+
+    Without a gene graph (P. falciparum) the catalogue values are the classes; a catalogue type that holds one
+    class only (it lists members, e.g. palmitoylated, host-facing from papers) is member vs non-member among the
+    genes of the embedding, like the positive-only types."""
     ix = {g: i for i, g in enumerate(ids)}
     T = {}
 
@@ -247,10 +283,17 @@ def targets(labels: pd.DataFrame, ids, gg: dict | None = None) -> dict:
             dd = d[d["label"].str.contains("blood stage")]
             s = {ix[g]: frozenset([v]) for g, v in zip(dd.gene_id, dd.value) if g in ix}
             note = "blood-stage knockout phenotype"
+        elif d["value"].astype(str).nunique() == 1:
+            T[t] = dict(kind="pos", sets={ix[g]: frozenset(["member"]) for g in d.gene_id if g in ix},
+                        note="member vs non-member among genes of the embedding (catalogue lists members only)")
+            continue
         else:
-            dd = d.drop_duplicates("gene_id")
+            dd, note = d, "catalogue value"
+            if t in MEASURED_FIRST and d["label"].astype(str).str.contains(MEASURED_FIRST[t]).any():
+                dd = d[d["label"].astype(str).str.contains(MEASURED_FIRST[t])]
+                note = f"catalogue value, {MEASURED_FIRST[t]} rows only (measured)"
+            dd = dd.drop_duplicates("gene_id")
             s = {ix[g]: frozenset([str(v)]) for g, v in zip(dd.gene_id, dd.value) if g in ix}
-            note = "catalogue value"
         T[t] = dict(kind="cls", sets=s, note=note)
     return T
 
@@ -406,16 +449,18 @@ def score_embedding(row, emb, types, T, genes, C, fam, REM, seeds=SEEDS, perms=2
     return R_, (pd.concat(P_) if P_ else pd.DataFrame()), W
 
 
-def score(inputs, labels, gene_graph, out, organism="tg", perms=200, seeds=SEEDS, removal=SOURCE_REMOVAL):
+def score(inputs, labels, gene_graph, out, organism="tg", perms=200, seeds=SEEDS, removal=SOURCE_REMOVAL,
+          families=None):
     """Every view, all views, and all minus source for every label type; writes scores_<org>_auroc.csv,
-    scores_<org>_auroc_points.csv and resolution_sweep_<org>_auroc.csv. Resumable (parts in the cache)."""
+    scores_<org>_auroc_points.csv and resolution_sweep_<org>_auroc.csv. Resumable (parts in the cache).
+    `families`: a gene_id, family table for the CV folds (default: the gene graph's families)."""
     G, cov, V = load_inputs(inputs)
     views = list(V)
     ids = G.index.astype(str).to_numpy()
     gg = gene_graph_labels(gene_graph, ids) if gene_graph else None
-    fam = families_from_gene_graph(gene_graph, ids) if gene_graph else ids.copy()
+    fam = gene_families(gene_graph, families, ids)
     T = targets(pd.read_parquet(labels), ids, gg)
-    REM = source_removal(removal)
+    REM = source_removal(removal, organism)
     missing = sorted(set(T) - set(REM.index))
     if missing:
         raise SystemExit(f"types without a source-removal row: {missing}")
@@ -457,10 +502,14 @@ def holm(p) -> np.ndarray:
     return out
 
 
+def _organism_of(S: pd.DataFrame):
+    return str(S["organism"].dropna().iloc[0]) if "organism" in S and S["organism"].notna().any() else None
+
+
 def part_values(S: pd.DataFrame, view: str, metric: str = "auroc", removal: pd.DataFrame | None = None) -> pd.Series:
     """A part's score per label type, with the same source rule as ParaScape: a part is not scored on the label
-    types it is a source of (those cells drop out)."""
-    REM = source_removal() if removal is None else removal
+    types it is a source of (those cells drop out). The organism's own source rows are read from S.organism."""
+    REM = source_removal(organism=_organism_of(S)) if removal is None else removal
     T = S[S.testable.astype(bool) & (S.row == view)].set_index("type")[f"{metric}_mean"]
     keep = [t for t in T.index if t not in REM.index or view not in removed_views(REM, t)]
     return T.loc[keep]
@@ -474,6 +523,8 @@ def compare_with_parts(S: pd.DataFrame, metric: str = "auroc", parts: dict = PAR
     ref = S[S.testable.astype(bool) & (S.row == reference)].set_index("type")[f"{metric}_mean"]
     rows = []
     for name, view in parts.items():
+        if not (S.row == view).any():
+            continue                                    # the organism has no such view
         part = part_values(S, view, metric, removal)
         common = ref.index.intersection(part.index)
         a, b = ref.loc[common].values, part.loc[common].values
@@ -704,7 +755,8 @@ def compare_integrations(P: pd.DataFrame, metric: str = "auroc", reference: str 
     return R
 
 
-def integrate(inputs, labels, gene_graph, out, organism="tg", perms=200, seeds=SEEDS, removal=SOURCE_REMOVAL):
+def integrate(inputs, labels, gene_graph, out, organism="tg", perms=200, seeds=SEEDS, removal=SOURCE_REMOVAL,
+              families=None):
     """Replace the "all minus source" row of scores_<org>_auroc.csv by the ParaScape predictor (integration chosen
     on inner folds) and recompute q over all cells -> scores_<org>_parascape.csv; all integrations per type, seed
     and fold -> integration_<org>.csv. Resumable (per-type parts in the cache)."""
@@ -712,9 +764,9 @@ def integrate(inputs, labels, gene_graph, out, organism="tg", perms=200, seeds=S
     views = list(V)
     ids = G.index.astype(str).to_numpy()
     gg = gene_graph_labels(gene_graph, ids) if gene_graph else None
-    fam = families_from_gene_graph(gene_graph, ids) if gene_graph else ids.copy()
+    fam = gene_families(gene_graph, families, ids)
     T = targets(pd.read_parquet(labels), ids, gg)
-    REM = source_removal(removal)
+    REM = source_removal(removal, organism)
     cache = os.path.join(out, f"cache_{organism}"); part = os.path.join(cache, "integration_parts")
     os.makedirs(part, exist_ok=True)
     S = pd.read_csv(os.path.join(out, f"scores_{organism}_auroc.csv"))
@@ -1095,7 +1147,8 @@ def _calls_part(t):
 
 
 def calls(inputs, labels, gene_graph, out, organism="tg", perms=1000, precisions=PRECISIONS, removal=SOURCE_REMOVAL,
-          seed: int = 0, predictors=PREDICTORS, workers: int = 1, tag: str = "calls", existing_only: bool = False):
+          seed: int = 0, predictors=PREDICTORS, workers: int = 1, tag: str = "calls", existing_only: bool = False,
+          families=None):
     """Fig 2A: per label type the known genes and the new genes called at held-out precision >= each p, on the
     all-minus-source embedding of the type (embeddings cached by `score`), with the per-gene predictor chosen on
     inner folds (`type_calls`). Significance = `heldout_test`, Benjamini-Hochberg across the testable label types.
@@ -1109,10 +1162,10 @@ def calls(inputs, labels, gene_graph, out, organism="tg", perms=1000, precisions
     views = list(V)
     ids = G.index.astype(str).to_numpy()
     gg = gene_graph_labels(gene_graph, ids) if gene_graph else None
-    fam = families_from_gene_graph(gene_graph, ids) if gene_graph else ids.copy()
+    fam = gene_families(gene_graph, families, ids)
     L = pd.read_parquet(labels)
     T = targets(L, ids, gg)
-    REM = source_removal(removal)
+    REM = source_removal(removal, organism)
     ix = {g: i for i, g in enumerate(ids)}
     known = {t: {ix[g] for g in L.loc[L["type"] == t, "gene_id"] if g in ix} | set(T[t]["sets"]) for t in T}
     part = os.path.join(out, f"cache_{organism}", f"{tag}_parts"); os.makedirs(part, exist_ok=True)
@@ -1236,17 +1289,31 @@ def main(argv=None) -> int:
     c.add_argument("--precision", type=float, nargs="+", default=list(PRECISIONS))
     c.add_argument("--predictors", nargs="+", default=list(PREDICTORS), choices=list(PREDICTORS))
     c.add_argument("--workers", type=int, default=1); c.add_argument("--tag", default="calls")
+    for p in (s, i, c):
+        p.add_argument("--families", default=None, help="gene_id, family table for the CV folds (families.parquet)")
+    n = sub.add_parser("inputs", help="write genes.parquet / coverage.parquet / views.json / families.parquet of "
+                                      "an organism (parascape.predictiveness_inputs)")
+    n.add_argument("--organism", required=True, choices=["tg", "pf"]); n.add_argument("--out", required=True)
+    n.add_argument("--esm", default=None, help="gene-keyed ESM-2 feature parquet")
+    n.add_argument("--structure-dir", default=None, help="directory with secondary_structure.parquet + 3di.fasta")
+    n.add_argument("--chromatin-store", default=None, help="chromatin store (used when the node table has no chromatin view)")
     a = ap.parse_args(argv)
-    if a.cmd == "calls":
+    if a.cmd == "inputs":
+        from . import predictiveness_inputs as PI
+        man = PI.build_inputs(a.organism, a.out, a.esm, a.structure_dir, a.chromatin_store)
+        log("inputs:", man["genes"], "genes;", {k: v["columns"] for k, v in man["views"].items()},
+            "missing:", man["missing_views"])
+    elif a.cmd == "calls":
         R, GL, _ = calls(a.inputs, a.labels, a.gene_graph, a.out, a.organism, a.perms, tuple(a.precision), a.removal,
-                         predictors=a.predictors, workers=a.workers, tag=a.tag)
+                         predictors=a.predictors, workers=a.workers, tag=a.tag, families=a.families)
         log("calls: wrote", len(R), "label types and", len(GL), "gene calls")
     elif a.cmd == "score":
-        S = score(a.inputs, a.labels, a.gene_graph, a.out, a.organism, a.perms, removal=a.removal)
+        S = score(a.inputs, a.labels, a.gene_graph, a.out, a.organism, a.perms, removal=a.removal, families=a.families)
         m = S.testable.astype(bool)
         log("wrote", len(S), "rows; AUROC q<0.05:", int((S.q_auroc < 0.05).sum()), "of", int(m.sum()))
     elif a.cmd == "integrate":
-        S2, P = integrate(a.inputs, a.labels, a.gene_graph, a.out, a.organism, a.perms, removal=a.removal)
+        S2, P = integrate(a.inputs, a.labels, a.gene_graph, a.out, a.organism, a.perms, removal=a.removal,
+                          families=a.families)
         log("integrated", int(S2.testable.sum()), "cells; chosen:", P[P.chosen].integration.value_counts().to_dict())
     elif a.cmd == "umap":
         f = os.path.join(a.cache, a.name + ".npz"); zz = dict(np.load(f))

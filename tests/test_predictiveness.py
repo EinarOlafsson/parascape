@@ -255,3 +255,74 @@ def test_label_categories_cover_both_organisms_and_count_unions():
     K = PR.category_counts(R, GL, {"a": {"k1"}, "b": {"k1", "k2"}, "c": set()}, (0.9, 0.8, 0.7), cats).set_index("category")
     assert K.loc["X", "new_0.9"] == 1 and K.loc["X", "new_0.8"] == 1 and K.loc["X", "new_0.7"] == 3   # g1 once
     assert K.loc["X", "n_known"] == 2 and K.loc["Y", "new_0.7"] == 0                                    # c is n.s.
+
+
+# ------------------------------------------------------------------ organisms (P. falciparum Fig 1, item 137)
+def test_pf_source_removal_rows_override_the_general_rows():
+    REM_pf, REM_tg = PR.source_removal(organism="pf"), PR.source_removal(organism="tg")
+    pf = pd.read_parquet(os.path.join(PR.DATA, "label_types", "pf_label_types.parquet"))
+    assert set(pf["type"]) <= set(REM_pf.index)
+    assert REM_pf.index.is_unique and REM_tg.index.is_unique
+    # P. falciparum keeps the P. berghei knockout growth columns in its fitness view: PlasmoGEM loses fitness there
+    assert "fitness" in PR.removed_views(REM_pf, "life-cycle requirement (PlasmoGEM)")
+    assert "fitness" not in PR.removed_views(REM_tg, "life-cycle requirement (PlasmoGEM)")
+    # thermal-profiling engagement counts are interaction-view columns in P. falciparum
+    assert "interaction" in PR.removed_views(REM_pf, "drug-target engagement")
+    # T. gondii is unchanged by the organism rows
+    assert REM_tg.drop(columns="organism").equals(PR.source_removal().drop(columns="organism"))
+
+
+def test_single_class_catalogue_types_become_member_vs_non_member():
+    ids = np.array([f"G{i}" for i in range(50)])
+    L = pd.DataFrame({"gene_id": list(ids[:12]) + list(ids[:30]) + list(ids[30:40]),
+                      "type": ["palmitoylated"] * 12 + ["compartment"] * 30 + ["compartment"] * 10,
+                      "label": ["palmitoylated (P. falciparum)"] * 12 + ["hyperLOPIT location (P. falciparum schizont)"] * 30
+                      + ["compartment (papers)"] * 10,
+                      "value": ["palmitoylated"] * 12 + ["nucleus"] * 15 + ["mitochondrion"] * 15 + ["PVM"] * 10})
+    T = PR.targets(L, ids)
+    assert T["palmitoylated"]["kind"] == "pos" and len(T["palmitoylated"]["sets"]) == 12
+    rows, Y, names = PR.setup(T["palmitoylated"], np.arange(50))
+    assert names == ["member", "non-member"] and Y[:, 0].sum() == 12 and len(rows) == 50
+    # compartment: the measured hyperLOPIT rows only, the papers class is not a target
+    assert set().union(*T["compartment"]["sets"].values()) == {"nucleus", "mitochondrion"}
+    assert len(T["compartment"]["sets"]) == 30
+
+
+def test_family_table_keeps_paralogues_in_one_fold(tmp_path):
+    d = _fixture(tmp_path)
+    G, _, _ = PR.load_inputs(str(d))
+    ids = G.index.astype(str).to_numpy()
+    fam = np.array([f"OG6_{i // 6}" for i in range(len(ids))], object); fam[::7] = ""
+    pd.DataFrame({"gene_id": ids, "family": fam}).to_parquet(d / "families.parquet")
+    F = PR.gene_families(None, str(d / "families.parquet"), ids)
+    assert (F[::7] == ids[::7]).all()                                    # no family -> its own family
+    from parascape.infer_benchmark import family_folds
+    fo = family_folds(F, PR.NFOLD, 0)
+    assert pd.DataFrame({"f": F, "fold": fo}).groupby("f").fold.nunique().max() == 1
+    out = d / "out"
+    S = PR.score(str(d), str(d / "labels.parquet"), None, str(out), organism="pf", perms=60,
+                 removal=str(d / "removal.tsv"), families=str(d / "families.parquet"))
+    sig = S[(S.row == "signal") & (S.type == "compartment")].iloc[0]
+    assert sig.auroc_mean > 0.9 and sig.q_auroc < 0.05 and (S.organism == "pf").all()
+
+
+def test_inputs_chromatin_view_subtracts_the_input(tmp_path):
+    from parascape import predictiveness_inputs as PI
+    st = tmp_path / "chromatin" / "PRJTEST"; st.mkdir(parents=True)
+    ids = [f"PF3D7_{i:07d}" for i in range(6)]
+    X = pd.DataFrame({"gene_id": ids, "S1_HP1_ChIP": [5, 6, 7, 8, 9, 10], "S2_HP1_Input": [4, 4, 4, 4, 4, 4],
+                      "S3_F12_40_hpi": [1, 1, 1, 1, 1, 1], "S4_GFP_ChIP": [3, 3, 3, 3, 3, 3],
+                      "S5_AP2_in_a_line_IP": [4, 4, 4, 4, 4, 4]})
+    X.to_csv(st / "promoter_log2cpm.tsv", sep="\t", index=False)
+    pd.DataFrame({"sample": ["S1", "S2", "S3", "S4", "S5"], "role": ["signal", "signal", "signal", "control", "signal"],
+                  "library_strategy": ["ChIP-Seq", "ChIP-Seq", "RNA-Seq", "ChIP-Seq", "ChIP-Seq"]}).to_csv(
+        st / "runs.tsv", sep="\t", index=False)
+    (st / "done.json").write_text("{}")
+    no = tmp_path / "chromatin" / "PRJNOINPUT"; no.mkdir()
+    X[["gene_id", "S1_HP1_ChIP"]].to_csv(no / "promoter_log2cpm.tsv", sep="\t", index=False)
+    (no / "done.json").write_text("{}")
+    V, prov = PI.chromatin_view(str(tmp_path / "chromatin"), ids)
+    # input, control, an RNA-seq run stored as ChIP, and a study without input are all dropped
+    assert list(V.columns) == ["chip__PRJTEST__S1_HP1_ChIP", "chip__PRJTEST__S5_AP2_in_a_line_IP"]
+    assert V.iloc[:, 0].tolist() == pytest.approx([1.5, 2.5, 3.5, 4.5, 5.5, 6.5])   # minus mean(4, 3)
+    assert prov[0]["n_input"] == 2
