@@ -162,3 +162,23 @@ def test_two_calls_from_the_same_views_count_as_one():
     r = I.loc["TG_A"]
     assert r.n_labels == 4 and r.n_independent == 3, "the two sequence/3Di calls are one piece of evidence"
     assert r.n_kinds == 3 and r.kinds == "location;family;complex"
+
+
+def test_a_gene_the_papers_already_call_host_facing_is_not_a_new_call():
+    class Ev:
+        nodes = {"product": {"TG_S": "subtilisin SUB1", "TG_N": "hypothetical protein",
+                             "TG_L": "hypothetical protein"}}
+        interpro_desc = {}
+        ortholopit = {}
+        lit_compartment = {"TG_L": "Golgi"}
+        lit_host_facing = {"TG_H": True}
+    C = pd.DataFrame([dict(gene_id="TG_S", label_class="host-facing", gene_name="", product_pattern=""),
+                      dict(gene_id="TG_H", label_class="host-facing", gene_name="", product_pattern=""),
+                      dict(gene_id="TG_N", label_class="host-facing", gene_name="", product_pattern=""),
+                      dict(gene_id="TG_L", label_class="Golgi", compartment="Golgi", gene_name="",
+                           product_pattern="")])
+    out = PG.add_novelty(C, evidence=Ev()).set_index("gene_id")
+    assert not out.loc["TG_S", "novel"], "a product that already names a secreted family is not new"
+    assert not out.loc["TG_H", "novel"], "the literature corpus already says host-facing"
+    assert not out.loc["TG_L", "novel"], "the papers already put it in that compartment"
+    assert out.loc["TG_N", "novel"], "a gene nothing says anything about stays new"

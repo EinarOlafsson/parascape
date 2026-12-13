@@ -576,6 +576,32 @@ def claim_words(row, columns=("gene_name", "product_pattern", "label_class")) ->
     return sorted({w for w in words if w not in _STOPWORDS})
 
 
+#: a product name that already says the protein is a secreted effector
+EFFECTOR_RE = r"\b(GRA|ROP|RON|MIC|SUB|SRS|SAG|AMA|CST|MAF|TgIST|TEEGR|WNG)\s?\d|dense granule|rhoptry|" \
+              r"microneme|surface antigen|secreted"
+
+
+def prior_statement(gene: str, claim: str, evidence) -> str:
+    """What was already stated about this gene and this claim, beyond the wording of its product.
+
+    `add_novelty` reads the gene's product, domain and orthologue-copied location; this reads the two curated
+    columns that say it outright -- the compartment and the host-facing status taken from papers -- and, for a
+    host-facing claim, a product name that already names a secreted family. A gene that any of these covers is
+    not a new call, however the product happens to be worded."""
+    out = []
+    c = str(claim).lower()
+    lit = getattr(evidence, "lit_compartment", {}).get(str(gene))
+    if lit and (c in str(lit).lower() or str(lit).lower() in c):
+        out.append(f"compartment from papers: {lit}")
+    if "host" in c or "effector" in c:
+        if getattr(evidence, "lit_host_facing", {}).get(str(gene)):
+            out.append("host-facing in the literature corpus")
+        prod = str(evidence.nodes["product"].get(str(gene), ""))
+        if re.search(EFFECTOR_RE, prod, re.I):
+            out.append(f"product already names a secreted family: {prod[:40]}")
+    return "; ".join(out)
+
+
 def add_novelty(cand: pd.DataFrame, evidence=None, columns=("gene_name", "product_pattern", "label_class")) \
         -> pd.DataFrame:
     """`novel` False where the gene's own ToxoDB annotation already says what the candidate claims.
@@ -596,6 +622,11 @@ def add_novelty(cand: pd.DataFrame, evidence=None, columns=("gene_name", "produc
         hit = [w for w in claim_words(r, columns) if re.search(re.escape(w), text, re.I)]
         if str(r.get("ec", "")) not in ("", "-") and str(r.get("ec", "")) in text:
             hit.append("EC " + str(r["ec"]))
+        claim = " ".join(str(r.get(c, "")) for c in ("compartment", "label_class", "gene_name")
+                         if str(r.get(c, "")) not in ("", "nan", "None"))
+        prior = prior_statement(g, claim, evidence)
+        if prior:
+            hit.append(prior)
         says.append("; ".join(hit))
         novel.append(not hit)
     return cand.assign(novel=novel, annotation_says=says)
