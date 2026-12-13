@@ -936,6 +936,26 @@ def label_strings(Y, names) -> np.ndarray:
     return np.asarray(names, object)[first]
 
 
+def _fit_views(ctx: dict, Y, tr) -> dict:
+    """{view: (clusters, number of clusters, weight)} of the weighted-views predictor: per view the resolution and the
+    weight (inner AUROC above chance, weights sum to 1) from inner folds of the training genes."""
+    rws = ctx["rws"]; tri = np.where(tr)[0]
+    inn = family_folds(ctx["fl"][tri], N_INNER, 100)
+    parts, emb = [], []
+    for Cr in ctx["Cv"].values():
+        sc = {r: np.nanmean(_inner(Y, Cr[r][0][rws], Cr[r][0].max() + 1, tri, inn)) for r in Cr}
+        r = max(sc, key=sc.get)
+        parts.append((Cr[r][0][rws], Cr[r][0].max() + 1)); emb.append(Cr[r][0])
+    w = _weights(Y, parts, tri, inn)
+    return {v: (cl, ncl, wi / w.sum()) for v, (_, ncl), cl, wi in zip(ctx["Cv"], parts, emb, w) if wi > 0}
+
+
+def view_shares(ctx: dict, Y, tr, query, fit: dict | None = None) -> dict:
+    """{view: weight x cluster shares of the query genes}; their sum is the weighted-views score."""
+    fit = fit or _fit_views(ctx, Y, tr)
+    return {v: wi * cluster_shares(Y, cl[ctx["rws"]], ncl, tr)[cl[query]] for v, (cl, ncl, wi) in fit.items()}
+
+
 def predictor_scores(name: str, ctx: dict, Y, tr, query, res=None) -> np.ndarray:
     """Scores (query genes x classes) of one predictor trained on the labelled rows `tr` (bool over rows).
 
@@ -957,16 +977,7 @@ def predictor_scores(name: str, ctx: dict, Y, tr, query, res=None) -> np.ndarray
     if name == "cluster share":
         return np.mean([cluster_shares(Y, Pp[rws], Pp.max() + 1, tr)[Pp[query]] for Pp in ctx["C"][res]], axis=0)
     if name == "weighted views":
-        tri = np.where(tr)[0]
-        inn = family_folds(ctx["fl"][tri], N_INNER, 100)
-        parts, emb = [], []
-        for v, Cr in ctx["Cv"].items():            # per view: resolution chosen on inner folds of the training genes
-            sc = {r: np.nanmean(_inner(Y, Cr[r][0][rws], Cr[r][0].max() + 1, tri, inn)) for r in Cr}
-            r = max(sc, key=sc.get)
-            parts.append((Cr[r][0][rws], Cr[r][0].max() + 1)); emb.append(Cr[r][0])
-        w = _weights(Y, parts, tri, inn)
-        return sum(wi * cluster_shares(Y, cl[rws], ncl, tr)[cl[query]]
-                   for (_, ncl), cl, wi in zip(parts, emb, w) if wi > 0) / w[w > 0].sum()
+        return sum(view_shares(ctx, Y, tr, query).values())
     if name == "kNN share":
         from sklearn.neighbors import NearestNeighbors
         tri = rws[tr]
@@ -1014,6 +1025,25 @@ def heldout_test(oof, Y, fo, perms: int = 1000, seed: int = 7) -> tuple:
     return float(st), (1 + ge) / (1 + k), k
 
 
+def type_setup(tgt: dict, genes, C: dict, fam, seed: int = 0, open_world: bool = False, P=None, X=None, Cv=None):
+    """What every predictor of one label type works on: dict(rws, Y, names, ctx, choice, fo), or None when the type
+    is not testable. `choice` = the nested Leiden resolution per (seed, fold), `fo` = the outer family fold per row."""
+    st = setup_open(tgt, genes) if open_world or tgt["kind"] == "pos" else setup(tgt, genes)
+    if st is None:
+        return None
+    rws, Y, names = st
+    ys = np.full(len(genes), None, object); ys[rws] = label_strings(Y, names)
+    ctx = dict(rws=rws, names=names, C=C, P=P, X=X, y=ys, fam=np.asarray(fam)[genes], Cv=Cv,
+               fl=np.asarray(fam)[genes[rws]], pu="member" if tgt["kind"] == "pos" else None)
+    choice, _, folds = choose_resolutions({"t": st}, C, fam, genes, (seed,))
+    return dict(rws=rws, Y=Y, names=names, ctx=ctx, choice=choice, fo=folds[("t", seed)])
+
+
+def callable_classes(names) -> list:
+    """Column indices of the classes that can be called as a new label (no negatives, no NO_LABEL)."""
+    return [j for j, c in enumerate(names) if c not in NO_CALL and c != NO_LABEL]
+
+
 def type_calls(tgt: dict, known: set, genes, C: dict, fam, precisions=PRECISIONS, seed: int = 0, gene_ids=None,
                open_world: bool = False, P=None, X=None, predictors=("cluster share",), perms: int = 1000,
                Cv: dict | None = None):
@@ -1035,17 +1065,12 @@ def type_calls(tgt: dict, known: set, genes, C: dict, fam, precisions=PRECISIONS
     Returns (summary dict, calls DataFrame, predictor comparison DataFrame, per-class counts DataFrame) or None
     when not testable here."""
     open_world = open_world or tgt["kind"] == "pos"
-    st = setup_open(tgt, genes) if open_world else setup(tgt, genes)
-    if st is None:
+    ts = type_setup(tgt, genes, C, fam, seed, open_world, P, X, Cv)
+    if ts is None:
         return None
-    rws, Y, names = st
+    rws, Y, names, ctx, choice, fo = (ts[k] for k in ("rws", "Y", "names", "ctx", "choice", "fo"))
     preds = [p for p in predictors_for(names, predictors) if p != "weighted views" or Cv]
-    ys = np.full(len(genes), None, object); ys[rws] = label_strings(Y, names)
-    ctx = dict(rws=rws, names=names, C=C, P=P, X=X, y=ys, fam=np.asarray(fam)[genes], Cv=Cv,
-               fl=np.asarray(fam)[genes[rws]], pu="member" if tgt["kind"] == "pos" else None)
-    choice, _, folds = choose_resolutions({"t": st}, C, fam, genes, (seed,))
-    fo = folds[("t", seed)]
-    fl = np.asarray(fam)[genes[rws]]
+    fl = ctx["fl"]
     oof = {p: np.zeros(Y.shape, float) for p in preds}
     cmp_rows, chosen = [], {}
     for f in range(NFOLD):
@@ -1070,7 +1095,7 @@ def type_calls(tgt: dict, known: set, genes, C: dict, fam, precisions=PRECISIONS
         S[fo == f] = oof[chosen[f]][fo == f]
     use = pd.Series(list(chosen.values())).mode().iloc[0]
     res = pd.Series([choice[(seed, f)] for f in range(NFOLD)]).mode().iloc[0]
-    callable_ = [j for j, c in enumerate(names) if c not in NO_CALL and c != NO_LABEL]
+    callable_ = callable_classes(names)
     cal = {j: calibration(S[:, j], Y[:, j]) for j in callable_}
     gid = np.asarray(genes) if gene_ids is None else np.asarray(gene_ids)[genes]
     if open_world:
@@ -1121,29 +1146,54 @@ def type_calls(tgt: dict, known: set, genes, C: dict, fam, precisions=PRECISIONS
 _W = {}
 
 
-def _calls_part(t):
-    """One label type of `calls` (module-level so worker processes can run it); cached as a part file."""
-    w = _W
-    tag = os.path.join(w["part"], t.replace("/", "_").replace(" ", "_") + ".pkl")
-    if os.path.exists(tag):
-        return tag
-    G, cov, V, T, REM, views = w["G"], w["cov"], w["V"], w["T"], w["REM"], w["views"]
-    vs = [v for v in views if v not in removed_views(REM, t)]
+def part_path(part: str, t: str) -> str:
+    return os.path.join(part, t.replace("/", "_").replace(" ", "_") + ".pkl")
+
+
+def type_inputs(w: dict, t: str, per_view: bool = True) -> dict:
+    """Embedding, partitions, features and per-view partitions of a label type (all data minus its source views)."""
+    G, cov, V = w["G"], w["cov"], w["V"]
+    vs = [v for v in w["views"] if v not in removed_views(w["REM"], t)]
     genes, P, C = embed(vs, G, cov, V, w["cache"])
     cols = [c for v in vs for c in V[v]]
-    X = G.iloc[genes][cols].to_numpy(np.float32)
     Cv = None
-    if "weighted views" in w["predictors"]:
+    if per_view:
         Cv = {}
         for v in vs:
             gv, _, Cvv = embed([v], G, cov, V, w["cache"])
             Cv[v] = _on(genes, gv, Cvv)
-    r = type_calls(T[t], w["known"][t], genes, C, w["fam"], w["precisions"], w["seed"], w["ids"], t in OPEN_WORLD,
-                   P=P, X=X, predictors=w["predictors"], perms=w["perms"], Cv=Cv)
+    return dict(genes=genes, P=P, C=C, X=G.iloc[genes][cols].to_numpy(np.float32), Cv=Cv,
+                col_view=np.array([v for v in vs for _ in V[v]]))
+
+
+def _calls_part(t):
+    """One label type of `calls` (module-level so worker processes can run it); cached as a part file."""
+    w = _W
+    tag = part_path(w["part"], t)
+    if os.path.exists(tag):
+        return tag
+    d = type_inputs(w, t, "weighted views" in w["predictors"])
+    r = type_calls(w["T"][t], w["known"][t], d["genes"], d["C"], w["fam"], w["precisions"], w["seed"], w["ids"],
+                   t in OPEN_WORLD, P=d["P"], X=d["X"], predictors=w["predictors"], perms=w["perms"], Cv=d["Cv"])
     pd.to_pickle(r, tag)
     log("calls", t, None if r is None else {p: r[0][f"new_{p:g}"] for p in w["precisions"]},
         None if r is None else r[0]["predictor_used"])
     return tag
+
+
+def calls_context(inputs, labels, gene_graph, out, organism="tg", removal=SOURCE_REMOVAL, seed: int = 0,
+                  families=None) -> dict:
+    """Everything `calls` and its checks (`call_checks`) read, loaded once."""
+    G, cov, V = load_inputs(inputs)
+    ids = G.index.astype(str).to_numpy()
+    gg = gene_graph_labels(gene_graph, ids) if gene_graph else None
+    fam = gene_families(gene_graph, families, ids)
+    L = pd.read_parquet(labels)
+    T = targets(L, ids, gg)
+    ix = {g: i for i, g in enumerate(ids)}
+    known = {t: {ix[g] for g in L.loc[L["type"] == t, "gene_id"] if g in ix} | set(T[t]["sets"]) for t in T}
+    return dict(G=G, cov=cov, V=V, views=list(V), ids=ids, fam=fam, T=T, REM=source_removal(removal, organism), known=known,
+                cache=os.path.join(out, f"cache_{organism}"), seed=seed)
 
 
 def calls(inputs, labels, gene_graph, out, organism="tg", perms=1000, precisions=PRECISIONS, removal=SOURCE_REMOVAL,
@@ -1158,24 +1208,14 @@ def calls(inputs, labels, gene_graph, out, organism="tg", perms=1000, precisions
     (per label category of `label_categories.tsv`: union of the significant types' new genes). `existing_only`:
     aggregate only the label types already finished (files <tag>_partial_*), computing nothing. Resumable: one
     part file per label type in <out>/cache_<org>/<tag>_parts; `workers` label types at a time."""
-    G, cov, V = load_inputs(inputs)
-    views = list(V)
-    ids = G.index.astype(str).to_numpy()
-    gg = gene_graph_labels(gene_graph, ids) if gene_graph else None
-    fam = gene_families(gene_graph, families, ids)
-    L = pd.read_parquet(labels)
-    T = targets(L, ids, gg)
-    REM = source_removal(removal, organism)
-    ix = {g: i for i, g in enumerate(ids)}
-    known = {t: {ix[g] for g in L.loc[L["type"] == t, "gene_id"] if g in ix} | set(T[t]["sets"]) for t in T}
-    part = os.path.join(out, f"cache_{organism}", f"{tag}_parts"); os.makedirs(part, exist_ok=True)
-    _W.update(G=G, cov=cov, V=V, T=T, REM=REM, views=views, fam=fam, ids=ids, known=known, part=part,
-              cache=os.path.join(out, f"cache_{organism}"), precisions=precisions, seed=seed,
-              predictors=tuple(predictors), perms=perms)
+    w = calls_context(inputs, labels, gene_graph, out, organism, removal, seed, families)
+    T, REM, views, ids, known = (w[k] for k in ("T", "REM", "views", "ids", "known"))
+    part = os.path.join(w["cache"], f"{tag}_parts"); os.makedirs(part, exist_ok=True)
+    _W.update(w, part=part, precisions=precisions, predictors=tuple(predictors), perms=perms)
     types = list(T)
     if existing_only:            # progress view of a running job: aggregate the finished label types only
-        types = [t for t in types if os.path.exists(os.path.join(part, t.replace("/", "_").replace(" ", "_") + ".pkl"))]
-        tags = [os.path.join(part, t.replace("/", "_").replace(" ", "_") + ".pkl") for t in types]
+        types = [t for t in types if os.path.exists(part_path(part, t))]
+        tags = [part_path(part, t) for t in types]
         tag = f"{tag}_partial"
     elif workers > 1:
         import multiprocessing as mp
