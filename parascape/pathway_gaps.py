@@ -505,6 +505,56 @@ def _umap_neighbours(umap, known: set, k: int = 20, want=None) -> dict:
     return out
 
 
+# ------------------------------------------------------------------------------------- the panel network
+def neighbour_support(nn: np.ndarray, index: dict, members, candidate, n_universe: int) -> dict:
+    """How unusual it is that a candidate sits among the known members of a set.
+
+    On the same kNN graph ParaScape clusters on: how many of the candidate's k neighbours are members, how
+    many would be expected if its neighbours were drawn at random from the proteome, and the hypergeometric
+    probability of seeing at least that many. The picture alone says nothing; this is the number that does."""
+    m = {index[g] for g in members if g in index}
+    i = index.get(str(candidate))
+    if i is None:
+        return dict(k=0, n_member_neighbours=0, n_members=len(m), expected=np.nan, p=np.nan)
+    nb = [x for x in nn[i] if x != i]
+    hit = sum(1 for x in nb if x in m)
+    k = len(nb)
+    exp = k * len(m) / max(n_universe - 1, 1)
+    p = np.nan
+    try:
+        from scipy.stats import hypergeom
+        p = float(hypergeom.sf(hit - 1, n_universe - 1, len(m), k))
+    except Exception:
+        pass
+    return dict(k=k, n_member_neighbours=hit, n_members=len(m), expected=float(exp), p=p)
+
+
+def panel_network(nn: np.ndarray, index: dict, members, candidates, max_members: int = 14) -> tuple:
+    """(member ids, candidate ids, edges) of the small graph a panel draws.
+
+    Only the known members of the set and the candidates; every other gene and every edge that does not touch
+    this set is dropped. When a compartment has more members than the panel can show, the ones the candidates
+    are actually linked to come first, then the best connected inside the set, so the picture never claims a
+    link that is not in the graph."""
+    members = [g for g in dict.fromkeys(members) if g in index]
+    candidates = [g for g in dict.fromkeys(candidates) if g in index]
+    mi = {index[g]: g for g in members}
+    linked = []
+    for c in candidates:
+        linked += [mi[x] for x in nn[index[c]] if x in mi]
+    degree = {g: sum(1 for x in nn[index[g]] if x in mi) for g in members}
+    order = sorted(dict.fromkeys(linked), key=lambda g: -degree[g])
+    order += sorted([g for g in members if g not in set(order)], key=lambda g: -degree[g])
+    keep = order[:max_members]
+    inset = {index[g]: g for g in keep + candidates}
+    edges = set()
+    for g in keep + candidates:
+        for x in nn[index[g]]:
+            if x in inset and inset[x] != g:
+                edges.add(tuple(sorted((g, inset[x]))))
+    return keep, candidates, sorted(edges)
+
+
 # ------------------------------------------------------------------------------------- label intersection
 #: the kind of statement a label type makes, in the order the panels draw the marks
 KINDS = ("location", "family", "complex", "host-facing", "modification", "fitness")

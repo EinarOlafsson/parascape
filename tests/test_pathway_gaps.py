@@ -182,3 +182,30 @@ def test_a_gene_the_papers_already_call_host_facing_is_not_a_new_call():
     assert not out.loc["TG_H", "novel"], "the literature corpus already says host-facing"
     assert not out.loc["TG_L", "novel"], "the papers already put it in that compartment"
     assert out.loc["TG_N", "novel"], "a gene nothing says anything about stays new"
+
+
+def _toy_graph():
+    """20 genes; 0-7 are the members and sit on each other's neighbour lists, 8 is the candidate."""
+    nn = np.array([[(i + 1) % 8, (i + 2) % 8, (i + 3) % 8] for i in range(8)]
+                  + [[0, 1, 2]]                                    # 8: three member neighbours
+                  + [[10, 11, 12]] * 11)                           # 9-19: nothing to do with the set
+    index = {f"g{i}": i for i in range(20)}
+    return nn, index
+
+
+def test_the_support_of_a_candidate_is_measured_against_chance():
+    nn, index = _toy_graph()
+    r = PG.neighbour_support(nn, index, [f"g{i}" for i in range(8)], "g8", 20)
+    assert r["k"] == 3 and r["n_member_neighbours"] == 3 and r["n_members"] == 8
+    assert r["expected"] < 1.3 and r["p"] < 0.06
+    far = PG.neighbour_support(nn, index, [f"g{i}" for i in range(8)], "g15", 20)
+    assert far["n_member_neighbours"] == 0 and far["p"] > 0.5
+
+
+def test_the_panel_network_keeps_only_the_set_and_its_real_edges():
+    nn, index = _toy_graph()
+    mem, cand, edges = PG.panel_network(nn, index, [f"g{i}" for i in range(8)], ["g8"], max_members=5)
+    assert cand == ["g8"] and len(mem) == 5
+    assert set(mem) <= {f"g{i}" for i in range(8)}, "no gene outside the set is drawn"
+    assert all(a in set(mem + cand) and b in set(mem + cand) for a, b in edges), "no edge leaves the set"
+    assert ("g0", "g8") in edges and not any("g15" in e for e in edges)
