@@ -226,9 +226,23 @@ def test_a_set_too_large_to_read_falls_back_to_its_largest_component():
     assert set(mem) == {f"g{i}" for i in range(8)} and "g15" not in mem
 
 
-def test_the_layout_is_even_and_nothing_collides():
-    pos, cand, spacing = PG.ring_layout(60, 2)
-    assert len(pos) == 60 and len(cand) == 2
-    d = [np.hypot(a[0] - b[0], a[1] - b[1]) for i, a in enumerate(pos) for b in pos[i + 1:]]
-    assert min(d) > spacing * 0.7, "no two nodes sit on top of one another"
-    assert max(np.hypot(*p) for p in pos) <= 1.0 + 1e-9, "every node stays inside the panel"
+def test_the_layout_is_by_the_graph_and_nothing_collides():
+    edges = [(i, (i + 1) % 10) for i in range(10)] + [(20 + i, 20 + (i + 1) % 10) for i in range(10)]
+    pos = PG.spring_layout(30, edges, min_gap=0.08)
+    assert pos.shape == (30, 2) and np.abs(pos).max() <= 1.0 + 1e-9
+    d = [np.hypot(*(pos[i] - pos[j])) for i in range(30) for j in range(i + 1, 30)]
+    assert min(d) >= 0.079, "no two nodes sit on top of one another"
+    one = pos[:10].mean(axis=0); two = pos[20:30].mean(axis=0)
+    inner = np.mean([np.hypot(*(pos[i] - one)) for i in range(10)])
+    assert np.hypot(*(one - two)) > inner, "two linked groups separate, so the layout follows the edges"
+    assert np.allclose(pos, PG.spring_layout(30, edges, min_gap=0.08)), "same seed, same picture"
+
+
+def test_candidates_are_chosen_by_linkage_not_by_structure():
+    nn, index = _toy_graph()
+    members = [f"g{i}" for i in range(8)]
+    d = PG.linked_candidates(nn, index, members, 20, PG.reverse_index(nn), min_links=3, max_q=0.5)
+    assert list(d.gene_id) == ["g8"], "the gene linked to three members is the candidate"
+    assert d.loc[0, "n_links"] == 3 and d.loc[0, "expected"] < 1.5
+    none = PG.linked_candidates(nn, index, members, 20, PG.reverse_index(nn), min_links=4, max_q=0.5)
+    assert none.empty, "a set with nothing linked enough yields no candidate at all"

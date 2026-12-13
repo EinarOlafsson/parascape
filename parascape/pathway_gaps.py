@@ -549,6 +549,46 @@ def neighbour_support(nn: np.ndarray, index: dict, members, candidate, n_univers
     return dict(k=k, n_member_neighbours=hit, n_members=len(m), expected=float(exp), p=p)
 
 
+def linked_candidates(nn: np.ndarray, index: dict, members, n_universe: int, back=None,
+                      min_links: int = 3, max_q: float = 0.05, exclude=()) -> pd.DataFrame:
+    """The genes that are NOT in a set but sit in it on the gene graph.
+
+    This is the question the panel asks: what is in the pathway, what is linked to it, and what is linked but
+    not yet counted as part of it. A gene qualifies when it shares at least `min_links` symmetric kNN edges
+    with known members and the hypergeometric probability of that many, given its own degree and the size of
+    the set, survives Benjamini-Hochberg at `max_q`. Chosen by LINKAGE, never by the fold match -- the fold
+    match is support, reported beside it, and a candidate picked by structure alone has no reason to be a
+    graph neighbour of anything."""
+    back = reverse_index(nn) if back is None else back
+    m = {index[g] for g in members if g in index}
+    skip = m | {index[g] for g in exclude if g in index}
+    count = {}
+    for i in m:
+        for j in symmetric_neighbours(nn, i, back):
+            if j not in skip:
+                count[j] = count.get(j, 0) + 1
+    rows = []
+    rev = {i: g for g, i in index.items()}
+    for j, c in count.items():
+        if c < min_links:
+            continue
+        deg = len(symmetric_neighbours(nn, j, back))
+        exp = deg * len(m) / max(n_universe - 1, 1)
+        p = np.nan
+        try:
+            from scipy.stats import hypergeom
+            p = float(hypergeom.sf(c - 1, n_universe - 1, len(m), deg))
+        except Exception:
+            pass
+        rows.append(dict(gene_id=rev[j], n_links=c, degree=deg, n_members=len(m), expected=float(exp), p=p))
+    out = pd.DataFrame(rows)
+    if out.empty:
+        return out
+    out["q"] = benjamini_hochberg(out["p"].to_numpy(float))
+    out = out[out["q"] <= max_q]
+    return out.sort_values(["n_links", "p"], ascending=[False, True]).reset_index(drop=True)
+
+
 def panel_network(nn: np.ndarray, index: dict, members, candidates, back=None, largest_component: int = 0):
     """(member ids, candidate ids, edges) of the graph a panel draws.
 
@@ -593,42 +633,51 @@ def panel_network(nn: np.ndarray, index: dict, members, candidates, back=None, l
     return members, candidates, sorted(edges)
 
 
-def ring_layout(n_members: int, n_candidates: int, spacing: float = None, inner: float = 0.30):
-    """Even, deliberate positions: members on concentric rings, candidates in the middle.
+def spring_layout(n: int, edges, seed: int = 0, iterations: int = 400, min_gap: float = 0.0):
+    """Force-directed positions for a small graph: linked genes pull together, every gene pushes the rest away.
 
-    The panel does not project the graph, it only has to be faithful about WHICH links exist and who is a
-    member; so the nodes are laid out so that nothing collides and the spacing is the same everywhere. Returns
-    (member positions, candidate positions, the spacing used), the same rule in every panel."""
-    if spacing is None:
-        spacing = max(0.055, min(0.26, 2.2 / max(np.sqrt(max(n_members, 1)) * 2.2, 1.0)))
-    pos, r = [], 1.0
-    rings = []
-    while len(pos) < n_members and r > inner:
-        cap = max(int(2 * np.pi * r / spacing), 1)
-        rings.append((r, cap))
-        pos += [None] * cap
-        r -= spacing
-    pos = []
-    left = n_members
-    for r_, cap in rings:
-        take = min(cap, left)
-        for i in range(take):
-            a = 2 * np.pi * i / take + np.pi / 2
-            pos.append((r_ * np.cos(a), r_ * np.sin(a)))
-        left -= take
-        if left <= 0:
+    Fruchterman-Reingold, run to a fixed number of steps from a fixed seed so the picture is reproducible, then
+    relaxed until no two nodes are closer than `min_gap`. Position carries no meaning -- only which genes are
+    linked does -- but a graph laid out by its own edges shows its structure, which a ring cannot.
+
+    `edges` are (i, j) index pairs. Returns an (n, 2) array scaled into the unit square."""
+    rng = np.random.default_rng(seed)
+    if n == 0:
+        return np.zeros((0, 2))
+    pos = rng.normal(0, 0.3, (n, 2))
+    E = np.array([(a, b) for a, b in edges if a != b], int).reshape(-1, 2)
+    k = np.sqrt(1.0 / max(n, 1))
+    for it in range(iterations):
+        delta = pos[:, None, :] - pos[None, :, :]
+        d = np.linalg.norm(delta, axis=-1)
+        np.fill_diagonal(d, np.inf)
+        rep = (k ** 2 / d ** 2)[:, :, None] * delta
+        disp = rep.sum(axis=1)
+        if len(E):
+            ed = pos[E[:, 0]] - pos[E[:, 1]]
+            dist = np.maximum(np.linalg.norm(ed, axis=1, keepdims=True), 1e-6)
+            att = ed * (dist / k)
+            np.add.at(disp, E[:, 0], -att)
+            np.add.at(disp, E[:, 1], att)
+        step = 0.1 * (1 - it / iterations) + 0.005
+        norm = np.maximum(np.linalg.norm(disp, axis=1, keepdims=True), 1e-9)
+        pos += disp / norm * np.minimum(norm, step)
+    pos -= pos.mean(axis=0)
+    span = np.abs(pos).max() or 1.0
+    pos = pos / span
+    for _ in range(300):                               # push apart until nothing collides
+        delta = pos[:, None, :] - pos[None, :, :]
+        d = np.linalg.norm(delta, axis=-1)
+        np.fill_diagonal(d, np.inf)
+        np.fill_diagonal(d, min_gap * 10 + 1.0)
+        bad = d < min_gap
+        if not bad.any():
             break
-    while len(pos) < n_members:                      # a set larger than the rings hold: tighten and retry
-        return ring_layout(n_members, n_candidates, spacing * 0.8, inner)
-    cand = []
-    if n_candidates == 1:
-        cand = [(0.0, 0.0)]
-    else:
-        rc = max(inner * 0.55, spacing)
-        cand = [(rc * np.cos(2 * np.pi * i / max(n_candidates, 1) + np.pi / 2),
-                 rc * np.sin(2 * np.pi * i / max(n_candidates, 1) + np.pi / 2))
-                for i in range(n_candidates)]
-    return pos, cand, spacing
+        push = np.where(bad[:, :, None], delta / np.maximum(d, 1e-9)[:, :, None] * (min_gap - d)[:, :, None] / 2,
+                        0.0).sum(axis=1)
+        pos += push
+    span = np.abs(pos).max() or 1.0
+    return pos / span
 
 
 # ------------------------------------------------------------------------------------- label intersection
