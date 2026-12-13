@@ -202,10 +202,33 @@ def test_the_support_of_a_candidate_is_measured_against_chance():
     assert far["n_member_neighbours"] == 0 and far["p"] > 0.5
 
 
-def test_the_panel_network_keeps_only_the_set_and_its_real_edges():
+def test_the_panel_network_draws_every_member_and_every_edge_between_them():
     nn, index = _toy_graph()
-    mem, cand, edges = PG.panel_network(nn, index, [f"g{i}" for i in range(8)], ["g8"], max_members=5)
-    assert cand == ["g8"] and len(mem) == 5
-    assert set(mem) <= {f"g{i}" for i in range(8)}, "no gene outside the set is drawn"
+    mem, cand, edges = PG.panel_network(nn, index, [f"g{i}" for i in range(8)], ["g8"])
+    assert cand == ["g8"] and mem == [f"g{i}" for i in range(8)], "every known member is drawn"
     assert all(a in set(mem + cand) and b in set(mem + cand) for a, b in edges), "no edge leaves the set"
     assert ("g0", "g8") in edges and not any("g15" in e for e in edges)
+    assert len(edges) >= 12, "the member core is connected, not a handful of stragglers"
+
+
+def test_a_link_counts_in_either_direction():
+    nn, index = _toy_graph()
+    back = PG.reverse_index(nn)
+    assert PG.symmetric_neighbours(nn, 0, back) >= {1, 2, 3, 5, 6, 7, 8}, "g8 lists g0, so g0 is linked to g8"
+    r = PG.neighbour_support(nn, index, [f"g{i}" for i in range(8)], "g8", 20, back)
+    assert r["n_member_neighbours"] == 3
+
+
+def test_a_set_too_large_to_read_falls_back_to_its_largest_component():
+    nn, index = _toy_graph()
+    members = [f"g{i}" for i in range(8)] + ["g15", "g16"]          # the last two touch nothing in the set
+    mem, _c, _e = PG.panel_network(nn, index, members, ["g8"], largest_component=5)
+    assert set(mem) == {f"g{i}" for i in range(8)} and "g15" not in mem
+
+
+def test_the_layout_is_even_and_nothing_collides():
+    pos, cand, spacing = PG.ring_layout(60, 2)
+    assert len(pos) == 60 and len(cand) == 2
+    d = [np.hypot(a[0] - b[0], a[1] - b[1]) for i, a in enumerate(pos) for b in pos[i + 1:]]
+    assert min(d) > spacing * 0.7, "no two nodes sit on top of one another"
+    assert max(np.hypot(*p) for p in pos) <= 1.0 + 1e-9, "every node stays inside the panel"

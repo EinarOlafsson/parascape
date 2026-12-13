@@ -506,18 +506,38 @@ def _umap_neighbours(umap, known: set, k: int = 20, want=None) -> dict:
 
 
 # ------------------------------------------------------------------------------------- the panel network
-def neighbour_support(nn: np.ndarray, index: dict, members, candidate, n_universe: int) -> dict:
+def reverse_index(nn: np.ndarray) -> dict:
+    """{gene row: the rows that list it as a neighbour} -- the other half of the symmetric graph."""
+    back = {}
+    for i in range(nn.shape[0]):
+        for j in nn[i]:
+            back.setdefault(int(j), set()).add(i)
+    return back
+
+
+def symmetric_neighbours(nn: np.ndarray, i: int, back=None) -> set:
+    """The neighbours of a gene in the graph ParaScape actually clusters on.
+
+    `leiden_partitions` runs on the UNWEIGHTED SYMMETRIC kNN graph, so a gene is linked to b when b is in its
+    own fifteen nearest neighbours or when it is in b's. Counting only one direction halves the graph and was
+    why the first version of the panels looked unconnected."""
+    back = reverse_index(nn) if back is None else back
+    return ({int(x) for x in nn[i]} | set(back.get(int(i), ()))) - {int(i)}
+
+
+def neighbour_support(nn: np.ndarray, index: dict, members, candidate, n_universe: int, back=None) -> dict:
     """How unusual it is that a candidate sits among the known members of a set.
 
-    On the same kNN graph ParaScape clusters on: how many of the candidate's k neighbours are members, how
-    many would be expected if its neighbours were drawn at random from the proteome, and the hypergeometric
-    probability of seeing at least that many. The picture alone says nothing; this is the number that does."""
+    On the symmetric kNN graph: how many of the candidate's neighbours are members of the set, how many would
+    be expected if its neighbours were drawn at random from the proteome, and the hypergeometric probability of
+    seeing at least that many. ALL known members count, not the ones a panel happens to draw. The picture alone
+    says nothing; this is the number that does."""
     m = {index[g] for g in members if g in index}
     i = index.get(str(candidate))
     if i is None:
         return dict(k=0, n_member_neighbours=0, n_members=len(m), expected=np.nan, p=np.nan)
-    nb = [x for x in nn[i] if x != i]
-    hit = sum(1 for x in nb if x in m)
+    nb = symmetric_neighbours(nn, i, back) - {i}
+    hit = len(nb & m)
     k = len(nb)
     exp = k * len(m) / max(n_universe - 1, 1)
     p = np.nan
@@ -529,30 +549,86 @@ def neighbour_support(nn: np.ndarray, index: dict, members, candidate, n_univers
     return dict(k=k, n_member_neighbours=hit, n_members=len(m), expected=float(exp), p=p)
 
 
-def panel_network(nn: np.ndarray, index: dict, members, candidates, max_members: int = 14) -> tuple:
-    """(member ids, candidate ids, edges) of the small graph a panel draws.
+def panel_network(nn: np.ndarray, index: dict, members, candidates, back=None, largest_component: int = 0):
+    """(member ids, candidate ids, edges) of the graph a panel draws.
 
-    Only the known members of the set and the candidates; every other gene and every edge that does not touch
-    this set is dropped. When a compartment has more members than the panel can show, the ones the candidates
-    are actually linked to come first, then the best connected inside the set, so the picture never claims a
-    link that is not in the graph."""
+    EVERY known member of the set is drawn, plus the candidates, and every symmetric kNN edge that falls
+    between two drawn genes is kept; dropping members or edges is what made the first panels look sparse when
+    the members really are linked. `largest_component`, if set, is the number of members above which the panel
+    falls back to the largest connected component of the member subgraph -- a stated rule, never an arbitrary
+    cut -- and the caller says so in the legend."""
+    back = reverse_index(nn) if back is None else back
     members = [g for g in dict.fromkeys(members) if g in index]
-    candidates = [g for g in dict.fromkeys(candidates) if g in index]
-    mi = {index[g]: g for g in members}
-    linked = []
-    for c in candidates:
-        linked += [mi[x] for x in nn[index[c]] if x in mi]
-    degree = {g: sum(1 for x in nn[index[g]] if x in mi) for g in members}
-    order = sorted(dict.fromkeys(linked), key=lambda g: -degree[g])
-    order += sorted([g for g in members if g not in set(order)], key=lambda g: -degree[g])
-    keep = order[:max_members]
-    inset = {index[g]: g for g in keep + candidates}
+    candidates = [g for g in dict.fromkeys(candidates) if g in index and g not in set(members)]
+    drawn = {index[g]: g for g in members + candidates}
     edges = set()
-    for g in keep + candidates:
-        for x in nn[index[g]]:
-            if x in inset and inset[x] != g:
-                edges.add(tuple(sorted((g, inset[x]))))
-    return keep, candidates, sorted(edges)
+    for g in members + candidates:
+        for x in symmetric_neighbours(nn, index[g], back):
+            if x in drawn and drawn[x] != g:
+                edges.add(tuple(sorted((g, drawn[x]))))
+    if largest_component and len(members) > largest_component:
+        adj = {}
+        for a, b in edges:
+            if a in set(members) and b in set(members):
+                adj.setdefault(a, set()).add(b)
+                adj.setdefault(b, set()).add(a)
+        seen, best = set(), []
+        for g in members:
+            if g in seen:
+                continue
+            stack, comp = [g], []
+            seen.add(g)
+            while stack:
+                v = stack.pop()
+                comp.append(v)
+                for w in adj.get(v, ()):
+                    if w not in seen:
+                        seen.add(w)
+                        stack.append(w)
+            if len(comp) > len(best):
+                best = comp
+        members = sorted(best)
+        keepset = set(members) | set(candidates)
+        edges = {e for e in edges if e[0] in keepset and e[1] in keepset}
+    return members, candidates, sorted(edges)
+
+
+def ring_layout(n_members: int, n_candidates: int, spacing: float = None, inner: float = 0.30):
+    """Even, deliberate positions: members on concentric rings, candidates in the middle.
+
+    The panel does not project the graph, it only has to be faithful about WHICH links exist and who is a
+    member; so the nodes are laid out so that nothing collides and the spacing is the same everywhere. Returns
+    (member positions, candidate positions, the spacing used), the same rule in every panel."""
+    if spacing is None:
+        spacing = max(0.055, min(0.26, 2.2 / max(np.sqrt(max(n_members, 1)) * 2.2, 1.0)))
+    pos, r = [], 1.0
+    rings = []
+    while len(pos) < n_members and r > inner:
+        cap = max(int(2 * np.pi * r / spacing), 1)
+        rings.append((r, cap))
+        pos += [None] * cap
+        r -= spacing
+    pos = []
+    left = n_members
+    for r_, cap in rings:
+        take = min(cap, left)
+        for i in range(take):
+            a = 2 * np.pi * i / take + np.pi / 2
+            pos.append((r_ * np.cos(a), r_ * np.sin(a)))
+        left -= take
+        if left <= 0:
+            break
+    while len(pos) < n_members:                      # a set larger than the rings hold: tighten and retry
+        return ring_layout(n_members, n_candidates, spacing * 0.8, inner)
+    cand = []
+    if n_candidates == 1:
+        cand = [(0.0, 0.0)]
+    else:
+        rc = max(inner * 0.55, spacing)
+        cand = [(rc * np.cos(2 * np.pi * i / max(n_candidates, 1) + np.pi / 2),
+                 rc * np.sin(2 * np.pi * i / max(n_candidates, 1) + np.pi / 2))
+                for i in range(n_candidates)]
+    return pos, cand, spacing
 
 
 # ------------------------------------------------------------------------------------- label intersection
