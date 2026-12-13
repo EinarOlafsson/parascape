@@ -505,6 +505,62 @@ def _umap_neighbours(umap, known: set, k: int = 20, want=None) -> dict:
     return out
 
 
+# ------------------------------------------------------------------------------------- label intersection
+#: the kind of statement a label type makes, in the order the panels draw the marks
+KINDS = ("location", "family", "complex", "host-facing", "modification", "fitness")
+LABEL_KIND = {"compartment": "location", "sub-organelle position": "location",
+              "InterPro domain family": "family", "fold class": "family", "multigene family": "family",
+              "pathway": "family", "EC number": "family", "GO process": "family",
+              "physical partner": "complex", "complex": "complex", "interaction module": "complex",
+              "host-facing": "host-facing", "antigen / epitope": "host-facing",
+              "PTM": "modification", "kinase / phosphatase substrate": "modification",
+              "RNA-binding / m6A": "modification",
+              "fitness in vitro": "fitness", "fitness in vivo": "fitness",
+              "life-cycle requirement (PlasmoGEM)": "fitness", "synthetic-lethal partner": "fitness"}
+SOURCE_REMOVAL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "label_types",
+                              "source_removal.tsv")
+
+
+def removed_views(path: str = SOURCE_REMOVAL, organism: str = "") -> dict:
+    """{label type: the views that produced it}. Two calls that share a view are not independent evidence."""
+    d = pd.read_csv(path, sep="\t").fillna("")
+    if "organism" in d.columns:
+        d = d[d["organism"].astype(str).isin(("", "nan", organism))]
+    return {str(t): set(str(v).split()) for t, v in zip(d["type"], d["removed_views"])}
+
+
+def label_intersection(calls: pd.DataFrame, min_precision: float = MIN_PRECISION, removal=None) -> pd.DataFrame:
+    """Per gene, the new labels that are independent of one another, and how many kinds of statement they make.
+
+    Converging calls are the strongest claim a map can make, but only when they do not come from the same
+    measurements: a compartment call and a fold-class call both read the structure views, and counting them twice
+    would be counting one experiment twice. Calls are taken in descending score and one is kept only when the
+    views that produced it (`data/label_types/source_removal.tsv`) are disjoint from every call already kept."""
+    removal = removed_views() if removal is None else removal
+    C = calls[calls["min_precision_passed"].astype(float) >= min_precision].sort_values("score",
+                                                                                        ascending=False)
+    rows = []
+    for g, d in C.groupby(C["gene_id"].astype(str)):
+        used, kept = set(), []
+        for _, r in d.iterrows():
+            v = removal.get(str(r["label_type"]), set())
+            if v and (v & used):
+                continue
+            used |= v
+            kept.append(r)
+        kinds, types = [], []
+        for r in kept:
+            k = LABEL_KIND.get(str(r["label_type"]))
+            if k and k not in kinds:
+                kinds.append(k)
+                types.append(f"{r['label_type']}={r['label_class']}")
+        rows.append(dict(gene_id=g, n_labels=len(d), n_independent=len(kept), n_kinds=len(kinds),
+                         kinds=";".join(kinds), labels=" | ".join(types)))
+    out = pd.DataFrame(rows)
+    return out.sort_values(["n_kinds", "n_independent"], ascending=False).reset_index(drop=True) \
+        if not out.empty else out
+
+
 # ------------------------------------------------------------------------------------- novelty, lab test
 #: regex metacharacters and the wording that is too general to count as an annotation saying the same thing
 _STOPWORDS = {"protein", "domain", "containing", "putative", "family", "like", "superfamily", "synthase",
@@ -696,6 +752,8 @@ def write_tables(outdir: str, calls_path: str, umap_path: str | None = None,
             X.append(x.assign(lab_test=[lab_test(r) for _, r in x.iterrows()]))
     XC = pd.concat(X, ignore_index=True) if X else pd.DataFrame()
     XC.to_csv(os.path.join(outdir, "compartment_candidates_tg.csv"), index=False)
+    LI = label_intersection(calls)
+    LI.to_csv(os.path.join(outdir, "label_intersection_tg.csv"), index=False)
     V = validate_structural_transfer(N, P, pairs=pairs, table=T)
     V.to_csv(os.path.join(outdir, "pathway_structural_validation.csv"), index=False)
     return T, C, H, V

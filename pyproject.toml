@@ -66,6 +66,7 @@ parascape-discover = "parascape.discover:main"
 parascape-install-gpu = "parascape.install_gpu:main"
 parascape-expression = "parascape.rna_profiles:main"
 parascape-data = "parascape.data_manager:main"
+parascape-function-from-labels = "parascape.function_from_labels:main"
 parascape-pathway-gaps = "parascape.pathway_gaps:main"
 parascape-predictiveness = "parascape.predictiveness:main"
 

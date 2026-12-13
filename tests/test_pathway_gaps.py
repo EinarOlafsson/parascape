@@ -140,3 +140,25 @@ def test_the_structural_transfer_is_scored_against_shuffled_step_labels():
 def test_benjamini_hochberg_keeps_the_order_and_leaves_gaps_alone():
     q = PG.benjamini_hochberg(np.array([0.001, 0.02, np.nan, 0.5]))
     assert np.isnan(q[2]) and q[0] < q[1] < q[3] and (q[~np.isnan(q)] <= 1).all()
+
+
+def test_two_calls_from_the_same_views_count_as_one():
+    calls = pd.DataFrame([
+        dict(gene_id="TG_A", label_type="compartment", label_class="Golgi", score=0.95,
+             estimated_precision=0.9, min_precision_passed=0.8),
+        dict(gene_id="TG_A", label_type="fold class", label_class="f1", score=0.9,
+             estimated_precision=0.9, min_precision_passed=0.8),
+        dict(gene_id="TG_A", label_type="InterPro domain family", label_class="PF1", score=0.85,
+             estimated_precision=0.9, min_precision_passed=0.8),
+        dict(gene_id="TG_A", label_type="physical partner", label_class="p1", score=0.84,
+             estimated_precision=0.9, min_precision_passed=0.8),
+        dict(gene_id="TG_B", label_type="compartment", label_class="Golgi", score=0.95,
+             estimated_precision=0.9, min_precision_passed=0.75),
+    ])
+    removal = {"compartment": {"place"}, "fold class": {"sequence", "3di"},
+               "InterPro domain family": {"sequence", "3di"}, "physical partner": {"interaction"}}
+    I = PG.label_intersection(calls, removal=removal).set_index("gene_id")
+    assert "TG_B" not in I.index, "a call below the precision floor is not counted"
+    r = I.loc["TG_A"]
+    assert r.n_labels == 4 and r.n_independent == 3, "the two sequence/3Di calls are one piece of evidence"
+    assert r.n_kinds == 3 and r.kinds == "location;family;complex"
