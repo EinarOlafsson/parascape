@@ -246,3 +246,27 @@ def test_candidates_are_chosen_by_linkage_not_by_structure():
     assert d.loc[0, "n_links"] == 3 and d.loc[0, "expected"] < 1.5
     none = PG.linked_candidates(nn, index, members, 20, PG.reverse_index(nn), min_links=4, max_q=0.5)
     assert none.empty, "a set with nothing linked enough yields no candidate at all"
+
+
+def test_a_link_is_scored_in_the_view_the_genes_really_share(tmp_path):
+    """Two genes alike in one view and unlike in another: only the first view scores."""
+    rng = np.random.default_rng(0)
+    n = 300
+    a = rng.normal(0, 1, (n, 4))
+    shared = a.copy()
+    shared[1] = shared[0] + 0.01                       # genes 0 and 1 are near-identical in view "alike"
+    other = rng.normal(0, 1, (n, 4))
+    other[1] = -other[0]                               # and opposed in view "unlike"
+    views = {"alike": (shared, np.ones(n, bool)), "unlike": (other, np.ones(n, bool))}
+    index = {f"g{i}": i for i in range(n)}
+    d = PG.link_view_support(views, index, [("g0", "g1")] * 12, n_null=500).set_index("view")
+    assert d.loc["alike", "z"] > 2 and d.loc["unlike", "z"] < 0
+
+
+def test_a_view_without_enough_usable_pairs_returns_no_value():
+    n = 50
+    X = np.zeros((n, 3))
+    views = {"thin": (X, np.zeros(n, bool))}
+    index = {f"g{i}": i for i in range(n)}
+    d = PG.link_view_support(views, index, [("g0", "g1")] * 12, n_null=50)
+    assert np.isnan(d.loc[0, "z"]) and d.loc[0, "n_pairs"] == 0

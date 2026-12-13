@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import json
 import os
 import re
 
@@ -678,6 +679,73 @@ def spring_layout(n: int, edges, seed: int = 0, iterations: int = 400, min_gap: 
         pos += push
     span = np.abs(pos).max() or 1.0
     return pos / span
+
+
+# ------------------------------------------------------------------------------------- what a link rests on
+def view_matrices(inputs_dir: str):
+    """{view: (genes x standardised columns, has-data mask)} from a predictiveness inputs directory.
+
+    Each column is centred and scaled on the genes that have it, so views of different sizes and units are
+    comparable; a gene with no value in a view is marked in the mask and never contributes a similarity."""
+    with open(os.path.join(inputs_dir, "views.json")) as fh:
+        views = json.load(fh)
+    G = pd.read_parquet(os.path.join(inputs_dir, "genes.parquet"))
+    cov = pd.read_parquet(os.path.join(inputs_dir, "coverage.parquet"))
+    out = {}
+    for v in views:
+        cols = [c for c in v["columns"] if c in G.columns]
+        if not cols:
+            continue
+        X = G[cols].to_numpy(float)
+        mu = np.nanmean(X, axis=0)
+        sd = np.nanstd(X, axis=0)
+        sd[~np.isfinite(sd) | (sd == 0)] = 1.0
+        X = (X - mu) / sd
+        X = np.nan_to_num(X, nan=0.0)
+        has = cov[v["name"]].to_numpy(bool) if v["name"] in cov.columns else np.ones(len(G), bool)
+        out[v["name"]] = (X, has)
+    return out
+
+
+def _pair_similarity(X: np.ndarray, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Cosine similarity of two sets of genes, row by row."""
+    u, w = X[a], X[b]
+    nu = np.linalg.norm(u, axis=1)
+    nw = np.linalg.norm(w, axis=1)
+    ok = (nu > 0) & (nw > 0)
+    out = np.full(len(a), np.nan)
+    out[ok] = (u[ok] * w[ok]).sum(axis=1) / (nu[ok] * nw[ok])
+    return out
+
+
+def link_view_support(views: dict, index: dict, pairs, n_null: int = 4000, seed: int = 0) -> pd.DataFrame:
+    """How much each kind of measurement the linked genes share stands behind their links.
+
+    A kNN edge cannot be split into per-view parts -- the graph is built on one joint representation, and the
+    views are correlated -- so this does NOT decompose the edge. It asks a simpler, honest question: taken on
+    its own, how alike are the two genes of a link in each view, compared with two genes picked at random?
+    The value is the mean cosine similarity of the linked pairs in that view, standardised by the mean and
+    spread of `n_null` random pairs with data in the same view. A pair where either gene has no data in a view
+    is left out of that view, and a view with fewer than ten usable pairs returns no value."""
+    rng = np.random.default_rng(seed)
+    rows = []
+    P = [(index[a], index[b]) for a, b in pairs if a in index and b in index]
+    if not P:
+        return pd.DataFrame(columns=["view", "z", "observed", "n_pairs"])
+    A = np.array([a for a, _ in P]); B = np.array([b for _, b in P])
+    for name, (X, has) in views.items():
+        ok = has[A] & has[B]
+        if ok.sum() < 10:
+            rows.append(dict(view=name, z=np.nan, observed=np.nan, n_pairs=int(ok.sum())))
+            continue
+        obs = np.nanmean(_pair_similarity(X, A[ok], B[ok]))
+        pool = np.where(has)[0]
+        ra = rng.choice(pool, n_null); rb = rng.choice(pool, n_null)
+        null = _pair_similarity(X, ra, rb)
+        mu, sd = np.nanmean(null), np.nanstd(null)
+        rows.append(dict(view=name, z=float((obs - mu) / (sd if sd > 0 else 1.0)), observed=float(obs),
+                         n_pairs=int(ok.sum())))
+    return pd.DataFrame(rows)
 
 
 # ------------------------------------------------------------------------------------- label intersection
