@@ -115,3 +115,12 @@ def test_yield_table_counts_union_per_fold():
     Y = CC.yield_table(K, C, {"a": False, "b": True}, (0.7, 0.8)).set_index(["level", "fold"])
     assert Y.loc[(0.8, 0), "new_genes"] == 3 and Y.loc[(0.8, 1), "new_genes"] == 2 and Y.loc[(0.7, 1), "new_genes"] == 3
     assert Y.loc[(0.8, 2), "observed_precision"] == 0.85
+
+
+def test_reliability_curve_pools_folds_and_stops_where_calls_run_out():
+    N = pd.DataFrame(dict(category="X", fold=np.repeat(np.arange(5), 20), estimated=np.tile(np.linspace(0.6, 0.99, 20), 5),
+                          correct=np.tile(np.r_[np.zeros(4, bool), np.ones(16, bool)], 5)))
+    R = CC.reliability_table(N, "category", grid=(0.6, 0.8, 0.95, 0.98), min_calls=10, min_fold_calls=3).set_index("confidence")
+    assert R.loc[0.6, "n_calls"] == 100 and R.loc[0.6, "observed"] == 0.8 and R.loc[0.6, "n_folds"] == 5
+    assert R.loc[0.8, "observed"] == 1.0 and R.loc[0.8, "fold_min"] == 1.0
+    assert R.loc[0.95, "n_calls"] == 10 and R.loc[0.95, "supported"] and not R.loc[0.98, "supported"]

@@ -3,7 +3,7 @@
 * **Coverage** (`coverage`): share of genes with a label per category before and after the calls. Label types that
   cover every gene are left out (with them "before" is 100 %), and so are "no" results (`NO_CALL`: not responsive,
   no stage bias ...), which are never called either. The same for the genes whose product is "hypothetical protein".
-* **Calibration** (`calibration_check`): is a call made at estimated precision >= p right that often? Fully nested:
+* **Calibration** (`calibration_check`, `reliability_table`): is a call made at estimated precision >= p right that often? Fully nested:
   for each outer fold the predictor, its scores AND the score -> precision curve come from the training genes only
   (curve from inner family folds); the held-out fold is then called with that curve and compared with its labels.
   `calls` itself fits one curve on the pooled held-out scores, so its own per-fold precisions are not independent.
@@ -142,9 +142,36 @@ def nested_calls(ts: dict, chosen: list, seed: int = 0, cand=None, open_world: b
             e = PR.calibrated_precision(Sc[:, j], *cal)
             cnd.append(pd.DataFrame(dict(fold=f, gene=cf[e >= lo], label_class=names[j], estimated=e[e >= lo])))
     return pd.concat(out, ignore_index=True), pd.concat(cnd, ignore_index=True)
+# (`calibration_table` uses fixed levels and the band just above each level; `reliability_table` a fine grid.)
 
 
 _W = {}
+#: held-out calls kept by the calibration check (reliability curves start at 0.6)
+HELD_OUT_FROM = 0.5
+#: reliability curve: grid of demanded confidence, calls needed for a point, and for a fold value
+GRID = tuple(np.round(np.arange(0.60, 0.981, 0.01), 2))
+MIN_CALLS, MIN_FOLD_CALLS = 10, 5
+
+
+def reliability_table(N: pd.DataFrame, by: str, grid=GRID, min_calls: int = MIN_CALLS,
+                      min_fold_calls: int = MIN_FOLD_CALLS) -> pd.DataFrame:
+    """Reliability curve per group: for each demanded confidence x of `grid`, the held-out calls whose estimated
+    precision (fitted without their fold, `nested_calls`) is >= x, and the share of them that is right; pooled over
+    the 5 folds, plus each fold's value (when it has >= `min_fold_calls` calls) and their range. `supported` is False
+    beyond the highest x with >= `min_calls` pooled calls (the curve stops there)."""
+    rows = []
+    for k, d in N.groupby(by):
+        for x in grid:
+            c = d[d.estimated >= x - 1e-9]
+            f = c.groupby("fold").correct.agg(["mean", "size"])
+            fv = f["mean"][f["size"] >= min_fold_calls]
+            rows.append({by: k, "confidence": x, "n_calls": len(c), "observed": c.correct.mean() if len(c) else np.nan,
+                         "fold_min": fv.min() if len(fv) else np.nan, "fold_max": fv.max() if len(fv) else np.nan,
+                         "n_folds": len(fv), **{f"fold_{i}": f["mean"].get(i, np.nan) for i in range(PR.NFOLD)},
+                         **{f"n_fold_{i}": int(f["size"].get(i, 0)) for i in range(PR.NFOLD)}})
+    R = pd.DataFrame(rows)
+    R["supported"] = R.n_calls >= min_calls
+    return R
 
 
 def _calibration_part(t):
@@ -155,7 +182,7 @@ def _calibration_part(t):
         ow = t in PR.OPEN_WORLD or w["T"][t]["kind"] == "pos"
         N, K = nested_calls(ts, w["chosen"][t], w["seed"], candidates(ts, d["genes"], w["known"][t], ow), ow)
         K["gene_id"] = w["ids"][d["genes"][K.gene.to_numpy(int)]]
-        pd.to_pickle((N[N.estimated >= min(PR.PRECISIONS)].reset_index(drop=True), K.drop(columns="gene")), tag)
+        pd.to_pickle((N[N.estimated >= HELD_OUT_FROM].reset_index(drop=True), K.drop(columns="gene")), tag)
         PR.log("calibration", t)
     return tag
 
@@ -192,6 +219,8 @@ def calibration_check(w: dict, R: pd.DataFrame, out: str, tag: str, organism: st
     C = calibration_table(N, "category")
     C.to_csv(os.path.join(out, f"{tag}_{organism}_calibration.csv"), index=False)
     calibration_table(N, "type").to_csv(os.path.join(out, f"{tag}_{organism}_calibration_types.csv"), index=False)
+    reliability_table(N, "category").to_csv(os.path.join(out, f"{tag}_{organism}_reliability.csv"), index=False)
+    reliability_table(N, "type").to_csv(os.path.join(out, f"{tag}_{organism}_reliability_types.csv"), index=False)
     ow = {t: t in PR.OPEN_WORLD or w["T"][t]["kind"] == "pos" for t in types}
     yield_table(K, C, ow).to_csv(os.path.join(out, f"{tag}_{organism}_yield.csv"), index=False)
     return C
