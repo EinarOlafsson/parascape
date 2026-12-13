@@ -33,7 +33,14 @@ Paper Fig 1C-F (item 137, 2026-12-12). One implementation for the app, the CLI a
 * **Zooms.** `zoom_choice`: stable clusters (best-match Jaccard across seeds, `cluster_stability`) holding many
   known members of one label class and several unlabelled genes, one per label category.
 
-CLI: ``python -m parascape.predictiveness score|umap|zooms|calls ...`` (``parascape-predictiveness``).
+* **Integration (ParaScape = the whole).** Four ways to join the views a label is allowed to use: concatenated
+  PCs (unit variance per view, PCA again), balanced (10 PCs per view, unit variance, no second PCA), kNN-graph
+  fusion (per-view 15-NN graphs summed, weighted Leiden) and weighted views (per-view cluster scores averaged
+  with weights = inner AUROC above chance). Per seed and outer fold the one with the best inner AUROC (training
+  genes only) is the ParaScape predictor; `integrate` writes it as the "all minus source" row.
+* **Fair comparison with the parts.** A part is not scored on label types it is a source of (`part_values`).
+
+CLI: ``python -m parascape.predictiveness score|integrate|umap|zooms|calls ...`` (``parascape-predictiveness``).
 """
 from __future__ import annotations
 
@@ -443,25 +450,290 @@ def holm(p) -> np.ndarray:
     return out
 
 
+def part_values(S: pd.DataFrame, view: str, metric: str = "auroc", removal: pd.DataFrame | None = None) -> pd.Series:
+    """A part's score per label type, with the same source rule as ParaScape: a part is not scored on the label
+    types it is a source of (those cells drop out)."""
+    REM = source_removal() if removal is None else removal
+    T = S[S.testable.astype(bool) & (S.row == view)].set_index("type")[f"{metric}_mean"]
+    keep = [t for t in T.index if t not in REM.index or view not in removed_views(REM, t)]
+    return T.loc[keep]
+
+
 def compare_with_parts(S: pd.DataFrame, metric: str = "auroc", parts: dict = PARTS,
-                       reference: str = ALL_MINUS_SOURCE) -> pd.DataFrame:
+                       reference: str = ALL_MINUS_SOURCE, removal: pd.DataFrame | None = None) -> pd.DataFrame:
     """Paired Wilcoxon signed-rank test, ParaScape (all views minus the label's source) vs each part, over the
-    label types testable in both; Holm across the parts."""
+    label types testable in both and NOT circular for the part (`part_values`); Holm across the parts."""
     from scipy.stats import wilcoxon
-    T = S[S.testable.astype(bool)].set_index(["row", "type"])[f"{metric}_mean"]
-    ref = T.xs(reference, level="row")
+    ref = S[S.testable.astype(bool) & (S.row == reference)].set_index("type")[f"{metric}_mean"]
     rows = []
     for name, view in parts.items():
-        part = T.xs(view, level="row")
+        part = part_values(S, view, metric, removal)
         common = ref.index.intersection(part.index)
         a, b = ref.loc[common].values, part.loc[common].values
         w = wilcoxon(a, b)
         rows.append(dict(metric=metric, comparison=f"ParaScape vs {name}", n_label_types=len(common),
+                         n_circular_dropped=int(S[(S.row == view) & S.testable.astype(bool)].shape[0] - len(part)),
                          median_parascape=float(np.median(a)), median_part=float(np.median(b)),
                          median_difference=float(np.median(a - b)), W=float(w.statistic), p=float(w.pvalue)))
     R = pd.DataFrame(rows)
     R["p_holm"] = holm(R.p.values)
     return R
+
+
+# --------------------------------------------------------------------------------------------- integration
+#: how ParaScape joins the views (Einar 2026-12-12); the one used is chosen per seed and outer fold on the
+#: training genes (inner AUROC averaged over label types), never on the held-out fold
+INTEGRATIONS = ("concatenated", "balanced", "graph fusion", "weighted views")
+BAL_PCS = 10
+
+
+def _leiden_graph(n, a, b, w, resolutions, seeds) -> dict:
+    import igraph as ig
+    import leidenalg
+    g = ig.Graph(n=n, edges=list(zip(a.tolist(), b.tolist())), directed=False)
+    g.es["weight"] = w.tolist()
+    return {r: np.vstack([np.asarray(leidenalg.find_partition(g, leidenalg.RBConfigurationVertexPartition,
+                                                                weights="weight", resolution_parameter=r,
+                                                                seed=s).membership) for s in seeds])
+            for r in resolutions}
+
+
+def balanced_embed(views, G, cov, V, cache=None, seeds=SEEDS, resolutions=RESOLUTIONS):
+    """(a) every view reduced to the same number of PCs (BAL_PCS) with unit total variance, concatenated with no
+    second PCA: each view has the same dimension and the same weight."""
+    name = "bal__" + embedding_name(views, list(V))
+    f = os.path.join(cache, name + ".npz") if cache else None
+    if f and os.path.exists(f):
+        z = np.load(f)
+        return z["genes"], {r: z[f"C_{r}"] for r in resolutions}
+    covered = cov[list(views)].values.any(1)
+    blocks = []
+    for v in views:
+        cv = cov[v].values
+        Pv = pca(prep_view(G, V[v], cv), BAL_PCS)
+        Pv = Pv / np.sqrt(Pv.var(0).sum())
+        B = np.zeros((len(G), BAL_PCS)); B[cv, :Pv.shape[1]] = Pv
+        blocks.append(B[covered])
+    C = leiden_partitions(np.hstack(blocks), resolutions, seeds)
+    genes = np.where(covered)[0]
+    if f:
+        np.savez_compressed(f, genes=genes, **{f"C_{r}": c for r, c in C.items()})
+    return genes, C
+
+
+def fused_partitions(views, G, cov, V, cache=None, seeds=SEEDS, resolutions=RESOLUTIONS):
+    """(c) kNN-graph fusion: the 15-NN graphs of the single views summed (edge weight = number of views in which
+    the two genes are neighbours), then Leiden on the weighted graph."""
+    name = "fuse__" + embedding_name(views, list(V))
+    f = os.path.join(cache, name + ".npz") if cache else None
+    if f and os.path.exists(f):
+        z = np.load(f)
+        return z["genes"], {r: z[f"C_{r}"] for r in resolutions}
+    covered = cov[list(views)].values.any(1)
+    genes = np.where(covered)[0]; pos = np.full(len(G), -1); pos[genes] = np.arange(len(genes))
+    pairs = []
+    for v in views:
+        gv, Pv, _ = embed([v], G, cov, V, cache, seeds, resolutions)
+        idx = knn_indices(Pv)
+        a = pos[gv][np.repeat(np.arange(len(gv)), idx.shape[1])]; b = pos[gv][idx.ravel()]
+        lo, hi = np.minimum(a, b), np.maximum(a, b)
+        pairs.append(np.unique(lo * len(genes) + hi))           # one edge per pair per view
+    key, w = np.unique(np.concatenate(pairs), return_counts=True)
+    C = _leiden_graph(len(genes), key // len(genes), key % len(genes), w.astype(float), resolutions, seeds)
+    if f:
+        np.savez_compressed(f, genes=genes, **{f"C_{r}": c for r, c in C.items()})
+    return genes, C
+
+
+def _on(genes_t, genes_v, C):
+    """Partitions of a view mapped onto the genes of an integration; genes without the view form one extra
+    cluster."""
+    pos = {g: k for k, g in enumerate(genes_v)}
+    m = np.array([pos.get(g, -1) for g in genes_t])
+    out = {}
+    for r, c in C.items():
+        cc = np.where(m[None, :] >= 0, c[:, np.maximum(m, 0)], c.max(1, keepdims=True) + 1)
+        out[r] = cc
+    return out
+
+
+def _inner(Y, cl, ncl, tri, inn, n_inner=4):
+    v = []
+    for g in range(n_inner):
+        tr = np.zeros(len(Y), bool); te = np.zeros(len(Y), bool)
+        tr[tri[inn != g]] = True; te[tri[inn == g]] = True
+        v.append(auroc(*class_scores(Y, cl, ncl, tr, te)))
+    return np.array(v)
+
+
+def _weighted_scores(Y, parts, w, tr, te):
+    """(b) per-view cluster scores averaged with weights w (one per view)."""
+    S = 0.0
+    for (cl, ncl), wi in zip(parts, w):
+        if wi > 0:
+            S = S + wi * class_scores(Y, cl, ncl, tr, te)[0]
+    return S / w.sum(), Y[te]
+
+
+def _weights(Y, parts, tri, inn, leave=None):
+    """(b) weight of a view = its inner AUROC above chance on the training genes (inner folds; `leave` drops one
+    inner fold, used when the weighted predictor itself is scored on inner folds). Equal weights if none > 0.5."""
+    a = np.array([[x for g, x in enumerate(_inner(Y, cl, ncl, tri, inn)) if g != leave] for cl, ncl in parts])
+    w = np.maximum(np.nanmean(a, 1) - 0.5, 0)
+    return w if w.sum() > 0 else np.ones(len(parts))
+
+
+def integrate_type(t, T, views_t, G, cov, V, fam, cache, seeds=SEEDS, perms=200):
+    """Score the four integrations for one label type with nested choices, then permutation-test the ParaScape
+    predictor (the integration chosen per seed and outer fold on inner folds). Returns (summary row, points)."""
+    genes, Cc = embed(views_t, G, cov, V, cache, seeds)[0::2]
+    gb, Cb = balanced_embed(views_t, G, cov, V, cache, seeds)
+    gf, Cf = fused_partitions(views_t, G, cov, V, cache, seeds)
+    assert (gb == genes).all() and (gf == genes).all()
+    s = setup(T[t], genes)
+    if s is None:
+        return None, pd.DataFrame()
+    rows, Y, names = s
+    Cv = {}
+    for v in views_t:
+        gv, _, Cvv = embed([v], G, cov, V, cache, seeds)
+        Cv[v] = _on(genes, gv, Cvv)
+    PARTN = {"concatenated": Cc, "balanced": Cb, "graph fusion": Cf}
+    fl = fam[genes[rows]]
+    pts, runs = [], []
+    for s_i, sd in enumerate(seeds):
+        fo = family_folds(fl, NFOLD, sd)
+        for f in range(NFOLD):
+            tr, te = fo != f, fo == f
+            tri = np.where(tr)[0]; inn = family_folds(fl[tri], 4, 100 + sd)
+            spec, inner = {}, {}
+            for var, C in PARTN.items():
+                sc = {r: np.nanmean(_inner(Y, C[r][s_i][rows], C[r][s_i].max() + 1, tri, inn)) for r in C}
+                r = max(sc, key=sc.get); spec[var] = r; inner[var] = sc[r]
+            rv = {}
+            for v in views_t:
+                sc = {r: np.nanmean(_inner(Y, Cv[v][r][s_i][rows], Cv[v][r][s_i].max() + 1, tri, inn)) for r in Cv[v]}
+                rv[v] = max(sc, key=sc.get)
+            parts = [(Cv[v][rv[v]][s_i][rows], Cv[v][rv[v]][s_i].max() + 1) for v in views_t]
+            iv = []
+            for g in range(4):                    # weighted predictor on inner fold g, weights from the other three
+                w = _weights(Y, parts, tri, inn, leave=g)
+                trg = np.zeros(len(Y), bool); teg = np.zeros(len(Y), bool)
+                trg[tri[inn != g]] = True; teg[tri[inn == g]] = True
+                iv.append(auroc(*_weighted_scores(Y, parts, w, trg, teg)))
+            inner["weighted views"] = np.nanmean(iv); spec["weighted views"] = parts
+            for var in INTEGRATIONS:
+                if var == "weighted views":
+                    S_, Yt = _weighted_scores(Y, parts, _weights(Y, parts, tri, inn), tr, te)
+                else:
+                    C = PARTN[var]; r = spec[var]
+                    S_, Yt = class_scores(Y, C[r][s_i][rows], C[r][s_i].max() + 1, tr, te)
+                pts.append(dict(type=t, seed=sd, fold=f, integration=var, inner_auroc=inner[var], auroc=auroc(S_, Yt),
+                                auprc=auprc(S_, Yt)[0], auprc_chance=auprc(S_, Yt)[1],
+                                resolution=spec[var] if var != "weighted views" else np.nan))
+            runs.append((sd, f, tr, te, tri, inn, spec, inner))
+    P = pd.DataFrame(pts)
+    # the ParaScape predictor: per (seed, fold) the integration with the best inner AUROC
+    P["chosen"] = False
+    for (sd, f), d in P.groupby(["seed", "fold"]):
+        P.loc[d.inner_auroc.idxmax(), "chosen"] = True
+    chosen = P[P.chosen].set_index(["seed", "fold"]).integration.to_dict()
+
+    def evalall(Yx):
+        o = []
+        for s_i, (sd, f, tr, te, tri, inn, spec, _) in enumerate(runs):
+            var = chosen[(sd, f)]; k = seeds.index(sd) if isinstance(seeds, list) else list(seeds).index(sd)
+            if var == "weighted views":
+                parts = spec[var]
+                S_, Yt = _weighted_scores(Yx, parts, _weights(Yx, parts, tri, inn), tr, te)
+            else:
+                C = PARTN[var]; r = spec[var]
+                S_, Yt = class_scores(Yx, C[r][k][rows], C[r][k].max() + 1, tr, te)
+            o.append((auroc(S_, Yt),) + auprc(S_, Yt))
+        return np.array(o)
+
+    obs = evalall(Y); st = np.nanmean(obs, 0)
+    rng = np.random.default_rng(7); null = []
+    for k in range(perms):
+        null.append(np.nanmean(evalall(Y[rng.permutation(len(Y))]), 0))
+        if k + 1 >= 20 and min(sum(x[0] >= st[0] for x in null), sum(x[1] >= st[1] for x in null)) >= 10:
+            break
+    null = np.array(null); npm = len(null)
+    row = dict(row=ALL_MINUS_SOURCE, embedding="integration", type=t, target=T[t]["note"], testable=True,
+               n_genes=len(rows), n_classes=len(names), n_perms=npm,
+               auroc_mean=st[0], auroc_sd=np.nanstd(obs[:, 0], ddof=1), null_auroc_mean=null[:, 0].mean(),
+               null_auroc_sd=null[:, 0].std(), p_auroc=(1 + (null[:, 0] >= st[0]).sum()) / (1 + npm),
+               auprc_mean=st[1], auprc_sd=np.nanstd(obs[:, 1], ddof=1), auprc_chance=st[2],
+               null_auprc_mean=null[:, 1].mean(), null_auprc_sd=null[:, 1].std(),
+               p_auprc=(1 + (null[:, 1] >= st[1]).sum()) / (1 + npm),
+               integration_used=" ".join(f"{k}:{v}" for k, v in pd.Series(chosen).value_counts().items()))
+    return row, P
+
+
+def integration_fold_values(P: pd.DataFrame, metric: str = "auroc") -> pd.DataFrame:
+    """Held-out score per label type, outer fold and integration (mean over seeds; 5 values per type), plus the
+    ParaScape predictor (the integration chosen in that seed and fold)."""
+    a = P.groupby(["integration", "type", "fold"])[metric].mean().reset_index()
+    c = P[P.chosen].groupby(["type", "fold"])[metric].mean().reset_index().assign(integration="ParaScape (chosen)")
+    return pd.concat([a, c], ignore_index=True)
+
+
+def compare_integrations(P: pd.DataFrame, metric: str = "auroc", reference: str = "ParaScape (chosen)") -> pd.DataFrame:
+    """Per integration: median over label types of the held-out score (type = mean of its 15 values), and a paired
+    Wilcoxon signed-rank test against the chosen predictor over label types; Holm across integrations."""
+    from scipy.stats import wilcoxon
+    F = integration_fold_values(P, metric).groupby(["integration", "type"])[metric].mean().unstack(0)
+    rows = []
+    for var in INTEGRATIONS:
+        ok = F[[var, reference]].dropna()
+        w = wilcoxon(ok[reference], ok[var]) if (ok[reference] != ok[var]).any() else None
+        rows.append(dict(metric=metric, integration=var, n_label_types=len(ok), median=float(ok[var].median()),
+                         median_parascape=float(ok[reference].median()),
+                         median_difference=float((ok[reference] - ok[var]).median()),
+                         times_chosen=int((P.chosen & (P.integration == var)).sum()),
+                         W=np.nan if w is None else float(w.statistic), p=1.0 if w is None else float(w.pvalue)))
+    R = pd.DataFrame(rows)
+    R["p_holm"] = holm(R.p.values)
+    return R
+
+
+def integrate(inputs, labels, gene_graph, out, organism="tg", perms=200, seeds=SEEDS, removal=SOURCE_REMOVAL):
+    """Replace the "all minus source" row of scores_<org>_auroc.csv by the ParaScape predictor (integration chosen
+    on inner folds) and recompute q over all cells -> scores_<org>_parascape.csv; all integrations per type, seed
+    and fold -> integration_<org>.csv. Resumable (per-type parts in the cache)."""
+    G, cov, V = load_inputs(inputs)
+    views = list(V)
+    ids = G.index.astype(str).to_numpy()
+    gg = gene_graph_labels(gene_graph, ids) if gene_graph else None
+    fam = families_from_gene_graph(gene_graph, ids) if gene_graph else ids.copy()
+    T = targets(pd.read_parquet(labels), ids, gg)
+    REM = source_removal(removal)
+    cache = os.path.join(out, f"cache_{organism}"); part = os.path.join(cache, "integration_parts")
+    os.makedirs(part, exist_ok=True)
+    S = pd.read_csv(os.path.join(out, f"scores_{organism}_auroc.csv"))
+    rows, pts = [], []
+    for t in T:
+        tag = os.path.join(part, t.replace("/", "_").replace(" ", "_") + ".pkl")
+        if os.path.exists(tag):
+            r_, p_ = pd.read_pickle(tag)
+        else:
+            r_, p_ = integrate_type(t, T, [v for v in views if v not in removed_views(REM, t)], G, cov, V, fam,
+                                    cache, list(seeds), perms)
+            pd.to_pickle((r_, p_), tag); log("integrated", t)
+        if r_ is not None:
+            rows.append(r_ | dict(removed_views=" ".join(removed_views(REM, t)))); pts.append(p_)
+    old = S[S.row == ALL_MINUS_SOURCE]
+    new = pd.DataFrame(rows)
+    keep_untestable = old[~old.type.isin(new.type)]
+    S2 = pd.concat([S[S.row != ALL_MINUS_SOURCE].drop(columns=["q_auroc", "q_auprc"], errors="ignore"),
+                    new.assign(organism=organism), keep_untestable.drop(columns=["q_auroc", "q_auprc"], errors="ignore")],
+                   ignore_index=True)
+    m = S2.testable.astype(bool)
+    S2.loc[m, "q_auroc"] = bh(S2.loc[m, "p_auroc"].values)
+    S2.loc[m, "q_auprc"] = bh(S2.loc[m, "p_auprc"].values)
+    S2.to_csv(os.path.join(out, f"scores_{organism}_parascape.csv"), index=False)
+    P = pd.concat(pts); P.to_csv(os.path.join(out, f"integration_{organism}.csv"), index=False)
+    return S2, P
 
 
 # --------------------------------------------------------------------------------------------- zooms
@@ -720,6 +992,11 @@ def main(argv=None) -> int:
         p.add_argument("--gene-graph", default=None); p.add_argument("--out", required=True)
         p.add_argument("--organism", default="tg"); p.add_argument("--perms", type=int, default=200)
         p.add_argument("--removal", default=SOURCE_REMOVAL)
+    i = sub.add_parser("integrate", help="compare the integrations and write the ParaScape row (after score)")
+    i.add_argument("--inputs", required=True); i.add_argument("--labels", required=True)
+    i.add_argument("--gene-graph", default=None); i.add_argument("--out", required=True)
+    i.add_argument("--organism", default="tg"); i.add_argument("--perms", type=int, default=200)
+    i.add_argument("--removal", default=SOURCE_REMOVAL)
     u = sub.add_parser("umap", help="add a display UMAP to a cached embedding")
     u.add_argument("--cache", required=True); u.add_argument("--name", required=True)
     z = sub.add_parser("zooms", help="choose the cluster zooms on the all-views embedding")
@@ -741,6 +1018,9 @@ def main(argv=None) -> int:
         S = score(a.inputs, a.labels, a.gene_graph, a.out, a.organism, a.perms, removal=a.removal)
         m = S.testable.astype(bool)
         log("wrote", len(S), "rows; AUROC q<0.05:", int((S.q_auroc < 0.05).sum()), "of", int(m.sum()))
+    elif a.cmd == "integrate":
+        S2, P = integrate(a.inputs, a.labels, a.gene_graph, a.out, a.organism, a.perms, removal=a.removal)
+        log("integrated", int(S2.testable.sum()), "cells; chosen:", P[P.chosen].integration.value_counts().to_dict())
     elif a.cmd == "umap":
         f = os.path.join(a.cache, a.name + ".npz"); zz = dict(np.load(f))
         if "U" not in zz:

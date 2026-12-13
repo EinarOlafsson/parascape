@@ -15,7 +15,7 @@ pytest.importorskip("igraph")
 from parascape import predictiveness as PR  # noqa: E402
 
 
-def _fixture(tmp_path):
+def _fixture(tmp_path, second_type=False):
     rng = np.random.default_rng(0)
     n = 360
     ids = [f"G{i:04d}" for i in range(n)]
@@ -35,9 +35,47 @@ def _fixture(tmp_path):
     labelled = rng.random(n) < 0.8                                    # 20 % unlabelled: zoom candidates
     L = pd.DataFrame({"gene_id": np.array(ids)[labelled], "type": "compartment", "label": "test niche",
                       "value": cls[labelled]})
+    removal = "type\tremoved_views\treason\tunsure\ncompartment\tsignal\ttest\tFalse\n"
+    if second_type:      # a type with no source view: ParaScape may use both views
+        L = pd.concat([L, L.assign(type="abundance class")], ignore_index=True)
+        removal += "abundance class\t\ttest\tFalse\n"
     L.to_parquet(tmp_path / "labels.parquet")
-    (tmp_path / "removal.tsv").write_text("type\tremoved_views\treason\tunsure\ncompartment\tsignal\ttest\tFalse\n")
+    (tmp_path / "removal.tsv").write_text(removal)
     return tmp_path
+
+
+def test_integrations_are_nested_and_use_the_informative_view(tmp_path):
+    d = _fixture(tmp_path, second_type=True)
+    out = d / "out"
+    PR.score(str(d), str(d / "labels.parquet"), None, str(out), perms=60, removal=str(d / "removal.tsv"))
+    S2, P = PR.integrate(str(d), str(d / "labels.parquet"), None, str(out), perms=60, removal=str(d / "removal.tsv"))
+    a = P[P.type == "abundance class"]
+    assert set(a.integration) == set(PR.INTEGRATIONS)
+    assert (a.groupby(["seed", "fold"]).size() == len(PR.INTEGRATIONS)).all()
+    assert (a.groupby(["seed", "fold"]).chosen.sum() == 1).all()             # one ParaScape choice per seed and fold
+    for var in PR.INTEGRATIONS:                                              # every way of joining finds the signal
+        assert a[a.integration == var].auroc.mean() > 0.85, var
+    row = S2[(S2.row == PR.ALL_MINUS_SOURCE) & (S2.type == "abundance class")].iloc[0]
+    assert row.auroc_mean > 0.85 and row.q_auroc < 0.05
+    c = S2[(S2.row == PR.ALL_MINUS_SOURCE) & (S2.type == "compartment")].iloc[0]
+    assert c.auroc_mean < 0.7                                                # its source (signal) stays out
+    F = PR.integration_fold_values(P)
+    assert (F.groupby(["integration", "type"]).size() == PR.NFOLD).all()     # 5 fold values per type
+    R = PR.compare_integrations(P)
+    assert set(R.integration) == set(PR.INTEGRATIONS) and R.times_chosen.sum() == len(P[P.chosen])
+
+
+def test_parts_are_not_scored_on_their_own_source(tmp_path):
+    REM = pd.DataFrame({"removed_views": ["transcript", ""]}, index=pd.Index(["mRNA stability", "EC"], name="type"))
+    rows = []
+    for t, ps, rna in [("mRNA stability", 0.6, 0.95), ("EC", 0.7, 0.6)] + [(f"t{i}", 0.7 + 0.01 * i, 0.6) for i in range(10)]:
+        rows += [dict(row=PR.ALL_MINUS_SOURCE, type=t, testable=True, auroc_mean=ps),
+                 dict(row="transcript", type=t, testable=True, auroc_mean=rna)]
+    REM = pd.concat([REM, pd.DataFrame({"removed_views": [""] * 10}, index=pd.Index([f"t{i}" for i in range(10)], name="type"))])
+    S = pd.DataFrame(rows)
+    assert "mRNA stability" not in PR.part_values(S, "transcript", removal=REM).index
+    R = PR.compare_with_parts(S, parts={"RNA-seq": "transcript"}, removal=REM).iloc[0]
+    assert R.n_label_types == 11 and R.n_circular_dropped == 1
 
 
 def test_scores_find_the_signal_and_leave_the_source_out(tmp_path):
