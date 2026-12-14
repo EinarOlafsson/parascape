@@ -279,7 +279,13 @@ def module_offers_for_genes(found) -> list:
     if not gene:
         return []
     from . import ports as PORTS
-    keys = ["gene"] + [k for k in MOD.downstream_of_subject(PORTS.GENE, without="gene")]
+    # Only modules that are actually registered. 2026-12-14: "gene" was hardcoded here and the network-app
+    # change of 2026-12-08 left MODULES holding tg_network and pf_network alone, so every gene typed into the
+    # Navigator raised KeyError("no module 'gene'") out of MOD.get and the search never returned. The removed
+    # modules come back one at a time (tag pre-network-app-2026-12-08), and this list follows the registry
+    # instead of naming them, so the next one to return needs no change here.
+    have = {m.key for m in MOD.MODULES}
+    keys = [k for k in ["gene", *MOD.downstream_of_subject(PORTS.GENE, without="gene")] if k in have]
     out = []
     for key in keys[:MAX_MODULES]:
         m = MOD.get(key)

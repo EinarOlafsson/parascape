@@ -368,3 +368,24 @@ def test_a_search_with_matches_shows_cards_and_never_asks_the_assistant(page, qt
     assert not page._cards and asked == ["zzzzzznothinghere"]
 
 
+
+
+def test_a_gene_offers_only_modules_that_are_registered(monkeypatch):
+    """Typing a gene must not offer a module that has been removed.
+
+    The network-app change of 2026-12-08 left `modules.MODULES` holding tg_network and
+    pf_network alone, while `module_offers_for_genes` still asked for "gene" by name. Every
+    gene typed into the Navigator then raised KeyError("no module 'gene'") out of
+    `modules.get` and the search returned nothing at all (reported 2026-12-14).
+    """
+    from parascape import modules as MOD
+    from parascape import navigator as NV
+    offers = NV.module_offers_for_genes([NV.Suggestion("gene", "TGME49_225160", "ROP18", "", "")])
+    have = {m.key for m in MOD.MODULES}
+    assert offers, "a matched gene should still offer the modules that do exist"
+    assert all(o.key in have for o in offers)
+
+    # and with a registry reduced to one module, the offers shrink instead of raising
+    monkeypatch.setattr(MOD, "MODULES", tuple(m for m in MOD.MODULES if m.key == "tg_network"))
+    few = NV.module_offers_for_genes([NV.Suggestion("gene", "TGME49_225160", "ROP18", "", "")])
+    assert [o.key for o in few] == ["tg_network"]
