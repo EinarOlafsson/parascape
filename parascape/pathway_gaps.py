@@ -590,6 +590,61 @@ def linked_candidates(nn: np.ndarray, index: dict, members, n_universe: int, bac
     return out.sort_values(["n_links", "p"], ascending=[False, True]).reset_index(drop=True)
 
 
+#: a label class is only worth a panel if this many genes carry it and it is not a "no / none" answer
+MIN_CLASS, NEGATIVE_RE = 15, r"^(no|none|not |typical|mixed|beyond|unassigned|unknown|absent|negative)"
+
+
+def label_classes(space: str = "tg", categories=None, min_members: int = MIN_CLASS) -> pd.DataFrame:
+    """Every label class (a type and one of its values) that could be a panel, with its category.
+
+    "No" answers -- not synthetic-lethal, no stage bias, none predicted -- are never a set: a panel asks what
+    is IN a group, and the absence of a property is not a group."""
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "label_types")
+    cat = pd.read_csv(os.path.join(here, "label_categories.tsv"), sep="\t")
+    d = pd.read_parquet(os.path.join(here, f"{space}_label_types.parquet"), columns=["gene_id", "type", "value"])
+    d = d.merge(cat, on="type", how="left")
+    if categories is not None:
+        d = d[d["category"].isin(set(categories))]
+    d = d[~d["value"].astype(str).str.lower().str.match(NEGATIVE_RE)]
+    d = d[~d["value"].astype(str).str.match(r"^-?[0-9.]+$")]          # a numeric bin is not a named group
+    g = d.groupby(["category", "type", "value"])["gene_id"].apply(lambda v: sorted(set(v.astype(str))))
+    out = g.reset_index().rename(columns={"gene_id": "members"})
+    out["n_members"] = out["members"].str.len()
+    return out[out["n_members"] >= min_members].sort_values("n_members", ascending=False).reset_index(drop=True)
+
+
+def best_class_per_category(nn: np.ndarray, index: dict, n_universe: int, space: str = "tg",
+                            categories=None, back=None, min_links: int = 3, max_q: float = 0.05,
+                            min_members: int = MIN_CLASS, max_members: int = 400) -> pd.DataFrame:
+    """For each label category, the class whose members are most strongly joined by the gene graph.
+
+    A panel is only honest if the set it draws really is a set on the map, so the rule is the same test the
+    candidates face: run `linked_candidates` on every class of the category and keep the one whose passing
+    candidates have the highest MEDIAN enrichment over chance (links to members divided by the number expected
+    from the gene's own degree), among classes where at least ten genes pass. Enrichment rather than the raw
+    count, because the count mostly measures how big the class is. A category where no class yields a single candidate is reported with zeros and is NOT
+    quietly replaced by another category's class."""
+    back = reverse_index(nn) if back is None else back
+    C = label_classes(space, categories, min_members)
+    rows = []
+    for _, r in C.iterrows():
+        mem = [g for g in r["members"] if g in index]
+        if not (min_members <= len(mem) <= max_members):
+            continue
+        d = linked_candidates(nn, index, mem, n_universe, back, min_links=min_links, max_q=max_q)
+        rows.append(dict(category=r["category"], type=r["type"], value=r["value"], n_members=len(mem),
+                         n_candidates=len(d),
+                         best_links=int(d["n_links"].max()) if len(d) else 0,
+                         enrichment=float((d["n_links"] / d["expected"]).max()) if len(d) else 0.0,
+                         median_enrichment=float((d["n_links"] / d["expected"]).median()) if len(d)
+                         else 0.0))
+    S = pd.DataFrame(rows)
+    if S.empty:
+        return S
+    S = S.sort_values(["category", "median_enrichment", "n_candidates"], ascending=[True, False, False])
+    return S.reset_index(drop=True)
+
+
 def panel_network(nn: np.ndarray, index: dict, members, candidates, back=None, largest_component: int = 0):
     """(member ids, candidate ids, edges) of the graph a panel draws.
 
