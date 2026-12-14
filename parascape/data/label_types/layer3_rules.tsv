@@ -1,0 +1,29 @@
+kind	label_type	label_class	against	reason
+single_valued	compartment		
+single_valued	sub-organelle position		
+single_valued	fold class		
+single_valued	cell-cycle phase		
+single_valued	abundance class		
+single_valued	host-cell destination		
+single_valued	chromatin state at the gene		
+single_valued	mRNA stability		
+single_valued	translation efficiency		
+single_valued	fitness in vitro		
+single_valued	fitness in vivo		
+excludes	secreted / exported	secreted	compartment::nucleus - chromatin	a protein exported through the secretory system is not a resident of chromatin
+excludes	secreted / exported	secreted	compartment::apicoplast	the apicoplast is reached by a different, plastid-targeting route
+excludes	secreted / exported	secreted	compartment::mitochondrion - soluble	a secreted protein is not a soluble matrix protein
+excludes	host-facing	host-facing	compartment::apicoplast	a host-facing effector acts outside the parasite, not inside its plastid
+excludes	compartment	apicoplast	compartment::nucleus - chromatin	two compartments that cannot both hold the same protein
+requires	pathway	ribosom	ribosom|\brp[sl]\b|40s|60s|30s|50s|rrna|translation elongation|translation initiation	a ribosomal-protein call needs a ribosomal-protein domain, fold or product word
+requires	GO process	ribosom	ribosom|\brp[sl]\b|40s|60s|30s|50s|rrna|translation elongation|translation initiation	a ribosomal-protein call needs a ribosomal-protein domain, fold or product word
+requires	complex	ribosom	ribosom|\brp[sl]\b|40s|60s|30s|50s|rrna	a ribosomal-protein call needs a ribosomal-protein domain, fold or product word
+requires	complex	proteasome	proteasome|ubiquitin|\bpsm|\brpn|\brpt|ntn.hydrolase|aaa|atpase	a proteasome-subunit call needs a proteasome, ubiquitin or AAA-ATPase domain
+requires	pathway	proteasome	proteasome|ubiquitin|\bpsm|\brpn|\brpt|ntn.hydrolase|aaa|atpase	a proteasome-subunit call needs a proteasome, ubiquitin or AAA-ATPase domain
+requires	complex	spliceosom	splic|small nuclear|\bsm\b|\blsm|rna recognition|rrm|dead.box|deah	a spliceosome call needs an snRNP, Sm / LSM, RRM or DEAD / DEAH-box domain
+requires	pathway	spliceosom	splic|small nuclear|\bsm\b|\blsm|rna recognition|rrm|dead.box|deah	a spliceosome call needs an snRNP, Sm / LSM, RRM or DEAD / DEAH-box domain
+requires	complex	chaperonin|t-complex|cct	chaperon|\btcp|\bcct|groel|hsp60|hsp10	a chaperonin-subunit call needs a chaperonin domain or fold
+requires	complex	atp synthase	atp synthase|atpase|f1f0|\batp5|oscp	an ATP-synthase call needs an ATP-synthase or ATPase domain
+requires	pathway	oxidative phosphorylation	nadh|cytochrome|ubiquin|succinate dehydrogenase|rieske|atp synthase|atpase|heme|iron.sulfur|\bqcr|\bcox	an electron-transport-chain call needs a respiratory-complex domain, cofactor or product word
+requires	pathway	ribosome biogenesis	ribosom|rrna|nucleolar|\bnop|\butp|\bbrix|\bbms1|gtpase	a ribosome-biogenesis call needs a nucleolar, rRNA-processing or ribosome-assembly domain
+requires	complex	ribosome	ribosom|\brp[sl]\b|40s|60s|30s|50s|rrna	a ribosomal-protein call needs a ribosomal-protein domain, fold or product word
