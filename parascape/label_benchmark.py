@@ -47,6 +47,13 @@ except Exception:  # pragma: no cover
     _E23_ARMS = {}
 RNA.update({k: [v[0]] for k, v in _E23_ARMS.items()})
 RNA_NAMES.update({k: v[1] for k, v in _E23_ARMS.items()})
+#: E24: typical variation normalisation and median of replicates, scored when the context built their views.
+try:  # pragma: no cover - import guard only
+    from .batch_methods import TVN_ARMS as _E24_ARMS
+except Exception:  # pragma: no cover
+    _E24_ARMS = {}
+RNA.update({k: list(v[0]) for k, v in _E24_ARMS.items()})
+RNA_NAMES.update({k: v[1] for k, v in _E24_ARMS.items()})
 #: data type -> (table views, table columns, extra views); RNA-seq is handled through RNA
 TYPES = {
     "ribosome profiling": (("translation",), (), ()),
@@ -282,6 +289,7 @@ def build_inputs(ctx: "IB.BenchmarkContext", log=print) -> dict:
     rep_name = {"b": "rna_centred", "c": "rna_contrasts", "m": "rna_median_mad"}
     # E23 arms only when the context built them; a missing arm is skipped, not faked.
     rep_name.update({k: v[0] for k, v in _E23_ARMS.items() if k in ctx.reps})
+    rep_name.update({v: v for a in _E24_ARMS.values() for v in a[0] if v in ctx.reps})
     for k, nm in rep_name.items():
         frame, scale = ctx.reps[k]
         X = EV.as_view(frame, scale, ctx.ids)
@@ -303,7 +311,7 @@ def configs(D: dict) -> dict:
     allt = [n for t in TYPES for n in D["members"][t]]
     out = {}
     arms = [k for k in ("b", "c", "d", "m") if all(n in D["blocks"] for n in RNA[k])]
-    arms += [k for k in _E23_ARMS if all(n in D["blocks"] for n in RNA[k])]
+    arms += [k for k in (*_E23_ARMS, *_E24_ARMS) if all(n in D["blocks"] for n in RNA[k])]
     for k in arms:
         out[f"all combined | RNA {RNA_NAMES[k]}"] = allt + RNA[k]
         out[f"RNA-seq only | {RNA_NAMES[k]}"] = RNA[k]
@@ -320,7 +328,7 @@ def config_blocks(D: dict, cfg: str) -> list:
     if cfg in cfgs:
         return cfgs[cfg]
     from . import evidence_combinations as EC
-    return EC.per_gene_configs(D)[cfg]
+    return {**EC.per_gene_configs(D), **EC.category_configs(D)}[cfg]
 
 
 def make_features(D: dict, names) -> dict:

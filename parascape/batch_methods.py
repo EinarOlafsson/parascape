@@ -373,3 +373,74 @@ def extra_representations(base: pd.DataFrame, cond: pd.DataFrame, design: pd.Dat
     log("removeBatchEffect, lineage design")
     out["rbeL"] = (remove_batch_effect(base, cond["study"], design), scale)
     return out
+
+
+# ------------------------------------------------------------------- typical variation normalisation
+#: Infer benchmark E24 (Einar 2026-12-14: "why not use the method used in Brieflow"). {key: ([views], text)};
+#: an arm of two views is the TVN or median form of the current default (centred + vs control).
+TVN_ARMS = {
+    "tb": (["rna_tvn_centred"], "TVN, centred"),
+    "tc": (["rna_tvn_contrasts"], "TVN, vs control"),
+    "td": (["rna_tvn_centred", "rna_tvn_contrasts"], "TVN, centred + vs control"),
+    "xd": (["rna_medrep_centred", "rna_medrep_contrasts"], "median of replicates, centred + vs control"),
+}
+
+
+def control_residuals(M: pd.DataFrame, R: pd.DataFrame, controls: dict, genes) -> pd.DataFrame:
+    """Genes x control runs: each passing control run minus the mean of its own condition.
+
+    The stand-in for the non-targeting cells of a pooled screen: what moves between runs that should be equal.
+    Conditions with fewer than two passing runs say nothing about it and are left out; residuals are multiplied
+    by sqrt(n / (n - 1)) so that small conditions do not look quieter than they are."""
+    R = R[R["pass"]]
+    key = R["study"].astype(str) + "|" + R["condition"].astype(str)
+    out = []
+    for c in sorted({c for cols in controls.values() for c in cols}):
+        runs = list(R.index[key == c])
+        if len(runs) < 2:
+            continue
+        X = M.loc[genes, runs]
+        out.append(X.sub(X.mean(axis=1), axis=0) * np.sqrt(len(runs) / (len(runs) - 1)))
+    return pd.concat(out, axis=1) if out else pd.DataFrame(index=genes)
+
+
+def tvn(X: pd.DataFrame, resid: pd.DataFrame) -> pd.DataFrame:
+    """Typical variation normalisation: shrink the gene axes along which control replicates vary.
+
+    The covariance of `resid` (genes x control runs) is eigen-decomposed; an axis of variance v is multiplied by
+    sqrt(m / (v + m)), m being the mean variance per gene. An axis no control moves along is unchanged, so the
+    transform needs no choice of the number of axes although there are far fewer control runs than genes."""
+    E = resid.reindex(X.index).fillna(0.0).to_numpy(float)
+    if E.shape[1] == 0:
+        return X.copy()
+    U, s, _ = np.linalg.svd(E / np.sqrt(E.shape[1]), full_matrices=False)
+    var = s ** 2
+    m = var.sum() / len(X)
+    if m <= 0:
+        return X.copy()
+    A = X.to_numpy(float)
+    miss = ~np.isfinite(A)
+    A = np.where(miss, 0.0, A)
+    A = A - U @ ((1.0 - np.sqrt(m / (var + m)))[:, None] * (U.T @ A))
+    A[miss] = np.nan
+    return pd.DataFrame(A, index=X.index, columns=X.columns)
+
+
+def tvn_representations(M, R, cond_mat, cond, keep_genes, controls, log=None) -> dict:
+    """{view key: (frame, scale)} for the views of `TVN_ARMS`: centred and contrasts after TVN, and both built on
+    the median instead of the mean of the replicate runs. Same genes, conditions and controls as the default."""
+    from . import expression_views as EV
+    log = log or (lambda *_a: None)
+    resid = control_residuals(M, R, controls, keep_genes)
+    log(f"TVN: {resid.shape[1]} control runs with a replicate, {len({c.split('|')[0] for c in resid})} studies")
+    C = cond_mat.loc[keep_genes]
+    centre = C.T.groupby(cond.loc[C.columns, "study"]).transform("mean").T
+    T = tvn(C - centre, resid)
+    P = R[R["pass"]]
+    key = P["study"].astype(str) + "|" + P["condition"].astype(str)
+    Cm = pd.DataFrame({c: M.loc[keep_genes, list(P.index[key == c])].median(axis=1) for c in C.columns})
+    out = {}
+    for name, mat in (("tvn", T), ("medrep", Cm)):
+        reps = EV.representations(M, R, mat, cond, keep_genes, controls)
+        out[f"rna_{name}_centred"], out[f"rna_{name}_contrasts"] = reps["b"], reps["c"]
+    return out

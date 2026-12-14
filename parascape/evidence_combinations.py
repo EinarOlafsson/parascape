@@ -309,3 +309,74 @@ def pairwise_benchmark(target: np.ndarray, known: set, heldout: np.ndarray, laye
         if name == PARASCAPE:
             kept = pd.DataFrame({"a": pairs[test, 0], "b": pairs[test, 1], "known": yy, "score": s})
     return pd.DataFrame(rows), kept
+
+
+# ============================================================ categories (supplementary UpSet, E25)
+#: Einar 2026-12-14: the views grouped into seven categories, the protein language model its own, for an
+#: UpSet of EVERY combination (2^7 - 1 = 127). Each entry is matched against the per-gene block names of
+#: `label_benchmark`; "esm" is pulled out of the sequence / structure type, which holds it as an extra view.
+CATEGORIES = {
+    "RNA": ("RNA-seq", "ribosome profiling"),
+    "protein": ("MS abundance", "PTM"),
+    "chromatin": ("chromatin",),
+    "fitness": ("CRISPR fitness screens",),
+    "interaction": ("IP-MS / proximity", "crosslinks"),
+    "sequence / structure": ("sequence / structure", "conservation"),
+    "ESM": (),
+}
+#: blocks of the ESM category: the extra view of that name, wherever it is grouped
+ESM_SUFFIX = ":esm"
+
+
+def category_blocks(D: dict, categories=CATEGORIES) -> dict:
+    """{category: [block names]}: the per-gene blocks of each category, ESM taken out of its type.
+
+    A category with no block in these inputs is left out, so a run on an organism lacking a data type
+    simply has fewer categories (and fewer combinations) instead of empty ones.
+    """
+    out = {}
+    for name, types in categories.items():
+        blocks = [b for t in types for b in type_blocks(D, t) if not b.endswith(ESM_SUFFIX)]
+        if name == "ESM":
+            blocks = [b for t in PER_GENE for b in type_blocks(D, t) if b.endswith(ESM_SUFFIX)]
+        if blocks:
+            out[name] = blocks
+    return out
+
+
+def category_name(names) -> str:
+    """The configuration name of a set of categories, in `CATEGORIES` order."""
+    order = {c: i for i, c in enumerate(CATEGORIES)}
+    return "categories: " + " + ".join(sorted(names, key=lambda c: order.get(c, len(order))))
+
+
+def category_combinations(names) -> list:
+    """Every non-empty combination of the categories, smallest first (2^n - 1)."""
+    names = list(names)
+    return [c for k in range(1, len(names) + 1) for c in itertools.combinations(names, k)]
+
+
+def category_configs(D: dict, categories=CATEGORIES) -> dict:
+    """{configuration: block names} for every combination of the categories present in these inputs."""
+    have = category_blocks(D, categories)
+    return {category_name(c): [b for n in c for b in have[n]] for c in category_combinations(have)}
+
+
+def category_tasks(D: dict) -> list:
+    """(configuration, label, arm, seed) tasks of the UpSet: every combination on every label."""
+    return [(c, lab, "real", 0) for c in category_configs(D) for lab in D["labels"]]
+
+
+def score_categories(out: str, D: dict | None = None) -> pd.DataFrame:
+    """Per (combination, label) F1 and AUPRC, with the categories as boolean columns for the UpSet."""
+    if D is None:
+        D = pickle.load(open(os.path.join(out, "inputs.pkl"), "rb"))
+    names = list(category_blocks(D))
+    F = score_per_gene(out, category_tasks(D))
+    if F.empty:
+        return F
+    members = F["configuration"].str.replace("categories: ", "", regex=False).str.split(" + ")
+    for c in names:
+        F[c] = [c in m for m in members]
+    F["n_categories"] = [len(m) for m in members]
+    return F

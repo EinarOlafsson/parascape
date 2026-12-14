@@ -343,7 +343,7 @@ class BenchmarkContext:
 
     (Was `scripts/infer_bench/cluster_fig_v2.Ctx`.)"""
 
-    def __init__(self, log=print, extra_rna: bool = False, exclude_runs=()):
+    def __init__(self, log=print, extra_rna: bool = False, exclude_runs=(), tvn: bool = False):
         """exclude_runs: RNA-seq run accessions left out of the RNA views before the run QC (instruction 129,
         `qc_exclusion`); studies then under the passing-run minimum drop out by the usual rule."""
         from . import cluster_all as CA
@@ -381,6 +381,10 @@ class BenchmarkContext:
                 f"{len(self.cond)} conditions placed")
         self.reps = EV.representations(M, self.R, self.C, self.cond, self.gf.index[self.gf["keep"]], ctl,
                                        extra=extra_rna, design=design, log=log if extra_rna else None)
+        if tvn:                                # E24 arms, opt-in like extra_rna
+            from . import batch_methods as BM
+            self.reps.update(BM.tvn_representations(M, self.R, self.C, self.cond, self.gf.index[self.gf["keep"]],
+                                                    ctl, log=log))
         self.M = M
         self.cfg = json.load(open(os.path.join(select_dir(), "final.json")))["chosen"]
         views = {"current": [], "b": ["rna_centred"], "c": ["rna_contrasts"], "d": ["rna_centred", "rna_contrasts"]}
