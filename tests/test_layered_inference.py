@@ -150,7 +150,7 @@ def test_layer3_abstains_on_two_incompatible_compartments_and_rejects_a_contradi
                           "margin_0.8": [0.3] * 4})
     V = pd.DataFrame({"gene_id": ["B"], "label_type": ["compartment"], "label_class": ["apicoplast"],
                       "verdict": ["likely wrong"]})
-    C = LI.gate(calls, LI.layer3_rules(), {}, V, 0.8)
+    C = LI.gate(calls, LI.layer3_rules(), {}, V, 0.8, kinds=LI.GATE_KINDS_ALL)
     g = dict(zip(zip(C.gene_id, C.label_class), C.gate))
     assert g[("A", "apicoplast")] == LI.ABSTAIN and g[("A", "nucleus - chromatin")] == LI.ABSTAIN
     assert g[("B", "apicoplast")] == LI.REJECT                      # contradicts an experimental annotation
@@ -237,11 +237,74 @@ def test_clustering_reach_names_the_types_only_the_clustering_covers():
     assert P.loc["sub-organelle position", "layer1_calls"] == 40
 
 
-def test_xgboost_is_probed_rather_than_assumed():
-    """XGBoost >= 3.2 asks the CUDA driver even on the CPU; a label type must lose its XGBoost arms instead of
-    killing the run, and the answer is cached per class count."""
-    LI._XGB_OK.clear()
-    ok2 = LI.xgboost_usable(2)
-    assert isinstance(ok2, bool) and LI._XGB_OK[2] is ok2
-    LI._XGB_OK[7] = False                      # a cached "no" is honoured without probing again
-    assert LI.xgboost_usable(7) is False
+def test_xgboost_arms_are_never_dropped_quietly():
+    """Einar 2026-12-14: no label type is silently skipped. Either the arm runs, or the run fails with the
+    reason. There is no class cap any more."""
+    from parascape import methods as MT
+    assert PR.XGB_MAX_CLASSES is None and PR.LARGEST_LABEL_CLASSES >= 65
+    assert PR.predictors_for([f"c{i}" for i in range(65)])          # 65 classes still get every predictor
+    if MT.xgboost_multiclass_ok():
+        assert LI.xgboost_arms_ok(28) is True
+    else:
+        with pytest.raises(RuntimeError, match="xgboost-cpu"):
+            LI.xgboost_arms_ok(28)
+    assert LI.xgboost_arms_ok(2) is True                            # binary works on every build
+
+
+def test_only_the_asked_for_layer3_rules_fire():
+    """Einar 2026-12-13 retired the mutual-exclusivity rule; the gate must apply exactly the kinds it is given."""
+    calls = pd.DataFrame({"arm": [LI.ENSEMBLE] * 3, "gene_id": ["A", "A", "B"],
+                          "label_type": ["compartment", "compartment", "pathway"],
+                          "label_class": ["apicoplast", "nucleus - chromatin", "Ribosome tgo03010"],
+                          "estimated_precision": [0.86, 0.84, 0.9], "score": [0.9] * 3,
+                          "layer1_score": [0.9, 0.9, 0.2], "layer2_score": [0.9, 0.9, 0.95],
+                          "margin_0.8": [0.3] * 3})
+    terms = {"B": "lactate dehydrogenase"}
+    rules = LI.layer3_rules()
+    full = LI.gate(calls, rules, terms, None, 0.8, kinds=LI.GATE_KINDS_ALL)
+    assert (full.gate == LI.ABSTAIN).sum() == 2           # both compartment calls
+    assert (full.gate == LI.REJECT).sum() == 1            # B fails its requirement before the margin is asked
+    kept = LI.gate(calls, rules, terms, None, 0.8, kinds=("contradicts", "requires", "margin"))
+    g = dict(zip(kept.gene_id + "|" + kept.label_class, kept.gate))
+    assert g["A|apicoplast"] == LI.PASS and g["A|nucleus - chromatin"] == LI.PASS   # exclusivity retired
+    assert g["B|Ribosome tgo03010"] == LI.REJECT                                    # requirement still fires
+    minuted = LI.gate(calls, rules, terms, None, 0.8, kinds=("contradicts", "margin"))
+    assert (minuted.gate == LI.REJECT).sum() == 0          # without `requires` the LDH case is NOT caught
+    assert (minuted.gate == LI.ABSTAIN).sum() == 1         # only the margin fires
+
+
+def test_xgboost_multiclass_either_runs_or_says_why():
+    """A multi-class fit either works on the CPU build or raises with the fix named."""
+    from parascape import methods as MT
+    rng = np.random.default_rng(0)
+    n = 300
+    X = rng.random((n, 10)).astype(np.float32)
+    y = np.array([f"c{i % 4}" for i in range(n)], object)
+    tr = np.zeros(n, bool)
+    tr[:220] = True
+    fam = np.array([f"f{i // 3}" for i in range(n)], object)
+    if not MT.xgboost_multiclass_ok():
+        with pytest.raises(RuntimeError, match="xgboost-cpu"):
+            MT.xgboost_proba(X, y, tr, ~tr, [f"c{i}" for i in range(4)], fam, seed=0)
+        return
+    P = np.asarray(MT.xgboost_proba(X, y, tr, ~tr, [f"c{i}" for i in range(4)], fam, seed=0), float)
+    assert P.shape == (80, 4) and np.allclose(P.sum(1), 1)
+
+
+def test_the_engine_table_ranks_the_arms_and_skips_untestable_types():
+    R = pd.DataFrame({
+        "arm": ["layer 1 (best)", "xgboost", "layer 1 (best)", "xgboost", "xgboost"],
+        "type": ["compartment", "compartment", "pathway", "pathway", "drug resistance / sensitivity"],
+        "testable": [True, True, True, True, False],
+        "auroc_mean": [0.70, 0.80, 0.60, 0.90, 0.99],
+        "auprc_mean": [0.30, 0.40, 0.20, 0.50, 0.99],
+        "heldout_calls_0.8": [10, 20, 10, 20, 999],
+        "new_0.8": [5, 15, 5, 15, 999],
+        "heldout_precision_0.8": [0.80, 0.82, 0.80, 0.84, 0.99],
+        "significant": [True, True, False, True, True]})
+    E = LI.engine_table(R, 0.8).set_index("arm")
+    assert list(E.index) == ["xgboost", "layer 1 (best)"]            # ranked by held-out AUROC
+    assert E.loc["xgboost", "n_types"] == 2                          # the untestable type is left out
+    assert E.loc["xgboost", "calls_0.8"] == 40 and E.loc["xgboost", "new_0.8"] == 30
+    assert E.loc["xgboost", "n_types_significant"] == 2 and E.loc["layer 1 (best)", "n_types_significant"] == 1
+    assert abs(E.loc["xgboost", "auroc_mean"] - 0.85) < 1e-9

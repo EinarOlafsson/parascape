@@ -924,8 +924,13 @@ def calibrated_precision(x, th, cons) -> np.ndarray:
 
 #: per-gene predictors for the calls (Einar 2026-12-12); one is chosen per label type and outer fold on inner folds
 PREDICTORS = ("weighted views", "cluster share", "kNN share", "logistic", "xgboost")
-#: XGBoost (one thread per booster in `methods.xgboost_proba`) is tried only up to this many classes (run time)
-XGB_MAX_CLASSES = 10
+#: No class cap on XGBoost any more (Einar 2026-12-14): it was 10, which kept the arm out of the widest label
+#: types, and the head-to-head showed the method itself is fine at 24 and 28 classes. The largest class count in
+#: the T. gondii catalogue is 65 (InterPro domain family), then 41 (fold class); None means every label type gets
+#: the arm, and a build that cannot fit one raises (`methods.xgboost_proba`) instead of being skipped quietly.
+XGB_MAX_CLASSES = None
+#: the widest label type in the catalogue, for the run-time note in the paper
+LARGEST_LABEL_CLASSES = 65
 N_INNER = 4
 
 
@@ -1004,7 +1009,7 @@ def predictors_for(names, predictors=PREDICTORS) -> list:
                 import xgboost  # noqa: F401
             except ImportError:
                 continue
-            if len(names) > XGB_MAX_CLASSES:
+            if XGB_MAX_CLASSES is not None and len(names) > XGB_MAX_CLASSES:
                 continue
         out.append(p)
     return out

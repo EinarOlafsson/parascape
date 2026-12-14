@@ -933,6 +933,33 @@ def _xgb_fit(X, yi, n_class, train_idx, families, seed, device, params=None):
     return xgb.train({**base, **g}, dall, max(10, best[2])), g
 
 
+_MULTICLASS_OK = {}
+
+
+def xgboost_multiclass_ok() -> bool:
+    """Whether this XGBoost build can fit a multi-class model here, asked once and explicitly.
+
+    The GPU-enabled builds (3.2 and 3.3 at least) call into a CUDA utility for ANY multi-class objective even
+    when told ``device="cpu"``, so with no device visible -- ``CUDA_VISIBLE_DEVICES=-1``, as when the GPU is
+    given to another job -- a multi-class fit raises ``cudaErrorNoDevice`` while a binary fit is fine. Probed on
+    a tiny three-class problem rather than discovered by an exception in the middle of a run; when it is False,
+    `xgboost_proba` fits one booster per class instead (one-vs-rest) with the same grid and early stopping."""
+    if "ok" in _MULTICLASS_OK:
+        return _MULTICLASS_OK["ok"]
+    try:
+        import xgboost as xgb
+        X = np.asarray(np.arange(90, dtype=np.float32)).reshape(30, 3)
+        d = xgb.DMatrix(X, label=np.arange(30) % 3, missing=np.nan)
+        xgb.train({"objective": "multi:softprob", "num_class": 3, "tree_method": "hist", "device": "cpu",
+                   "nthread": 1, "seed": 0}, d, 2)
+        _MULTICLASS_OK["ok"] = True
+    except Exception as e:
+        print(f"xgboost: this build cannot fit a multi-class model without a CUDA device "
+              f"({str(e).splitlines()[0][-60:]}); multi-class label types will RAISE, not be skipped", flush=True)
+        _MULTICLASS_OK["ok"] = False
+    return _MULTICLASS_OK["ok"]
+
+
 def xgboost_proba(X, y, train, test, classes, families, seed: int = 0, pu_positive=None, device: str = "cpu"):
     """Per-label XGBoost (hist trees, missing values left native, balanced weights): depth and learning rate
     from `XGB_GRID` and the number of rounds by early stopping, both on an inner validation fold of whole gene
@@ -966,6 +993,11 @@ def xgboost_proba(X, y, train, test, classes, families, seed: int = 0, pu_positi
     if len(present) < 2:
         return np.tile(_prior(yy, classes) + 1e-12, (len(te), 1))
     keep = idx[np.isin(yy, present)]
+    if len(present) > 2 and not xgboost_multiclass_ok():
+        raise RuntimeError(
+            f"this XGBoost build ({xgb.__version__}) cannot fit a {len(present)}-class model with no CUDA device "
+            "visible; install the CPU build (pip install xgboost-cpu) or make a device visible. The arm is NOT "
+            "dropped silently.")
     code = {c: i for i, c in enumerate(present)}
     yi = np.array([code.get(v, -1) for v in y])
     booster, _g = _xgb_fit(X, yi, len(present), keep, families, seed, device)

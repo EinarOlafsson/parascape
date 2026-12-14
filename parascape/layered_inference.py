@@ -57,6 +57,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import time
 
 import numpy as np
 import pandas as pd
@@ -93,31 +94,23 @@ def log(*a):
 
 
 # ------------------------------------------------------------------------------- layers 1 and 2, per label type
-_XGB_OK = {}
+def xgboost_arms_ok(n_classes: int) -> bool:
+    """Whether the XGBoost arms can run for a label type of `n_classes` classes, asked explicitly and once.
 
-
-def xgboost_usable(n_classes: int) -> bool:
-    """Whether this XGBoost build can fit `n_classes` here. XGBoost >= 3.2 asks the CUDA driver even when told
-    `device="cpu"`, and with no device visible (the GPU given to another job) a multi-class fit raises. Probed
-    once per class count on a tiny problem, so a label type loses its XGBoost arms instead of the run dying."""
-    if n_classes in _XGB_OK:
-        return _XGB_OK[n_classes]
+    Einar 2026-12-14: no label type is silently skipped. `methods.xgboost_multiclass_ok` probes the build; where
+    it says no, a multi-class fit RAISES with the reason rather than quietly losing the arm, so this returns True
+    whenever XGBoost is importable and lets the run fail loudly if the build is wrong. Run this in an environment
+    whose XGBoost can fit on the CPU (`xgboost-cpu`); the GPU builds cannot, with no device visible."""
     try:
         import xgboost  # noqa: F401
-        from . import methods as MT
-        rng = np.random.default_rng(0)
-        n = 30 * n_classes
-        X = rng.random((n, 6)).astype(np.float32)
-        y = np.array([f"c{i % n_classes}" for i in range(n)], object)
-        tr = np.zeros(n, bool)
-        tr[: int(n * 0.7)] = True
-        MT.xgboost_proba(X, y, tr, ~tr, [f"c{i}" for i in range(n_classes)],
-                         np.array([f"f{i // 3}" for i in range(n)], object), seed=0)
-        _XGB_OK[n_classes] = True
-    except Exception as e:
-        log(f"xgboost unusable for {n_classes} classes here, its arms are dropped:", repr(e)[:160])
-        _XGB_OK[n_classes] = False
-    return _XGB_OK[n_classes]
+    except ImportError:
+        return False
+    from . import methods as MT
+    if n_classes > 2 and not MT.xgboost_multiclass_ok():
+        raise RuntimeError(
+            f"XGBoost cannot fit a {n_classes}-class model here: this build needs a CUDA device even on the CPU. "
+            "Install xgboost-cpu in the run environment. Refusing to drop the arm quietly.")
+    return True
 
 
 def _member_scores(name, ctx, Y, tr, query, res, z_tr=None, z_q=None):
@@ -200,7 +193,8 @@ def type_layers(tgt: dict, known: set, genes, C: dict, fam, precisions=PR.PRECIS
     if ts is None:
         return None
     rws, Y, names, ctx, choice, fo = (ts[k] for k in ("rws", "Y", "names", "ctx", "choice", "fo"))
-    xgb_ok = "xgboost" in PR.predictors_for(names) and xgboost_usable(len(names))
+    wants_xgb = any(m.split(" + ")[0] == "xgboost" for m in members)
+    xgb_ok = wants_xgb and "xgboost" in PR.predictors_for(names) and xgboost_arms_ok(len(names))
     use = [m for m in members
            if (m.split(" + ")[0] in PR.predictors_for(names) or m not in LAYER1 + LAYER2)
            and (m.split(" + ")[0] != "xgboost" or xgb_ok)
@@ -505,8 +499,17 @@ def gene_terms(labels: pd.DataFrame, annotation=None) -> dict:
     return {g: " | ".join(sorted(v)) for g, v in terms.items()}
 
 
+#: the rules layer 3 applies by default. Einar 2026-12-13, on the measured effect of each: the mutual-exclusivity
+#: rule is RETIRED (it removed 9,108 held-out calls of which only 18 % were wrong, against a base error of 20 %).
+#: `requires` is kept here because it is the rule that catches the lactate-dehydrogenase-to-ribosome error; the
+#: decision as minuted named only `contradicts` and `margin`, so `--kinds contradicts margin` reproduces that.
+GATE_KINDS = ("contradicts", "requires", "margin")
+#: every rule the table can express, for the comparison
+GATE_KINDS_ALL = ("contradicts", "single_valued", "excludes", "requires", "margin")
+
+
 def gate(calls: pd.DataFrame, rules: pd.DataFrame, terms: dict | None = None, verdicts: pd.DataFrame | None = None,
-         precision: float = 0.8, excl_margin: float = EXCL_MARGIN) -> pd.DataFrame:
+         precision: float = 0.8, excl_margin: float = EXCL_MARGIN, kinds=GATE_KINDS) -> pd.DataFrame:
     """Layer 3 over any table of hypotheses: adds `gate` (`PASS` / `ABSTAIN` / `REJECT`) and `gate_reason`.
 
     `calls` needs gene_id, label_type, label_class, estimated_precision and, for the disagreement rule,
@@ -517,7 +520,7 @@ def gate(calls: pd.DataFrame, rules: pd.DataFrame, terms: dict | None = None, ve
     C["gate"], C["gate_reason"] = "", ""
     live = C.estimated_precision >= precision
     C.loc[live, "gate"] = PASS
-    if verdicts is not None and len(verdicts):
+    if verdicts is not None and len(verdicts) and "contradicts" in kinds:
         V = verdicts.set_index(["gene_id", "label_type", "label_class"]).verdict.to_dict()
         for i in C.index[live]:
             v = V.get((C.at[i, "gene_id"], C.at[i, "label_type"], C.at[i, "label_class"]))
@@ -525,7 +528,7 @@ def gate(calls: pd.DataFrame, rules: pd.DataFrame, terms: dict | None = None, ve
                 C.at[i, "gate"], C.at[i, "gate_reason"] = REJECT, "contradicts an experimental annotation"
             elif v == "questioned":
                 C.at[i, "gate"], C.at[i, "gate_reason"] = ABSTAIN, "contradicts a predicted annotation"
-    single = set(rules.loc[rules.kind == "single_valued", "label_type"])
+    single = set(rules.loc[rules.kind == "single_valued", "label_type"]) if "single_valued" in kinds else set()
     for (g, t), d in C[live & C.label_type.isin(single)].groupby(["gene_id", "label_type"]):
         d = d.sort_values("estimated_precision", ascending=False)
         if len(d) > 1 and d.estimated_precision.iloc[0] - d.estimated_precision.iloc[1] < excl_margin:
@@ -534,7 +537,7 @@ def gate(calls: pd.DataFrame, rules: pd.DataFrame, terms: dict | None = None, ve
                     C.at[i, "gate"] = ABSTAIN
                     C.at[i, "gate_reason"] = (f"mutually exclusive: two {t} calls within {excl_margin:g} "
                                               f"({'; '.join(d.label_class.iloc[:2])})")
-    ex = rules[rules.kind == "excludes"]
+    ex = rules[rules.kind == "excludes"] if "excludes" in kinds else rules.iloc[:0]
     if len(ex):
         held = {(r.gene_id, r.label_type, str(r.label_class)) for r in C[live].itertuples()}
         for r in ex.itertuples():
@@ -544,7 +547,7 @@ def gate(calls: pd.DataFrame, rules: pd.DataFrame, terms: dict | None = None, ve
                 if key in held and C.at[i, "gate"] == PASS:
                     C.at[i, "gate"] = ABSTAIN
                     C.at[i, "gate_reason"] = f"mutually exclusive: with {r.against} - {r.reason}"
-    req = rules[rules.kind == "requires"]
+    req = rules[rules.kind == "requires"] if "requires" in kinds else rules.iloc[:0]
     if len(req) and terms is not None:
         for r in req.itertuples():
             sel = live & (C.label_type == r.label_type) & (C.label_class.astype(str).str.contains(
@@ -556,7 +559,7 @@ def gate(calls: pd.DataFrame, rules: pd.DataFrame, terms: dict | None = None, ve
                     C.at[i, "gate"] = REJECT
                     C.at[i, "gate_reason"] = f"requirement not met: {r.reason} [{r.against}]"
     mcol = f"margin_{precision:g}"
-    if mcol in C.columns and {"layer1_score", "layer2_score"} <= set(C.columns):
+    if "margin" in kinds and mcol in C.columns and {"layer1_score", "layer2_score"} <= set(C.columns):
         d = (C.layer1_score - C.layer2_score).abs()
         bad = live & d.notna() & C[mcol].notna() & (d > C[mcol]) & (C.gate == PASS)
         C.loc[bad, "gate"] = ABSTAIN
@@ -584,12 +587,12 @@ def gate_summary(C: pd.DataFrame, categories: dict | None = None) -> pd.DataFram
 
 def gate_effect(HC: pd.DataFrame, rules: pd.DataFrame, terms: dict | None = None,
                 verdicts: pd.DataFrame | None = None, precision: float = 0.8,
-                categories: dict | None = None) -> tuple:
+                categories: dict | None = None, kinds=GATE_KINDS) -> tuple:
     """Does layer 3 pay for itself? The gate applied to the HELD-OUT calls, where the truth is known: per layer
     (and per category) how many calls were made, how often they were right before the gate, and how often the
     survivors are right. `precision_gain` is what the gate buys; `recall_cost` is the share of calls it gives up.
     Returns (per-layer table, per-rule table)."""
-    C = gate(HC, rules, terms, verdicts, precision)
+    C = gate(HC, rules, terms, verdicts, precision, kinds=kinds)
     C = C[C.gate != ""]
     cats = categories or dict(zip(PR.label_categories()["type"], PR.label_categories()["category"]))
     C = C.assign(category=C.label_type.map(cats))
@@ -643,11 +646,15 @@ def _part(t):
     tag = PR.part_path(w["part"], t)
     if os.path.exists(tag):
         return tag
+    t0 = time.time()
     d = PR.type_inputs(w, t, "weighted views" in w["members"])
     r = type_layers(w["T"][t], w["known"][t], d["genes"], d["C"], w["fam"], w["precisions"], w["seed"], w["ids"],
                     t in PR.OPEN_WORLD, P=d["P"], X=d["X"], Cv=d["Cv"], members=w["members"], perms=w["perms"],
                     lomo=w["lomo"])
     pd.to_pickle(r, tag)
+    with open(os.path.join(os.path.dirname(tag), "runtime.tsv"), "a") as fh:
+        fh.write(f"{t}\t{time.time() - t0:.1f}\t{0 if r is None else r[0]['n_classes']}\t"
+                 f"{0 if r is None else r[0]['n_labelled_used']}\t{'' if r is None else r[0]['members']}\n")
     log("layers", t, "not testable" if r is None else
         {a: int(v) for a, v in zip(r[2].query("fold == -1").arm, r[2].query("fold == -1")["new_0.8"])}
         if "new_0.8" in r[2].columns else "")
@@ -656,7 +663,7 @@ def _part(t):
 
 def run(inputs, labels, gene_graph, out, organism="tg", perms=1000, precisions=PR.PRECISIONS,
         removal=PR.SOURCE_REMOVAL, seed: int = 0, members=MEMBERS, workers: int = 1, tag: str = "layers",
-        existing_only: bool = False, families=None, lomo: bool = True):
+        existing_only: bool = False, families=None, lomo: bool = True, shard: str = ""):
     """Layers 1 and 2 and the ensemble over every label type of an organism. Writes
     <tag>_<org>_summary.csv (per label type and arm: held-out AUROC / AUPRC, the permutation test, calls and
     held-out precision at each demanded precision), _calls.csv (every arm's new calls with the layer scores and
@@ -668,6 +675,10 @@ def run(inputs, labels, gene_graph, out, organism="tg", perms=1000, precisions=P
     os.makedirs(part, exist_ok=True)
     _W.update(w, part=part, precisions=precisions, members=tuple(members), perms=perms, lomo=lomo)
     types = list(T)
+    if shard:                       # "i/n": this process computes every n-th label type, so several 8 GB scopes
+        i, n = (int(x) for x in shard.split("/"))   # share the work instead of each redoing the whole list
+        order = types[i::n] + [t for t in types if t not in types[i::n]]
+        types = order              # its own share first, then the rest as a backstop for a scope that dies
     if existing_only:
         types = [t for t in types if os.path.exists(PR.part_path(part, t))]
         tag = f"{tag}_partial"
@@ -740,6 +751,23 @@ def category_table(R: pd.DataFrame, metric: str = "auroc", categories: dict | No
     return out.reset_index()
 
 
+def engine_table(R: pd.DataFrame, precision: float = 0.8) -> pd.DataFrame:
+    """The engine comparison of Figure 3: one row per arm over all testable label types -- the mean held-out
+    AUROC and AUPRC, how many calls the arm makes at `precision` and how many of those are new (the gene had no
+    label of that type), the mean calibrated precision of those calls, and on how many types the arm beat the
+    shuffled-label null after Benjamini-Hochberg."""
+    D = R[R.testable.astype(bool)].copy()
+    g = D.groupby("arm")
+    cols = {"n_types": g.type.nunique(), "auroc_mean": g.auroc_mean.mean(), "auroc_sd": g.auroc_mean.std(ddof=1),
+            "auprc_mean": g.auprc_mean.mean(), "auprc_sd": g.auprc_mean.std(ddof=1),
+            f"calls_{precision}": g[f"heldout_calls_{precision}"].sum(),
+            f"new_{precision}": g[f"new_{precision}"].sum(),
+            f"precision_{precision}": g[f"heldout_precision_{precision}"].mean()}
+    if "significant" in D.columns:
+        cols["n_types_significant"] = g.significant.sum()
+    return pd.DataFrame(cols).reset_index().sort_values("auroc_mean", ascending=False).reset_index(drop=True)
+
+
 def layer_deltas(CL: pd.DataFrame, precision: float = 0.8, layers=(LAYER1_ARM, "layer 2 (best)", ENSEMBLE)) -> pd.DataFrame:
     """How many calls each layer adds to and removes from the one before it, at `precision`: the (gene, type,
     class) sets of consecutive arms."""
@@ -809,10 +837,13 @@ def main(argv=None) -> int:
     r.add_argument("--members", nargs="*", default=list(MEMBERS))
     r.add_argument("--existing-only", action="store_true")
     r.add_argument("--no-lomo", action="store_true")
+    r.add_argument("--shard", default="", help='"i/n": take every n-th label type first, for several scopes')
     for p in (g, t):
         p.add_argument("--precision", type=float, default=0.8)
     g.add_argument("--rules", default=LAYER3_RULES)
     g.add_argument("--novelty", default=None, help="novelty CSV of call_checks (the ToxoDB verdicts)")
+    g.add_argument("--kinds", nargs="*", default=list(GATE_KINDS), choices=list(GATE_KINDS_ALL),
+                   help="which layer-3 rules to apply")
     h.add_argument("--stage", default="cache", choices=("cache", "controls", "graph", "table"))
     h.add_argument("--types", nargs="*", default=None)
     h.add_argument("--seeds", nargs="*", type=int, default=list(PR.SEEDS))
@@ -833,7 +864,7 @@ def main(argv=None) -> int:
         return 0
     if a.cmd == "run":
         run(a.inputs, a.labels, a.gene_graph, a.out, a.organism, a.perms, PR.PRECISIONS, a.removal, a.seed,
-            tuple(a.members), a.workers, a.tag, a.existing_only, a.families, not a.no_lomo)
+            tuple(a.members), a.workers, a.tag, a.existing_only, a.families, not a.no_lomo, a.shard)
         return 0
     CL = pd.read_csv(os.path.join(a.out, f"{a.tag}_{a.organism}_calls.csv"))
     R = pd.read_csv(os.path.join(a.out, f"{a.tag}_{a.organism}_summary.csv"))
@@ -851,20 +882,22 @@ def main(argv=None) -> int:
         if V is not None:
             V.to_csv(os.path.join(a.out, f"{a.tag}_{a.organism}_verdicts.csv"), index=False)
         terms = gene_terms(L, E)
-        C = gate(CL, layer3_rules(a.rules), terms, V, a.precision)
+        C = gate(CL, layer3_rules(a.rules), terms, V, a.precision, kinds=tuple(a.kinds))
         C.to_csv(os.path.join(a.out, f"{a.tag}_{a.organism}_gated.csv"), index=False)
         cats = dict(zip(PR.label_categories()["type"], PR.label_categories()["category"]))
         gate_summary(C, cats).to_csv(os.path.join(a.out, f"{a.tag}_{a.organism}_gate_summary.csv"), index=False)
         hp = os.path.join(a.out, f"{a.tag}_{a.organism}_heldout_calls.csv")
         if os.path.exists(hp):                      # the gate measured where the answer is known
             HC = pd.read_csv(hp)
-            GE, PRu = gate_effect(HC, layer3_rules(a.rules), terms, None, a.precision, cats)
+            GE, PRu = gate_effect(HC, layer3_rules(a.rules), terms, None, a.precision, cats,
+                                  kinds=tuple(a.kinds))
             GE.to_csv(os.path.join(a.out, f"{a.tag}_{a.organism}_gate_effect.csv"), index=False)
             PRu.to_csv(os.path.join(a.out, f"{a.tag}_{a.organism}_gate_rules.csv"), index=False)
         clustering_only_reach(R, a.precision).to_csv(
             os.path.join(a.out, f"{a.tag}_{a.organism}_clustering_reach.csv"), index=False)
         return 0
-    for name, D in (("category_auroc", category_table(R, "auroc")), ("category_auprc", category_table(R, "auprc")),
+    for name, D in (("engine", engine_table(R, a.precision)),
+                    ("category_auroc", category_table(R, "auroc")), ("category_auprc", category_table(R, "auprc")),
                     ("layer_deltas", layer_deltas(CL, a.precision)), ("agreement", agreement_bands(CL))):
         D.to_csv(os.path.join(a.out, f"{a.tag}_{a.organism}_{name}.csv"), index=False)
     return 0
@@ -885,7 +918,7 @@ H2H_PER_CATEGORY = 2
 
 
 def select_types(R: pd.DataFrame, per_category: int = H2H_PER_CATEGORY, categories: dict | None = None,
-                 max_classes: int = PR.XGB_MAX_CLASSES + 14) -> list:
+                 max_classes: int | None = None) -> list:
     """The label types of the head-to-head: per category the `per_category` testable types with the most known
     genes, so every category is represented without running all 43."""
     cats = categories or dict(zip(PR.label_categories()["type"], PR.label_categories()["category"]))
