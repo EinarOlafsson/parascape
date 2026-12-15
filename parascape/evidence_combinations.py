@@ -74,6 +74,11 @@ def combination_types(name: str, types=PER_GENE) -> tuple:
         return (name[:-5],)
     if name.startswith("combination | "):
         return tuple(name[len("combination | "):].split(" + "))
+    # category configurations (E25, the figure-1 UpSet) name their members the same way behind a different
+    # prefix. 2026-12-14: this inverse was written for the per-gene names alone, so the E25 run raised
+    # ValueError("not a combination name: 'categories: RNA'") after 12 h 43 min of CPU.
+    if name.startswith(CATEGORY_PREFIX):
+        return tuple(name[len(CATEGORY_PREFIX):].split(" + "))
     raise ValueError(f"not a combination name: {name!r}")
 
 
@@ -326,6 +331,8 @@ CATEGORIES = {
 }
 #: blocks of the ESM category: the extra view of that name, wherever it is grouped
 ESM_SUFFIX = ":esm"
+#: how a category configuration names its members (`category_name` / `combination_types`)
+CATEGORY_PREFIX = "categories: "
 
 
 def category_blocks(D: dict, categories=CATEGORIES) -> dict:
@@ -347,7 +354,7 @@ def category_blocks(D: dict, categories=CATEGORIES) -> dict:
 def category_name(names) -> str:
     """The configuration name of a set of categories, in `CATEGORIES` order."""
     order = {c: i for i, c in enumerate(CATEGORIES)}
-    return "categories: " + " + ".join(sorted(names, key=lambda c: order.get(c, len(order))))
+    return CATEGORY_PREFIX + " + ".join(sorted(names, key=lambda c: order.get(c, len(order))))
 
 
 def category_combinations(names) -> list:
@@ -375,7 +382,7 @@ def score_categories(out: str, D: dict | None = None) -> pd.DataFrame:
     F = score_per_gene(out, category_tasks(D))
     if F.empty:
         return F
-    members = F["configuration"].str.replace("categories: ", "", regex=False).str.split(" + ")
+    members = F["configuration"].str.replace(CATEGORY_PREFIX, "", regex=False).str.split(" + ")
     for c in names:
         F[c] = [c in m for m in members]
     F["n_categories"] = [len(m) for m in members]
