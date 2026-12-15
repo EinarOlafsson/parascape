@@ -10,12 +10,53 @@
 [![Cite ParaScape](https://img.shields.io/badge/Cite-8A2BE2)](https://github.com/EinarOlafsson/parascape/blob/main/CITATION.cff) [![MIT license](https://img.shields.io/badge/License-MIT-3DA639?logo=opensourceinitiative&logoColor=white)](https://github.com/EinarOlafsson/parascape/blob/main/LICENSE) [![spaCR](https://img.shields.io/badge/spaCR-7B61A8)](https://github.com/EinarOlafsson/spacr)
 [![ParaScape PyPI download ranking over the previous 30 complete days](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fsql-clickhouse.clickhouse.com%2F%3Fuser%3Ddemo%26param_package_name%3Dparascape%26param_days%3D30%26query%3DWITH%2B%2528%2BSELECT%2Bsum%2528count%2529%2BFROM%2Bpypi.pypi_downloads_per_day%2BWHERE%2Bproject%2B%253D%2B%257Bpackage_name%253AString%257D%2BAND%2Bdate%2B%253E%253D%2BtoDate%2528now%2528%2527UTC%2527%2529%2529%2B-%2B%257Bdays%253AUInt16%257D%2BAND%2Bdate%2B%253C%2BtoDate%2528now%2528%2527UTC%2527%2529%2529%2B%2529%2BAS%2Bdownloads%2BSELECT%2Bdownloads%2BAS%2Bpackage_downloads%252C%2BcountIf%2528n%2B%253E%253D%2Bdownloads%2529%2BAS%2Brank%252C%2Bcount%2528%2529%2BAS%2Btotal_packages%252C%2B100.0%2B%252A%2Brank%2B%252F%2BnullIf%2528total_packages%252C%2B0%2529%2BAS%2Bpercentile%252C%2Bif%2528%2Btotal_packages%2B%253D%2B0%2BOR%2Bdownloads%2B%253D%2B0%252C%2B%2527no%2Bdata%2527%252C%2Bconcat%2528%2B%2527top%2B%2527%252C%2BtoString%2528ceil%25281000.0%2B%252A%2Brank%2B%252F%2BnullIf%2528total_packages%252C%2B0%2529%2529%2B%252F%2B10%2529%252C%2B%2527%2525%2527%2B%2529%2B%2529%2BAS%2Bmessage%2BFROM%2B%2528%2BSELECT%2Bproject%252C%2Bsum%2528count%2529%2BAS%2Bn%2BFROM%2Bpypi.pypi_downloads_per_day%2BWHERE%2Bdate%2B%253E%253D%2BtoDate%2528now%2528%2527UTC%2527%2529%2529%2B-%2B%257Bdays%253AUInt16%257D%2BAND%2Bdate%2B%253C%2BtoDate%2528now%2528%2527UTC%2527%2529%2529%2BGROUP%2BBY%2Bproject%2B%2529%2BFORMAT%2BJSON&query=%24.data%5B0%5D.message&label=Rank&logo=pypi&logoColor=white&color=brightgreen&cacheSeconds=86400)](https://clickpy.clickhouse.com/dashboard/parascape)
 
-ParaScape brings the published evidence about one parasite gene into a single place and predicts what has not been measured, with a stated uncertainty on every prediction. It holds expression, fitness screens, localisation, protein features, interactions and literature annotation for 8,140 *Toxoplasma gondii* and 5,720 *Plasmodium falciparum* genes, viewed one organism at a time. Starting from a gene, a gene list or your own screen table, it produces source-linked evidence for each gene, embeddings and clusterings you choose the inputs for, held-out predictions with calibrated confidence, and ranked candidate lists for follow-up. Every prediction is graded against known answers it was not allowed to see, and a prediction that does not clear the bar ranks genes rather than writing anything down. Runs as a desktop application, or headlessly for the command-line pipelines.
+ParaScape brings the published evidence about each gene of two parasites into one place, and uses it to predict what has not been measured. It holds 8,140 *Toxoplasma gondii* genes and 5,720 *Plasmodium falciparum* genes, with thirteen kinds of evidence for each, from RNA levels and fitness screens to predicted protein folds. It says what is known about a gene, groups genes that look alike across all of that evidence, and offers a label for a gene that has none, with an estimate of how often that kind of call has been right on genes whose label was hidden. A prediction that does not beat guessing is reported as such. ParaScape runs as a desktop application, or from the command line without a window.
 
-[User guide](https://github.com/EinarOlafsson/parascape/blob/main/docs/guide.md) ·
 [Python API](https://github.com/EinarOlafsson/parascape/blob/main/docs/API.md) ·
 [Dataset catalogue](https://github.com/EinarOlafsson/parascape/blob/main/docs/datasets.md) ·
 [Changes](https://github.com/EinarOlafsson/parascape/blob/main/CHANGELOG.md)
+
+## What ParaScape holds
+
+Each gene is a row, and the evidence about it is sorted into **views**, one for each kind of thing that can be known. The *T. gondii* table has 653 data columns spread over thirteen views:
+
+| View | What it says about a gene | Columns |
+|---|---|---|
+| RNA levels (`transcript`) | how much RNA, across studies and conditions | 171 |
+| Translation (`translation`) | how much of that RNA is being read by ribosomes | 46 |
+| Chromatin (`chromatin`) | open or marked DNA at the start of the gene | 3 |
+| Protein amounts (`protein_abundance`) | how much protein, by mass spectrometry | 25 |
+| Fitness screens (`fitness`) | how much the parasite needs the gene to grow | 29 |
+| Location (`place`) | where in the cell the protein sits | 2 |
+| Partners (`interaction`) | which other proteins it is found with | 6 |
+| Sequence features (`sequence`) | what can be read directly from the protein sequence | 11 |
+| Predicted structure (`structure_computed`) | the AlphaFold fold and how sure the model is | 2 |
+| Conservation (`conservation`) | how the gene is spread across species and strains | 6 |
+| Protein language model (`esm`) | a summary of the sequence from the ESM-2 model | 320 |
+| Secondary structure (`secondary_structure`) | helix, strand and loop content | 12 |
+| Fold alphabet (`3di`) | the 3Di description of the fold, as used by Foldseek | 20 |
+
+The *P. falciparum* table has the same views except location, with 503 columns for the 5,318 protein-coding genes used in the analyses. Missing evidence is kept as missing and never written as zero.
+
+**Expression.** The release holds RNA-seq from public studies that were re-quantified from the raw reads in one pipeline. For *T. gondii* that is 2,779 quantified runs, of which 1,911 pass the read checks, from 139 studies and 800 conditions. For *P. falciparum* it is 147 runs from 20 studies. Reads from the host cell are kept separately and are never mixed into the parasite columns.
+
+**Protein sequence and structure.** The ESM-2 summary covers 8,064 of the 8,140 *T. gondii* genes. Local AlphaFold 3 summary features cover 1,210 genes.
+
+**Datasets.** The registry lists 197 datasets and computed layers, each with its measurements, coverage and publication: [the dataset catalogue](https://github.com/EinarOlafsson/parascape/blob/main/docs/datasets.md). Coverage differs by organism and assay, and the absence of a gene from the literature does not show that nobody has studied it.
+
+## What ParaScape can tell you
+
+**A label catalogue.** Each question a researcher might ask of a gene is a **label type**: compartment, fitness in vitro, cell-cycle phase, fold class, host-facing, and so on. The *T. gondii* catalogue has 43 label types and 83 type and label pairs; the *P. falciparum* catalogue has 31 types and 45 pairs. Every pair records its evidence (experimental, copied by orthology, or computed), its source datasets, the rule that assigns it and the genes it covers.
+
+**Clusters of similar genes.** For a label type, genes are placed on a map from the views, joined into clusters with the Leiden method, and each cluster is tested for the label. Nearby genes have similar evidence, which is all that proximity shows. It does not by itself show shared function or physical interaction.
+
+**Source-view removal.** A label must never be predicted from the evidence it was made from. Protein families are built from sequence similarity, so predicting a family from sequence would only recover its own definition. The table `source_removal.tsv` lists, for each label type, the views that are removed before that label is predicted, with the reason. The result for a label is the score of everything except its sources, which is the reason the held-out scores can be believed.
+
+**Layered inference.** Predictions are made in three layers. Layer 1 uses the clusters alone, so it can reach genes that carry no annotation at all. Layer 2 trains a logistic regression and a gradient-boosted tree model on the allowed views, with and without the layer 1 scores as extra inputs. An ensemble weights these members by how well each did on genes it had not seen. Layer 3 is a check and not a predictor: it passes, withholds or rejects a call that contradicts an existing annotation, that conflicts with another confident call for a label that can take one value only, or that lacks a precondition of the claim. A withheld call is counted as an output.
+
+**How the scores are measured.** Genes are split into 5 folds that keep every member of an OrthoMCL family together, so a gene is never predicted by a model that saw a relative of it. The split is repeated with 3 random seeds, giving 15 held-out scores for each label type and view. Scores are the area under the receiver operating curve and the area under the precision-recall curve, averaged over the classes. Shuffled labels are used only as a significance test, to give a p value, corrected over all tests by the Benjamini-Hochberg method. They are never used to divide a score.
+
+**What it achieves.** The shipped track record holds 1,047,574 held-out calls from 15 strategies on 12 targets, with each labelled gene held out in turn. For the unified localisation labels of *T. gondii*, copying the label from an orthologue answered for 25.2% of genes, and was right on 76.5% of those answers, against 33.1% for always giving the commonest class. These are hypotheses to test and not annotations. Where a strategy does not beat the commonest class, the track record says so.
 
 ## Try ParaScape
 
@@ -26,8 +67,7 @@ python -m pip install parascape
 parascape
 ```
 
-On first launch a prompt offers the versioned data download from [Hugging Face](https://huggingface.co/datasets/einarolafsson/parascape-data). After it verifies, browsing works offline; the datasets live outside the package. Protein structures are fetched
-when requested and cached.
+On first launch a prompt offers the versioned data download from [Hugging Face](https://huggingface.co/datasets/einarolafsson/parascape-data). After it verifies, browsing works offline; the datasets live outside the package. `parascape-data --download` does the same without a window. Protein structures are fetched when requested and cached.
 
 ## Where to start in the app
 
@@ -37,24 +77,17 @@ when requested and cached.
 |---|---|
 | `toxoplasma network` | the *T. gondii* network page |
 | `plasmodium network` | the *P. falciparum* network page |
-| a gene ID or name | that gene's network page, centred on the gene |
+| a gene ID or name | the network page of that gene, centred on the gene |
 
 The **network page** is the same page as on the ParaScape website. It has a Network view (every gene on a map with its links) and a Clusters view (the clusters of a clustering, tested for a label). It also has the gene card, the View panel with Data quality settings, and help for the control under the pointer.
 
-The network pages are **password protected**, as on the website, and each organism has its own password. The first time you open an organism's network, the app asks for its password. A wrong password is refused and the app asks again. With the right one, the page data are unlocked into your user cache, so you are not asked again until the next data release. If the system keyring is available, you can also choose to remember the password there.
+The network pages are **password protected**, as on the website, and each organism has its own password. The first time you open the network of an organism, the app asks for its password. A wrong password is refused and the app asks again. With the right one, the page data are unlocked into your user cache, so you are not asked again until the next data release. If the system keyring is available, you can also choose to remember the password there.
 
-The **dataset dot** at the end of the Navigator field opens the datasets behind the networks, for either
-organism. It shows an overview, a QC summary of the per-sample read checks, and one tab per kind of data.
+The **dataset dot** at the end of the Navigator field opens the datasets behind the networks, for either organism. It shows an overview, a QC summary of the per-sample read checks, and one tab per kind of data.
 
-**What the app adds to the website** is under View ▸ *Compute on this computer*:
+**What the app adds to the website** is under View, in *Compute on this computer*. There you choose which kinds of data go into the clustering, include or leave out each study (and whatever Data quality flags), and pick the clustering method, the map method and their settings. The result opens in the page like the precomputed clusterings. Under *Saved analyses* you can save it as a `.parascape.json.gz` file and reopen it later.
 
-- choose which kinds of data go into the clustering; - include or leave out each study, and leave out whatever Data quality flags; - pick the clustering method, the map method and their settings.
-
-The result opens in the page like the precomputed clusterings. Under *Saved analyses* you can save it as a
-`.parascape.json.gz` file and reopen it later.
-
-The earlier app, with its module tiles, gene and list cards and docks, is kept in git under the tag
-`pre-network-app-2026-12-08`. Its features will come back one at a time.
+The earlier app, with its module tiles, gene and list cards and docks, is kept in git under the tag `pre-network-app-2026-12-08`. Its features will come back one at a time.
 
 ## Install
 
@@ -69,20 +102,39 @@ pip install -e .
 parascape
 ```
 
-For an NVIDIA GPU on Linux x86_64 with a CUDA 12 driver, `pip install "parascape[gpu]"`;
-`parascape-install-gpu` inspects the driver and offers a command. macOS and Windows run analyses
-on the CPU, and the 3D display still uses OpenGL. Optional extras install separately:
-`parascape[sequence]`, `parascape[structures]`, `parascape[ingest]`.
+For an NVIDIA GPU on Linux x86_64 with a CUDA 12 driver, `pip install "parascape[gpu]"`; `parascape-install-gpu` inspects the driver and offers a command. macOS and Windows run analyses on the CPU. Optional extras install separately: `parascape[sequence]`, `parascape[structures]`, `parascape[ingest]`.
+
+## Run without a window
+
+These commands import no Qt and need no display. Each prints its options with `--help`.
+
+| Command | What it does |
+|---|---|
+| `parascape-data` | downloads and verifies a data release |
+| `parascape-predictiveness` | scores how well each view predicts each label type, with the permutation test |
+| `parascape-layered-inference` | runs the three layers over every label type (`run`, `gate`, `tables`, `h2h`); a run can be resumed after an interruption |
+| `parascape-function-from-labels` | proposes a function for a gene from the combination of labels it carries |
+| `parascape-pathway-gaps` | proposes a protein for a pathway step that has no annotated gene |
+| `parascape-discover` | runs the discovery searches as a batch job, resumable after an interruption |
+| `parascape-expression` | reads offline expression profiles from the release snapshot |
+| `parascape-encode-proteins`, `parascape-index-structures` | rebuild the protein language model and structure inputs |
+
+The package is also usable from Python. The strategies below are available this way:
+
+```python
+import parascape
+parascape.strategies.overview("Tg")        # every strategy, its task, grade and skill
+parascape.strategies.test("stacking", target="compartment").card()
+parascape.scorecard.glossary("ranking")    # what each metric means
+```
 
 ## Strategies
 
-The **strategies** tab lists 39 named ways of turning the combined data into a claim — from holding a category out and searching for the map that finds it, to calling genes with a stated error rate (conformal prediction), to learning how far to trust each kind of evidence (stacking). Each carries a self-test that hides known information, asks for it back, and compares the answer against the same procedure on shuffled data; each reports a **scorecard** of the standard metrics for its kind of task, in a fixed order, so strategies doing the same thing compare number by number. The **start here** tab asks what you have instead, one question at a time, and ends at the three to six strategies worth running, ranked by their grade on that organism with their settings filled in.
-
-Every column is annotated with the **kind of knowledge** it carries, so predicting a label excludes all evidence of that same kind. Without it an embedding built from "all the data" and scored against held-out localisation is circular, and the circularity is in the input selection rather than the model, where nobody sees it.
+There are 39 named strategies for turning the combined data into a claim, from holding a category out and searching for the map that finds it, to calling genes with a stated error rate (conformal prediction), to learning how far to trust each kind of evidence (stacking). Each one has a self-test that hides known information, asks for it back, and compares the answer against the same procedure on shuffled data. Every column carries the kind of knowledge it embodies, so predicting a label excludes all evidence of that same kind.
 
 <!-- calibration:start -->
 
-Latest publication 2026-11-08 (7,640 self-tests in this sweep). Tables retain earlier results for unswept strategies and species, with each entry's sweep recorded in the calibration file. Each strategy's self-test runs over a grid of its settings, several held-out known labels and five seeds. **Skill** puts every metric on one scale -- 0 is the same procedure on shuffled data, 1 is perfect. *Tuned* is the best setting chosen on seeds 1-3 and reported on seeds 4-5, so it is not the luckiest of many settings. Intervals are 95%, by bootstrap over held-out targets and runs. [Every number, per target and per setting](docs/calibration.md).
+Latest publication 2026-11-08 (7,640 self-tests in this sweep). Tables retain earlier results for unswept strategies and species, with the sweep of each entry recorded in the calibration file. The self-test of each strategy runs over a grid of its settings, several held-out known labels and five seeds. **Skill** puts every metric on one scale -- 0 is the same procedure on shuffled data, 1 is perfect. *Tuned* is the best setting chosen on seeds 1-3 and reported on seeds 4-5, so it is not the luckiest of many settings. Intervals are 95%, by bootstrap over held-out targets and runs. [Every number, per target and per setting](docs/calibration.md).
 
 **Plasmodium falciparum** -- 26 reliable, 9 weak, 2 untestable, 2 works when tuned
 
@@ -94,60 +146,21 @@ Latest publication 2026-11-08 (7,640 self-tests in this sweep). Tables retain ea
 
 ### Scorecards: the same metrics for every strategy doing the same task
 
-Skill says how far above chance a strategy is; the scorecard says in what way. Each strategy performs one of six tasks, and every strategy performing a task reports that task's metrics, in this order, on the same hidden genes as its verdict: mean [95% CI] over held-out labels and seeds, at the default settings, on *T. gondii*. [Every metric explained, the techniques behind each strategy, *P. falciparum* and the tuned settings](docs/scorecards.md).
+Skill says how far above chance a strategy is; the scorecard says in what way. Each strategy performs one of six tasks, and every strategy performing a task reports the metrics of that task, in this order, on the same hidden genes as its verdict: mean [95% CI] over held-out labels and seeds, at the default settings, on *T. gondii*. [Every metric explained, the techniques behind each strategy, *P. falciparum* and the tuned settings](docs/scorecards.md).
 
 <!-- scorecards:end -->
 
 [All 39 strategies](https://github.com/EinarOlafsson/parascape/blob/main/docs/strategies.md) ·
 [their measured verdicts](https://github.com/EinarOlafsson/parascape/blob/main/docs/calibration.md) ·
-[every scorecard metric](https://github.com/EinarOlafsson/parascape/blob/main/docs/scorecards.md) ·
-[explore, predict and compare](https://github.com/EinarOlafsson/parascape/blob/main/docs/workflows.md)
-
-## Explore a screen
-
-1. Choose the organism under **File → Species**.
-2. Search for a gene, or drop a CSV, TSV, XLS or XLSX gene list onto the window.
-3. Colour and filter the map by the measurements you want to compare.
-4. Click a gene to read its evidence and inspect each kind of relationship separately.
-5. Select a group with a lasso or brush and export the list for follow-up.
-
-[![A rotating gene map with CDPK1 and its connections illuminated](https://raw.githubusercontent.com/EinarOlafsson/parascape/main/docs/screenshots/map_rotation.gif)](https://raw.githubusercontent.com/EinarOlafsson/parascape/main/docs/screenshots/map_rotation.png)
-
-**compare → Gene expression** covers all 296 verified RNA-seq runs from 23 studies, with samples
-browsable and values exportable; coverage is partial
-([RNA expression](https://github.com/EinarOlafsson/parascape/blob/main/docs/rna-expression.md)).
-**compare → Coexpression** finds RNA or protein features that vary together within one source
-([coexpression](https://github.com/EinarOlafsson/parascape/blob/main/docs/coexpression.md)). The package
-ships frozen sequence representations for 8,064 *T. gondii* proteins and AF3 summary features for 1,210
-exactly mapped genes, both optional prediction inputs
-([protein sequences](https://github.com/EinarOlafsson/parascape/blob/main/docs/protein-sequences.md),
-[local AF3 structures](https://github.com/EinarOlafsson/parascape/blob/main/docs/structures.md)).
-
-Each point is a gene, positioned by an embedding of the features you selected. Nearby points have
-similar inputs — that is all. Proximity does not demonstrate shared function or physical
-interaction, and missing evidence is shown separately from measured values rather than as a zero.
-
-In the [0.43 benchmark](https://github.com/EinarOlafsson/parascape/blob/main/docs/benchmark-0.43.md),
-boosted trees with sequence and structure features reached 56.2% localisation accuracy across
-held-out orthogroups; UMAP neighbours did less well and several rare classes stayed poorly
-recovered. These are hypotheses, not established annotations.
+[every scorecard metric](https://github.com/EinarOlafsson/parascape/blob/main/docs/scorecards.md)
 
 ## Working with spaCR
 
-[spaCR](https://github.com/EinarOlafsson/spacr) analyses microscopy screens. Its launcher installs
-and opens ParaScape in a separate Python environment. Export a gene-level table from spaCR and
-import it into ParaScape; launching the app does not transfer results.
+[spaCR](https://github.com/EinarOlafsson/spacr) analyses microscopy screens. Its launcher installs and opens ParaScape in a separate Python environment. Export a gene-level table from spaCR and import it into ParaScape; launching the app does not transfer results.
 
 ## Data and reproducibility
 
-**[Full table of included data and source links →](https://github.com/EinarOlafsson/parascape/blob/main/docs/datasets.md)**
-
-**Tools → Datasets** opens sources, coverage, provenance and stored values ([guide](docs/dataset_browser.md)).
-
-The catalogue lists all 130 registered datasets and computed layers, with their
-measurements, coverage, publication references, and links to source data or inputs.
-Coverage differs by organism and assay;
-absence from a literature search does not establish that a gene has never been studied.
+**[Full table of included data and source links](https://github.com/EinarOlafsson/parascape/blob/main/docs/datasets.md)**
 
 ```bash
 python -m parascape.paths       # show data locations and missing cache files
@@ -160,10 +173,7 @@ python -m parascape.build_graph # rebuild from available source datasets
 | `PARASCAPE_DATA` | Locate raw datasets used for rebuilding |
 | `PARASCAPE_STATE` | Override the directory for saved runs, annotations, and downloads |
 
-Methods are described in [MATERIALS_AND_METHODS.md](https://github.com/EinarOlafsson/parascape/blob/main/MATERIALS_AND_METHODS.md).
-[HANDOFF.md](https://github.com/EinarOlafsson/parascape/blob/main/HANDOFF.md) contains the development history and earlier design decisions.
-The [repository review](https://github.com/EinarOlafsson/parascape/blob/main/docs/repository-review.md) describes the current architecture
-and its limitations.
+Methods are described in [MATERIALS_AND_METHODS.md](https://github.com/EinarOlafsson/parascape/blob/main/MATERIALS_AND_METHODS.md). [HANDOFF.md](https://github.com/EinarOlafsson/parascape/blob/main/HANDOFF.md) contains the development history and earlier design decisions. The [repository review](https://github.com/EinarOlafsson/parascape/blob/main/docs/repository-review.md) describes the current architecture and its limitations.
 
 ## Development
 
@@ -173,15 +183,8 @@ QT_QPA_PLATFORM=offscreen pytest tests/test_docstrings.py tests/test_readme.py -
 python scripts/build_docs.py
 ```
 
-Open `docs/site/index.html` for the guide and generated API reference.
-Some tests need source datasets, CUDA, or a working OpenGL context; see
-[development and releases](https://github.com/EinarOlafsson/parascape/blob/main/docs/releases.md) for the release checks.
+Open `docs/site/index.html` for the generated API reference. Some tests need source datasets, CUDA, or a working OpenGL context; see [development and releases](https://github.com/EinarOlafsson/parascape/blob/main/docs/releases.md) for the release checks.
 
-Develop on `nightly` and merge checked changes into `main`. To release, update all
-package and runtime versions together with `python scripts/release.py bump 0.43.0` and update
-the changelog before merging. A version increase on `main` triggers checks,
-builds, PyPI publishing, and a GitHub release. Ordinary merges do not publish.
-The initial PyPI account setup is described in the release guide.
+Develop on `nightly` and merge checked changes into `main`. To release, update all package and runtime versions together with `python scripts/release.py bump <version>` and update the changelog before merging. A version increase on `main` triggers checks, builds, PyPI publishing, and a GitHub release. Ordinary merges do not publish.
 
-The source code is distributed under the [MIT license](https://github.com/EinarOlafsson/parascape/blob/main/LICENSE).
-Source datasets and third-party artwork retain their own licenses and attribution.
+The source code is distributed under the [MIT license](https://github.com/EinarOlafsson/parascape/blob/main/LICENSE). Source datasets and third-party artwork retain their own licenses and attribution.
