@@ -382,7 +382,11 @@ def score_categories(out: str, D: dict | None = None) -> pd.DataFrame:
     F = score_per_gene(out, category_tasks(D))
     if F.empty:
         return F
-    members = F["configuration"].str.replace(CATEGORY_PREFIX, "", regex=False).str.split(" + ")
+    # regex=False on BOTH: pandas reads a pat longer than one character as a regular expression, so " + "
+    # means "two or more spaces" and never matched. 2026-12-14: every membership column came out False and
+    # n_categories 1, which would have drawn an empty UpSet from a table that looked populated.
+    members = (F["configuration"].str.replace(CATEGORY_PREFIX, "", regex=False)
+               .str.split(" + ", regex=False))
     for c in names:
         F[c] = [c in m for m in members]
     F["n_categories"] = [len(m) for m in members]
