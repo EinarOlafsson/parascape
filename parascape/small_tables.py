@@ -104,6 +104,8 @@ SOURCES = (
      "eLife 80336 supplementary file 3, sheet 4.5_mineCETSA_curve_fits, median Tm where R2 > 0.8"),
     ("crosslink_partners.tsv", "n_crosslink_partners", False,
      "mBio 02159-25 supplementary file s0004, the high-confidence PPI table, partners per protein"),
+    ("toxonet_partners.tsv", "n_toxonet_partners", False,
+     "PLOS Comput Biol 1012208 supplementary table 7 (Combined_HCnetwork), partners per protein"),
     ("pvm_proximity.tsv", "pvm_proximity_positive", False,
      "mBio 00260-21 Data Set S1, the authors' likely-positive and likely-negative PVM lists"),
     ("cdpk1_substrates.tsv", "cdpk1_thiophospho_peptides", False,

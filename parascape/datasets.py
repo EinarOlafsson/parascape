@@ -825,10 +825,11 @@ REGISTRY = [
     # ------------------------------------------------------------------ interactions
     Dataset("starpath_xlms", "StarPath crosslink MS", "post_translation", "XLMS",
             "Measured physical proximity; residue-level crosslinks and Chai-1 complexes",
-            ("n_xlink_partners", "best_model_agreement"), "2,842 pairs / 1,630 genes", pmid="40874616",
-            citation="Mapping a Toxoplasma gondii interactome by crosslinking mass spectrometry and "
-                     "machine learning (2025)",
-            url=EPMC.format(pmcid="PMC12505969"),
+            ("n_xlink_partners", "best_model_agreement"), "2,842 pairs / 1,630 genes",
+            accession="bioRxiv 2026.09.01.748362",
+            citation="StarPath: proteome-wide crosslinking mass spectrometry of Toxoplasma gondii. "
+                     "bioRxiv 2026.09.01.748362",
+            url="https://www.biorxiv.org/content/10.64898/2026.09.01.748362v1",
             path="starpath_crosslinks.json, starpath_dump/cifs/",
             note="RH88 accessions do NOT map to ME49 by suffix; use the alias column. 60% of predicted "
                  "complexes place no crosslink within reach; only 162 pairs are trustworthy.", organism=organisms.TOXOPLASMA),
@@ -1078,6 +1079,21 @@ REGISTRY = [
                  "those two it would not be finding complexes. Absent is absent: a protein with no "
                  "partner here may be in no complex or may simply not have crosslinked.", pmid="40874616",
             citation="Tomita T et al., Mapping a Toxoplasma gondii interactome by crosslinking mass spectrometry and machine learning. mBio 2025",
+            organism=organisms.TOXOPLASMA),
+    Dataset("toxonet", "ToxoNet cofractionation interactome", "post_translation", "coelution_MS",
+            "How many proteins this one co-elutes with in the published high-confidence network",
+            ("n_toxonet_partners",),
+            "652 proteins / 2,063 pairs", accession="MassIVE MSV000092051",
+            url="https://journals.plos.org/ploscompbiol/article?id=10.1371/journal.pcbi.1012208",
+            path="parascape/data/toxonet_partners.tsv",
+            note="Six biochemical cofractionation experiments, 420 fractions by LC-MS/MS, scored into "
+                 "supervised and unsupervised networks and combined. The per-fraction peptide counts "
+                 "(1,438 proteins x 420 fractions, the authors' GitHub Raw_Peptide_Counts) are a "
+                 "profile view and are not in the node table yet. Absent is absent: a protein that "
+                 "never eluted in these six experiments has no partner count, which is not evidence "
+                 "that it binds nothing.", pmid="38900844",
+            citation="Swapna LS, Stevens GC et al., ToxoNet: a high confidence map of protein-protein "
+                     "interactions in Toxoplasma gondii. PLOS Comput Biol 2024",
             organism=organisms.TOXOPLASMA),
     Dataset("pvm_proximity", "PVM proximity labelling", "post_translation", "proteomics",
             "Whether the study placed this protein at the parasitophorous vacuole membrane",
