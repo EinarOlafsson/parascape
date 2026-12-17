@@ -256,7 +256,8 @@ def score_split(d: dict, y) -> dict:
             r_tr, r_te = cl[p_tr] == ytr[ok], cl[pidx] == yte
         p, r, f = prf(pidx, yte, classes, kind)
         cal = IsotonicRegression(out_of_bounds="clip", y_min=0, y_max=1).fit(c_tr, r_tr.astype(float)).predict(c_te)
-        out[m] = {"f1": f, "precision": p, "recall": r, "cal": cal, "right": r_te}
+        out[m] = {"f1": f, "precision": p, "recall": r, "cal": cal, "right": r_te,
+                  "pred": pidx, "truth": yte}
     return out
 
 
