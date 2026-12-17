@@ -138,20 +138,27 @@ def inspect_run(row: dict, outputs: Path, cached: dict | None) -> dict:
         return {'valid': False, 'reason': str(error), 'repair_receipt': True}
 
 
-def skipped_receipt(row: dict, outputs: Path) -> dict | None:
-    """The worker's own record of a run it cannot quantify (colour_space.json, status 'not quantified').
+#: What a worker writes about a run it cannot quantify: colour space without the tools to read it
+#: (2026-12-10: 22 AB SOLiD runs of PRJNA257998 / PRJEB7935 held the queue open), or reads that map
+#: to nothing (2026-12-17: the 37 simulated runs of PRJNA1372697 did the same).
+SKIP_RECEIPTS = ('colour_space.json', 'nothing_mapped.json')
 
-    Such a run is skipped with a reason, never retried; it counts toward queue completion as skipped,
-    not as verified (2026-12-10: 22 AB SOLiD runs of PRJNA257998 / PRJEB7935 held the queue open).
+
+def skipped_receipt(row: dict, outputs: Path) -> dict | None:
+    """The worker's own record of a run it cannot quantify (status 'not quantified' with a reason).
+
+    Such a run is skipped with its reason, never retried; it counts toward queue completion as
+    skipped, not as verified.
     """
-    receipt = outputs / row['study'] / row['run_accession'] / 'colour_space.json'
-    try:
-        meta = json.loads(receipt.read_text())
+    for name in SKIP_RECEIPTS:
+        receipt = outputs / row['study'] / row['run_accession'] / name
+        try:
+            meta = json.loads(receipt.read_text())
+        except (OSError, ValueError, TypeError):
+            continue
         if (isinstance(meta, dict) and meta.get('status') == 'not quantified' and meta.get('reason')
-                and all(meta.get(key) == value for key, value in row.items())):
+                and all(meta.get(key) == value for key, value in row.items() if isinstance(value, str))):
             return {'reason': meta['reason'], 'sha256': digest(receipt)}
-    except (OSError, ValueError, TypeError):
-        pass
     return None
 
 

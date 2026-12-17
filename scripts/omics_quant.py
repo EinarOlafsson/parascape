@@ -1151,8 +1151,9 @@ def _quantify_pass(todo: list, limit: int | None, count: int, phase: str = ALL):
             log(f"{r['run_accession']} ({r['study']}): FAILED {e}")
             os.makedirs(out_dir, exist_ok=True)
             _cache_module().save(Path(out_dir) / NOTHING_MAPPED_FILE,
-                                 {"run": r["run_accession"], "study": r["study"],
-                                  "when": time.strftime("%Y-%m-%dT%H:%M:%S"), "error": str(e)[:500]})
+                                 {**{k: v for k, v in r.items() if isinstance(v, str)},
+                                  "status": "not quantified", "reason": str(e)[:500],
+                                  "when": time.strftime("%Y-%m-%dT%H:%M:%S")})
         except Exception as e:
             log(f"{r['run_accession']} ({r['study']}): FAILED {e}")
         finally:
