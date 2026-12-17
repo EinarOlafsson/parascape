@@ -848,6 +848,7 @@ def resolve(item: dict) -> list[tuple[str, str, int | None]]:
 def _paged_json(kind: str, url: str, dest: Path) -> dict:
     """IEDB (PostgREST, offset paging) or PlasmoGEM (one record per gene) into gzipped JSON lines."""
     n = 0
+    dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + '.part')
     with gzip.open(part, 'wt') as out:
         if kind == 'iedb':
