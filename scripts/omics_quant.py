@@ -430,6 +430,11 @@ HOST_SALMON_LATER_STUDIES = {s.strip() for s in os.environ.get("PARASCAPE_HOST_S
 #: when every stage is done, so everything that counts or reads done.json (queue verification, processing
 #: ledger, app snapshots, re-quantification) still sees an unfinished run as unfinished.
 STAGES_FILE = "stages.json"
+#: Written beside a run whose quantifier mapped no read at all (NothingMapped): the reads are not this
+#: organism, or not in base space. Without it every pass downloads and re-quantifies the same dead run --
+#: PRJNA1372697 (simulated reads, 28 of 40 runs not P. falciparum) failed 1,332 times in 12 h on
+#: 2026-12-17 before it was held back by hand.
+NOTHING_MAPPED_FILE = "nothing_mapped.json"
 CHEAP, HOST, ALL = "cheap stages", "host salmon", "all stages"
 #: Finish the current run, then stop taking new ones while this file exists -- so a code change can reach the
 #: workers between runs instead of killing work in flight. `quantify` removes it when it starts again.
@@ -1055,6 +1060,8 @@ def _skip(phase: str, run_dir: str, out_dir: str, study: str = "") -> bool:
     the first pass."""
     if os.path.exists(os.path.join(out_dir, "done.json")) or _colour_space_held(run_dir) or _colour_space_held(out_dir):
         return True
+    if os.path.exists(os.path.join(out_dir, NOTHING_MAPPED_FILE)):
+        return True                                  # nothing to map here; retrying downloads the reads again
     staged = os.path.exists(os.path.join(out_dir, STAGES_FILE))
     if phase == CHEAP:
         return staged and _deferred_study(study)
@@ -1140,6 +1147,12 @@ def _quantify_pass(todo: list, limit: int | None, count: int, phase: str = ALL):
             log(str(e))
             deferred.append(r)
             continue
+        except NothingMapped as e:
+            log(f"{r['run_accession']} ({r['study']}): FAILED {e}")
+            os.makedirs(out_dir, exist_ok=True)
+            _cache_module().save(Path(out_dir) / NOTHING_MAPPED_FILE,
+                                 {"run": r["run_accession"], "study": r["study"],
+                                  "when": time.strftime("%Y-%m-%dT%H:%M:%S"), "error": str(e)[:500]})
         except Exception as e:
             log(f"{r['run_accession']} ({r['study']}): FAILED {e}")
         finally:

@@ -274,11 +274,14 @@ def collect_ena(net, taxon):
     disc.log('ENA omics table', p1)
     p2 = ena_table(net, f'{taxon}_genomic', q_gen, ENA_MIN)
     disc.log('ENA genomic table', p2)
-    groups = collections.defaultdict(list); titles = {}
+    groups = collections.defaultdict(list); titles = {}; syn = collections.defaultdict(list)
     for r in rows(p1):
         m, r['_assay'] = ena_modality(r)
         r['study_accession'] = r['study_accession'] or r.get('secondary_study_accession') or 'run:' + r['run_accession']
-        groups[(r['study_accession'], m)].append(r)
+        # Simulated reads measure nothing: PRJNA1372697 is 40 runs of SYNTHETIC RNA-seq, 28 of them
+        # not P. falciparum, and every one mapped 0 reads against Pf3D7 (2026-12-17).
+        dest = syn if 'SYNTHETIC' in r.get('library_source', '') else groups
+        dest[(r['study_accession'], m)].append(r)
         titles[r['study_accession']] = r['study_title']
     gen = collections.defaultdict(list); screen_studies = set()
     for r in rows(p2):
@@ -301,7 +304,12 @@ def collect_ena(net, taxon):
     excluded = ena_study_records(gen, titles)
     for e in excluded:
         e['excluded'] = 'population genomics (DNA resequencing)'; e['_test_urls'] = []
-    disc.log(f'ENA: {len(included)} included study x modality, {len(excluded)} genomic studies excluded')
+    simulated = ena_study_records(syn, titles)
+    for e in simulated:
+        e['excluded'] = 'simulated reads (synthetic library)'; e['_test_urls'] = []
+    excluded += simulated
+    disc.log(f'ENA: {len(included)} included study x modality, {len(excluded)} studies excluded '
+             f'({len(simulated)} of them simulated reads)')
     return included, excluded
 
 
