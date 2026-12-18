@@ -74,6 +74,16 @@ FORBIDDEN = ("lit_", "n_papers", "string_", "corum", "kegg", "ortholopit", "comp
              "cellcycle", "host_facing", "screen_any_phenotype", "ec_number")
 BINS = (0.0, 0.2, 0.4, 0.6, 0.8, 1.0001)
 SHUFFLE_SEEDS = (0, 1)
+# Cross-validation (Einar 2026-12-17, instruction 141): every held-out test is 5-fold, with the
+# folds grouped by gene family so a family never sits on both sides of a split.
+CV_FOLDS = 5
+
+
+def cv_parts(seed):
+    """Split a task seed into (fold, shuffle index), so one seed names one cv run."""
+    return seed % CV_FOLDS, seed // CV_FOLDS
+
+
 STAGES = ("inputs", "tasks", "score")
 #: figure 1: the methods drawn as curves, as (configuration, arm, seed, learner)
 PARA_CFG = "all combined | RNA vs control"
@@ -385,15 +395,30 @@ def run_task(out, t) -> str:
     F = dict(_CACHE[key])
     y, kind = D["labels"][lab]
     y = np.asarray(y, object).copy()
-    train, test = ~D["fin"], D["fin"] & pd.notna(y)
-    if arm == "shuffled labels":
-        m = train & pd.notna(y)
-        y[m] = np.random.default_rng(4242 + seed).permutation(y[m])
-    if cfg == CURRENT and arm == "real":
+    if arm.startswith("cv"):
+        # Cross-validation: fold `f` is the test set and every other family trains (Einar
+        # 2026-12-17, instruction 141). The stacker needs folds INSIDE the training genes, so it
+        # gets a second family partition under another seed.
+        f, shuf = cv_parts(seed)
+        outer = IB.family_folds(D["fam"], CV_FOLDS, 0)
+        test = (outer == f) & pd.notna(y)
+        train = outer != f
+        folds = IB.family_folds(D["fam"], 5, 1)
+        if arm == "cv shuffled labels":
+            m = train & pd.notna(y)
+            y[m] = np.random.default_rng(4242 + shuf * CV_FOLDS + f).permutation(y[m])
+    else:
+        train, test = ~D["fin"], D["fin"] & pd.notna(y)
+        if arm == "shuffled labels":
+            m = train & pd.notna(y)
+            y[m] = np.random.default_rng(4242 + seed).permutation(y[m])
+        folds = IB.family_folds(D["fam"], 5, 0)
+    if cfg == CURRENT and arm in ("real", "cv"):
         F["ortho_oh"] = {lab: onehot(D["ortho"], lab)}
-    folds = IB.family_folds(D["fam"], 5, 0)
     res, classes = run_split(F, lab, y, train, test, folds, per_view_gbm=False)
-    keep = {"stack_all": res["stack_all"]}
+    # A cross-validation task keeps EVERY learner, which is what makes the learner and the layering
+    # levels of instruction 141 cost one run rather than one run each.
+    keep = res if arm.startswith("cv") else {"stack_all": res["stack_all"]}
     if "ortho" in res:
         keep["ortho"] = res["ortho"]
     pickle.dump({"task": t, "kind": kind, "classes": classes, "res": keep, "train_idx": np.flatnonzero(train),
