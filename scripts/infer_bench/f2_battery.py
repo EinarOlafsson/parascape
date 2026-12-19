@@ -205,7 +205,8 @@ def score_pairs(d, name, log, cfg=None):
     import importlib
     LB = importlib.import_module("parascape.label_benchmark")
     import f2_pairs as FP
-    path = os.path.join(d, f"pairs_{slug(name)}.csv")
+    import f2_pairs as _FP
+    path = os.path.join(d, f"pairs_{slug(name)}_{_FP.GT}.csv")
     if os.path.exists(path):
         return pd.read_csv(path)
     D = pickle.load(open(os.path.join(d, "inputs.pkl"), "rb"))

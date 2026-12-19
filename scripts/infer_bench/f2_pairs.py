@@ -55,6 +55,53 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
 
 #: views that are interaction evidence themselves; left out of the profiles for every gold standard
 INTERACTION_BLOCKS = ("IP-MS / proximity", "crosslinks")
+#: Einar 2026-12-19: the ground truth must be experimental, and measured in Toxoplasma. The sets copied
+#: from other species by orthology are recoverable from sequence alone, so they flatter every setting
+#: equally and hide what a choice about Toxoplasma data does. `GT` tags the cached scores of a run, so a
+#: change of ground truth never reads scores computed against the old one.
+GT = "tgexp"
+MEASURED_SETS = ("crosslink (XL-MS, measured)", "STRING, measured in Toxoplasma")
+#: A label type of the corpus that is measured in Toxoplasma and groups genes: pairs sharing a group are
+#: positives. hyperLOPIT is mass-spectrometry fractionation, not in any feature block, so it is not circular.
+MEASURED_LABELS = {"same hyperLOPIT niche (measured)": "hyperLOPIT niche"}
+#: The grouping the complex level completes: interaction modules measured in Toxoplasma, not CORUM copied
+#: from human.
+MEASURED_COMPLEX_LABEL = "interaction module (STRING, measured in Toxoplasma)"
+MAX_LABEL_PAIRS = 40000
+
+
+def label_groups(D, label):
+    """{group: [row]} of one categorical label of the corpus, rows that carry a value."""
+    if label not in D.get("labels", {}):
+        return {}
+    y = np.asarray(D["labels"][label][0], object)
+    out = {}
+    for i, v in enumerate(y):
+        if v is None or v != v or v == "":
+            continue
+        out.setdefault(str(v), []).append(i)
+    return out
+
+
+def measured_pair_sets(D, idx, sets, rng=None):
+    """The gold standards kept: the measured pair sets, plus pairs sharing a measured group label."""
+    rng = np.random.default_rng(SEED) if rng is None else rng
+    out = {k: v for k, v in sets.items() if k in MEASURED_SETS}
+    for name, label in MEASURED_LABELS.items():
+        groups = label_groups(D, label)
+        P = []
+        for rows in groups.values():
+            if len(rows) < 2:
+                continue
+            r = np.asarray(sorted(rows))
+            P.append(np.array([(a, b) for ai, a in enumerate(r) for b in r[ai + 1:]]))
+        if not P:
+            continue
+        P = np.concatenate(P)
+        if len(P) > MAX_LABEL_PAIRS:          # a big compartment would otherwise swamp the set
+            P = P[rng.choice(len(P), MAX_LABEL_PAIRS, replace=False)]
+        out[name] = np.unique(np.sort(P, axis=1), axis=0)
+    return out
 COMPLEXES = "/media/carruthers/mnt2/parascape/labels/interaction_2026_11_25/corum_complexes_mapped.parquet"
 DECOYS = 5
 SEED = 12
@@ -225,7 +272,7 @@ def embedding(D, cfg):
     return (remap(E, method) if method else E), names
 
 
-def complex_completion(E, idx, covered, folds, rng=None, splits=3, log=print):
+def complex_completion(E, idx, covered, folds, rng=None, splits=3, log=print, groups=None):
     """Half of a complex is the seed, the other half is what has to be found.
 
     Returns (score, truth, fold) over every (split, candidate gene) ranking, pooled: the seed members build
@@ -237,10 +284,14 @@ def complex_completion(E, idx, covered, folds, rng=None, splits=3, log=print):
     the others lets each positive contribute to the mean it is scored against, and that leak survives
     shuffling the profiles: it put the null at AUROC 0.86 instead of chance when it was tried that way.
     """
-    if not os.path.exists(COMPLEXES):
+    if groups is not None:
+        members_of = [sorted(set(rows)) for rows in groups.values()]
+    elif not os.path.exists(COMPLEXES):
         log("complex table missing; the complex level is skipped")
         return None
-    table = pd.read_parquet(COMPLEXES)
+    else:
+        table = pd.read_parquet(COMPLEXES)
+        members_of = [[idx[g] for g in ms if g in idx] for ms in table["toxo_genes"]]
     En = E.copy()
     norm = np.sqrt(np.nansum(En * En, axis=1))
     with np.errstate(invalid="ignore", divide="ignore"):
@@ -249,8 +300,8 @@ def complex_completion(E, idx, covered, folds, rng=None, splits=3, log=print):
     rows_score, rows_truth, rows_fold = [], [], []
     used = 0
     pool = np.flatnonzero(covered)
-    for members in table["toxo_genes"]:
-        m = sorted({idx[g] for g in members if g in idx and covered[idx[g]]})
+    for members in members_of:
+        m = sorted({i for i in members if covered[i]})
         if len(m) < MIN_MEMBERS:
             continue
         used += 1
@@ -279,7 +330,7 @@ def score_setting(D, cfg, decoys=DECOYS, seed=SEED, log=print, with_complexes=Tr
     log(f"embedding {E.shape} from {len(names)} blocks")
     ids = np.asarray(D["ids"], str)
     idx = {g: i for i, g in enumerate(ids)}
-    sets = IB.pair_sets(idx)
+    sets = measured_pair_sets(D, idx, IB.pair_sets(idx))
     folds = IB.family_folds(np.asarray(D["fam"]), 5, 0)
     covered = np.isfinite(E).any(axis=1)
     known, degree = set(), np.zeros(len(ids), int)
@@ -322,15 +373,16 @@ def score_setting(D, cfg, decoys=DECOYS, seed=SEED, log=print, with_complexes=Tr
     if with_complexes:
         for arm, mat in (("real", E), ("rows shuffled", shuffled)):
             done = complex_completion(mat, idx, covered, folds,
-                                      rng=np.random.default_rng(seed), log=log)
+                                      rng=np.random.default_rng(seed), log=log,
+                                      groups=label_groups(D, MEASURED_COMPLEX_LABEL) or None)
             if done is None:
                 break
             s, truth, fold = done
             for f in range(5):
                 m = fold == f
                 if m.sum() > 500 and truth[m].sum() >= 5:
-                    add("complex", "CORUM complex completion", arm, f, s[m], truth[m])
-            add("complex", "CORUM complex completion", arm, -1, s, truth)
+                    add("complex", "module completion (measured)", arm, f, s[m], truth[m])
+            add("complex", "module completion (measured)", arm, -1, s, truth)
     return pd.DataFrame(rows)
 
 
