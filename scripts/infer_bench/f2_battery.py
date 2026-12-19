@@ -133,6 +133,16 @@ def settings_of(level, out, log):
         # tests nothing. The strengths below are the ones that actually drop blocks.
         return [(f"cols:{r}", None, f"cols:{r}")
                 for r in ("all", "cover3000", "cover5000", "cover7000", "cover8000", "dedup95")]
+    if level == "2.3":
+        # How many axes the integrated space keeps, and whether they are whitened (Einar
+        # 2026-12-19: a line over the counts, a bar for whitening after it).
+        rows = [(f"pcs:{n}", None, f"pcs:{n}") for n in (10, 20, 30, 40, 50, 100)]
+        rows += [("pcs:all", None, "pcs:all"), ("pcs:40nw", None, "pcs:40nw")]
+        return rows
+    if level == "2.4":
+        # What the blocks are worth against each other: every block the same, or the weights the
+        # context carries.
+        return [(f"weights:{w}", None, f"weights:{w}") for w in ("equal", "curated")]
     if level == "2.1":
         # How the genes are laid out once the blocks are weighted (Einar 2026-12-19): the linear space
         # in force against the non-linear maps, everything else held.

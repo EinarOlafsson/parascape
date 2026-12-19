@@ -265,11 +265,48 @@ def embedding(D, cfg):
         method, cfg = cfg[4:], LB.CURRENT
     if isinstance(cfg, str) and cfg.startswith("cols:"):
         rule, cfg = cfg[5:], LB.CURRENT
+    space = weights = None
+    if isinstance(cfg, str) and cfg.startswith("pcs:"):
+        space, cfg = cfg[4:], LB.CURRENT
+    if isinstance(cfg, str) and cfg.startswith("weights:"):
+        weights, cfg = cfg[8:], LB.CURRENT
     names = [n for n in LB.config_blocks(D, cfg) if n not in INTERACTION_BLOCKS]
     if rule and rule != "all":
         D = select_columns(D, names, rule)
-    E = LB.make_features(D, names)["Efull"]
+    if space is not None or weights is not None:
+        E = reduced(D, names, space, weights)
+    else:
+        E = LB.make_features(D, names)["Efull"]
     return (remap(E, method) if method else E), names
+
+
+def reduced(D, names, space=None, weights=None):
+    """The integrated embedding with the number of axes, the whitening or the block weights changed.
+
+    `space` is the number of components to keep, "all" for no reduction at all, or a count followed
+    by "nw" for that many components without whitening. `weights` is "equal" (every block counts the
+    same) or "curated" (the weights the context carries). Everything else matches
+    `cluster_all.embed`, so only the thing named here differs from the kept setting."""
+    from sklearn.decomposition import PCA
+    from parascape import cluster_all as CA
+    blocks = {n: D["blocks"][n] for n in names}
+    if weights == "equal":
+        w = {n: 1.0 for n in names}
+    else:
+        w = {n: float(D["curated_weights"].get(n.split(":")[-1], 0.0)) or 1.0 for n in names}
+    E, rows = CA.weighted(blocks, w, None)
+    E = np.nan_to_num(E[rows]).astype(np.float64)
+    whiten, want = True, space
+    if isinstance(want, str) and want.endswith("nw"):
+        whiten, want = False, want[:-2]
+    if want not in (None, "all", "") and E.shape[1] > 2:
+        k = min(int(want), E.shape[1], len(E))
+        E = PCA(n_components=k, whiten=whiten, random_state=0).fit_transform(E)
+    elif want in (None, "") and E.shape[1] > 2:
+        E = PCA(n_components=0.99, whiten=whiten, random_state=0).fit_transform(E)
+    out = np.full((len(D["ids"]), E.shape[1]), np.nan, np.float32)
+    out[rows] = E
+    return out
 
 
 def complex_completion(E, idx, covered, folds, rng=None, splits=3, log=print, groups=None):
