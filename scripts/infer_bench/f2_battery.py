@@ -128,8 +128,11 @@ def settings_of(level, out, log):
     if level == "2.2":
         # Which columns may enter the space at all (Einar 2026-12-19): no rule, a coverage rule at
         # four strengths, and a rule that drops only what another column already carries.
+        # Coverage is a property of the block, not of the column: within a block every column
+        # measures the same genes, so a threshold under about 3,000 genes admits everything and
+        # tests nothing. The strengths below are the ones that actually drop blocks.
         return [(f"cols:{r}", None, f"cols:{r}")
-                for r in ("all", "cover10", "cover50", "cover200", "cover1000", "dedup95")]
+                for r in ("all", "cover3000", "cover5000", "cover7000", "cover8000", "dedup95")]
     if level == "2.1":
         # How the genes are laid out once the blocks are weighted (Einar 2026-12-19): the linear space
         # in force against the non-linear maps, everything else held.
@@ -154,9 +157,14 @@ def settings_of(level, out, log):
             lab, cal = label.get(run, ""), ctype.get(run, "")
             if which == "rh":
                 return lab.startswith("RH") or lab.startswith("TATI")
+            if which == "type1":
+                return cal == "I" or lab.startswith(TYPE_I)
+            if which == "type2":
+                return cal == "II" or lab.startswith(TYPE_II)
             return cal in ("I", "II") or lab.startswith(TYPE_I) or lab.startswith(TYPE_II)
         rows = []
-        for which, name in (("rh", "keep:RH"), ("type12", "keep:type I and II")):
+        for which, name in (("rh", "keep:RH"), ("type1", "keep:type I"), ("type2", "keep:type II"),
+                            ("type12", "keep:type I and II")):
             drop = sorted(r for r in runs if not keep(r, which))
             path = os.path.join(out, f"keep_{which}.txt")
             with open(path, "w") as stream:
