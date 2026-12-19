@@ -109,6 +109,10 @@ def settings_of(level, out, log):
             log(f"read check {flag}: {len(runs)} runs")
             rows.append((f"exclude:{flag}", ["--exclude-runs", path], None))
         return rows
+    if level == "3.2":
+        # The arm that does nothing, built fresh so the raw view exists, and compared with the
+        # corpus the baseline uses (Einar 2026-12-19: "none should be bad").
+        return [("RNA no correction", [], "all combined | RNA no correction")]
     if level == "2.2":
         # Which columns may enter the space at all (Einar 2026-12-19): no rule, a coverage rule at
         # four strengths, and a rule that drops only what another column already carries.

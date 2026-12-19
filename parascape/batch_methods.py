@@ -344,6 +344,9 @@ def study_component_r2(E: np.ndarray, batch: np.ndarray) -> np.ndarray:
 #: {key: (view name, description)}. Kept here so the benchmark, the views and the summary table all
 #: read one list (`cb0` is a control arm, not a candidate: see the module docstring).
 ARMS = {
+    #: The arm that does nothing: the condition means as they come, with no study correction of any
+    #: kind, so every other arm can be read as what its correction is worth (Einar 2026-12-19).
+    "raw": ("rna_raw", "no correction"),
     "q": ("rna_quantile", "quantile normalised across all conditions"),
     "qs": ("rna_quantile_study", "quantile normalised within each study"),
     "cb0": ("rna_combat_nodesign", "ComBat, no covariates (control arm)"),
@@ -362,6 +365,8 @@ def extra_representations(base: pd.DataFrame, cond: pd.DataFrame, design: pd.Dat
     """
     log = log or (lambda *_a: None)
     out = {}
+    log("no correction")
+    out["raw"] = (base.copy(), scale)
     log("quantile across all conditions")
     out["q"] = (quantile_normalise(base), scale)
     log("quantile within study")
