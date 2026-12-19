@@ -109,6 +109,11 @@ def settings_of(level, out, log):
             log(f"read check {flag}: {len(runs)} runs")
             rows.append((f"exclude:{flag}", ["--exclude-runs", path], None))
         return rows
+    if level == "2.1":
+        # How the genes are laid out once the blocks are weighted (Einar 2026-12-19): the linear space
+        # in force against the non-linear maps, everything else held.
+        return [(f"map:{m}", None, f"map:{m}")
+                for m in ("pca", "umap", "phate", "tsne", "spectral", "isomap")]
     if level == "1.5":
         # The depth threshold as a curve, not three points (Einar 2026-12-19): the values between the
         # ones level 1.2 already scored, so the panel can be drawn as a sweep.
