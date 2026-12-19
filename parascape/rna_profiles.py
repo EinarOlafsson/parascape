@@ -31,7 +31,8 @@ def _selected(quantifier: str, reference: str, root, convention: bool = True) ->
     genes of a rat or pig study are selected exactly like a human one; ``convention=False`` (QC of the files
     themselves) and a named build (``ME49_rat``) take only that build."""
     if quantifier not in X.QUANTIFIERS or not (reference in X.REFERENCES or X.is_competitive(reference)
-                                               or reference in PLASMODIUM.references):
+                                               or reference in PLASMODIUM.references
+                                               or reference == X.OWN_STRAIN):
         raise ValueError('Unknown quantifier or reference')
     available = X.available(str(root))
     match = available.reference == reference
@@ -106,7 +107,10 @@ def technical_qc(quantifier: str = 'salmon', reference: str = 'ME49_host',
             if 'outputs' in info and declared != digest:
                 raise ValueError('Snapshot matrix or sample metadata checksum differs: ' + relative + suffix)
             hashes[suffix] = digest
-        counts, tpm, _length, samples = X.load(accession, quantifier, built, str(root))
+        # own_strain=False: QC recounts the file it names. Without it a study that carries an own-strain
+        # matrix (instruction 123) has its ME49_host rows computed from the own_strain file instead, which
+        # is a different gene set, and the numbers disagree with any independent recount of the named file.
+        counts, tpm, _length, samples = X.load(accession, quantifier, built, str(root), own_strain=False)
         if (samples.run_accession.isna().any() or samples.run_accession.duplicated().any()
                 or set(samples.run_accession) != set(counts.columns)
                 or set(counts.columns) != set(tpm.columns) or not counts.index.equals(tpm.index)):

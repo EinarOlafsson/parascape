@@ -94,3 +94,23 @@ def test_panel_qc_export_uses_full_selection_without_gene_query(qtbot, snapshot_
     frame = pd.read_csv(path)
     assert frame.study.nunique() == 1 and set(frame.features) == {2}
     assert frame.matrix_sha256.notna().all() and frame.quality_score.isna().all()
+
+
+def test_qc_recounts_the_named_build_when_a_study_has_an_own_strain_matrix(snapshot_root):
+    """A study that carries an own-strain matrix must still have its ME49_host rows counted from the
+    ME49_host file. The ME49_host convention reads own_strain for everything else (instruction 123),
+    which on 2026-12-11 made the QC rows of every switched study describe a different gene set and
+    stopped the technical-QC export for a week."""
+    root = Path(snapshot_root)
+    own = pd.DataFrame({'r1': [1., 2., 3.], 'r2': [4., 5., 6.]},
+                       index=['TGME49_1', 'TGME49_2', 'TGGT1_extra'])
+    for q in ['salmon', 'kallisto']:
+        base = root / 'matrices/study_one' / f'{q}_own_strain'
+        pd.concat({'count': own * 2, 'tpm': own, 'length': own * 0 + 100}, axis=1).to_parquet(base.with_suffix('.parquet'))
+        pd.DataFrame({'run_accession': ['r1', 'r2'], 'sample_title': ['control', 'treated'],
+                      'condition': ['a', 'b']}).to_csv(str(base) + '_samples.tsv', sep='\t', index=False)
+    named = R.technical_qc(study='study_one', root=snapshot_root)
+    assert set(named.features) == {2}, 'ME49_host rows were counted from the own_strain file'
+    assert named.missing.sum() == 2
+    switched = R.technical_qc(reference='own_strain', study='study_one', root=snapshot_root)
+    assert set(switched.features) == {3} and switched.missing.sum() == 0
