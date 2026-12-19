@@ -109,6 +109,18 @@ def settings_of(level, out, log):
             log(f"read check {flag}: {len(runs)} runs")
             rows.append((f"exclude:{flag}", ["--exclude-runs", path], None))
         return rows
+    if level in ("1.2r", "3.1r"):
+        # Einar 2026-12-19: a filter on sequencing depth can only be judged on the columns it touches.
+        # The same corpora and the same arms, scored on the RNA-seq columns alone.
+        from parascape import label_benchmark as LB
+        rna_cur = f"RNA-seq only | {LB.RNA_NAMES['d']}"
+        if level == "3.1r":
+            rows = [(f"{n} | RNA only", a, c.replace("all combined | RNA ", "RNA-seq only | "))
+                    for n, a, c in settings_of("3.1", out, log)]
+        else:
+            rows = [(f"{n} | RNA only", a, rna_cur)
+                    for lv in ("1.1", "1.2", "1.5") for n, a, _c in settings_of(lv, out, log)]
+        return [("baseline | RNA only", None, rna_cur)] + rows
     if level == "3.2":
         # The arm that does nothing, built fresh so the raw view exists, and compared with the
         # corpus the baseline uses (Einar 2026-12-19: "none should be bad").
@@ -170,7 +182,9 @@ def build(out, name, args, log):
     """Build one setting if it is not built, and return its directory. `args` None reuses the baseline."""
     if args is None:
         return os.path.join(out, "settings", "baseline")
-    d = os.path.join(out, "settings", slug(name))
+    # A name of the form "<setting> | <how it is scored>" shares the corpus of the setting before the
+    # bar, so the same corpus can be scored on more than one configuration without being rebuilt.
+    d = os.path.join(out, "settings", slug(name.split(" | ")[0]))
     if os.path.exists(os.path.join(d, "inputs.DONE")):
         return d
     os.makedirs(d, exist_ok=True)
