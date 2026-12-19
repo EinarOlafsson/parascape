@@ -557,6 +557,12 @@ def main():
     for f in usable:
         progress(f'process {f["filename"]}')
         source = scratch / f['filename']
+        if not source.exists():
+            # 2026-12-19: a file removed or never written between conversion and hashing used to kill the whole
+            # project here (MSV000100157). Record it and carry on, so the rest of the project still lands.
+            unsupported.append(dict(file=f['filename'], bytes=0,
+                                    reason='the file was gone from the scratch folder before it was hashed'))
+            continue
         base = dict(source=f['filename'], url=f['url'], source_bytes=source.stat().st_size, source_sha256=sha256(source))
         if file_kind(f['filename']) == 'bruker':
             kept = spectra / source.name
