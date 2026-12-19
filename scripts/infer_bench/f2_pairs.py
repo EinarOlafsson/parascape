@@ -174,16 +174,53 @@ def remap(E, method, seed=SEED):
     return out
 
 
+def select_columns(D, names, rule):
+    """A copy of D whose blocks keep only the columns one admission rule allows.
+
+    `coverN`: a column must measure at least N genes. `dedupR`: a column is dropped when another
+    column of the same block already carries it (absolute correlation above R/100), which is a
+    criterion for not REPEATING information rather than one for coverage."""
+    blocks = dict(D["blocks"])
+    for n in names:
+        B = np.asarray(blocks[n], float)
+        if B.ndim == 1:
+            B = B[:, None]
+        keep = np.ones(B.shape[1], bool)
+        if rule.startswith("cover"):
+            keep = np.isfinite(B).sum(axis=0) >= int(rule[5:])
+        elif rule.startswith("dedup"):
+            r = int(rule[5:]) / 100.0
+            Z = np.nan_to_num(B - np.nanmean(B, axis=0, keepdims=True))
+            sd = Z.std(axis=0) + 1e-12
+            Z = Z / sd
+            kept_idx = []
+            for j in range(B.shape[1]):
+                if kept_idx:
+                    c = np.abs(Z[:, kept_idx].T @ Z[:, j]) / len(Z)
+                    if c.max() > r:
+                        keep[j] = False
+                        continue
+                kept_idx.append(j)
+        if keep.sum() == 0:                       # never empty a block: keep its widest column
+            keep[int(np.argmax(np.isfinite(B).sum(axis=0)))] = True
+        blocks[n] = B[:, keep]
+    return {**D, "blocks": blocks}
+
+
 def embedding(D, cfg):
     """The integrated embedding of one configuration, with the interaction-count views left out.
 
     A configuration named `map:<method>` keeps the current blocks and replaces the linear space with
     that method, so the only thing the comparison changes is how the genes are laid out."""
     from parascape import label_benchmark as LB
-    method = None
+    method = rule = None
     if isinstance(cfg, str) and cfg.startswith("map:"):
         method, cfg = cfg[4:], LB.CURRENT
+    if isinstance(cfg, str) and cfg.startswith("cols:"):
+        rule, cfg = cfg[5:], LB.CURRENT
     names = [n for n in LB.config_blocks(D, cfg) if n not in INTERACTION_BLOCKS]
+    if rule and rule != "all":
+        D = select_columns(D, names, rule)
     E = LB.make_features(D, names)["Efull"]
     return (remap(E, method) if method else E), names
 

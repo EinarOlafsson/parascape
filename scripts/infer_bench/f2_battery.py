@@ -109,6 +109,11 @@ def settings_of(level, out, log):
             log(f"read check {flag}: {len(runs)} runs")
             rows.append((f"exclude:{flag}", ["--exclude-runs", path], None))
         return rows
+    if level == "2.2":
+        # Which columns may enter the space at all (Einar 2026-12-19): no rule, a coverage rule at
+        # four strengths, and a rule that drops only what another column already carries.
+        return [(f"cols:{r}", None, f"cols:{r}")
+                for r in ("all", "cover10", "cover50", "cover200", "cover1000", "dedup95")]
     if level == "2.1":
         # How the genes are laid out once the blocks are weighted (Einar 2026-12-19): the linear space
         # in force against the non-linear maps, everything else held.
@@ -122,8 +127,8 @@ def settings_of(level, out, log):
     if level == "1.4":
         # Which parasite strains the corpus is allowed to contain (Einar 2026-12-19): RH alone, or the
         # two lineages that carry nearly every experiment. Everything else is excluded by run.
-        from parascape import qc_exclusion as QC
-        table = QC.read_table(organism="tg")
+        table = pd.read_csv("/nas_mnt/carruthers/Einar/parascape_omics/catalogue/strain_check.tsv",
+                            sep="\t", low_memory=False)
         runs = set(corpus_runs(log))
         label = {str(r): str(l).upper() for r, l in zip(table["run"], table["label"])}
         ctype = {str(r): str(c) for r, c in zip(table["run"], table["called_type"])}
