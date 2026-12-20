@@ -226,3 +226,61 @@ def test_the_add_repository_box_asks_for_what_the_search_needs(qtbot):
     for edit in box.fields.values():
         assert edit.toolTip()
     assert box.auth.count() == len(CustomRepositoryDialog.AUTHS)
+
+
+# ----------------------------------------------- handing the queue to the download service
+@pytest.fixture()
+def service(tmp_path):
+    """A download service folder with an empty plan and a configuration pinning its checksum."""
+    import hashlib
+    d = tmp_path / "automation"
+    d.mkdir()
+    (d / "plan.jsonl").write_bytes(b"")
+    (d / "priority-plan.jsonl").write_bytes(b"")
+    (d / "config.json").write_text(json.dumps(
+        {"plan_sha256": hashlib.sha256(b"").hexdigest(), "planned_runs": 0}))
+    return str(d)
+
+
+@pytest.fixture()
+def fed(qtbot, tmp_path, service):
+    """A window whose queue holds one RNA-seq study and whose service folder is a scratch one."""
+    from parascape.data_sources_module import DataSourcesWindow
+    queue = tmp_path / "queue.jsonl"
+    queue.write_text(json.dumps(dict(accession="GSE1", organism="toxoplasma", pipeline="rnaseq",
+                                     state="queued")) + "\n")
+    w = DataSourcesWindow(queue_path=str(queue), automation=service)
+    qtbot.addWidget(w)
+    return w
+
+
+def test_the_queue_line_says_how_many_wait_for_the_download_service(fed):
+    assert "1 waiting" in fed.queue_line.text()
+    assert fed.plan_button.isEnabled()
+    assert fed.plan_button.toolTip()
+
+
+def test_an_empty_queue_leaves_the_hand_over_button_off(window):
+    assert not window.plan_button.isEnabled()
+    assert window.queue_line.text() == "The download queue is empty."
+
+
+def test_handing_over_plans_the_runs_and_marks_the_study(fed, service, monkeypatch):
+    from parascape import download_queue as DQ
+    report = ("run_accession\tlibrary_strategy\tscientific_name\tfastq_ftp\n"
+              "SRR1\tRNA-Seq\tToxoplasma gondii\tftp/a.fq.gz\n")
+    monkeypatch.setattr(DQ, "project_for", lambda acc, get=None: "SRP1")
+    monkeypatch.setattr(DQ, "runs_for", lambda project, get=None: [
+        dict(zip(report.split("\n")[0].split("\t"), report.split("\n")[1].split("\t")))])
+    out = DQ.run(fed._queue_path, service, get=None)
+    fed._planned(out)
+    assert DQ.planned_runs(service) == {"SRR1"}
+    assert DS.queue_read(fed._queue_path)["GSE1"]["state"] == "planned"
+    assert "handed to the download service" in fed.said.text()
+    assert not fed.plan_button.isEnabled()          # nothing is waiting any more
+
+
+def test_a_failed_hand_over_is_said_not_raised(fed):
+    fed._plan_failed("the plan does not match its pinned checksum")
+    assert "could not be given the runs" in fed.said.text()
+    assert fed.plan_button.isEnabled()

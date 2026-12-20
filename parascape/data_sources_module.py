@@ -19,6 +19,7 @@ from __future__ import annotations
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import data_sources as DS
+from . import download_queue as DQ
 from . import theme as TH
 
 #: Running searches, held until they finish. An unparented QThread that nothing holds is collected
@@ -54,15 +55,49 @@ class SearchWorker(QtCore.QObject):
             self.failed.emit(str(e)[:300])
 
 
+class PlanWorker(QtCore.QObject):
+    """Asks every queued study which runs it has, and hands them to the download service.
+
+    This is the step between the queue and the downloader: the queue holds studies, the downloader
+    works from runs. It runs on a thread because every study is one question to a public endpoint.
+
+    :param queue_path: the queue file, or empty for the real one.
+    :param automation: the download service folder, or empty for the real one.
+    :param apply: False to say what would be planned without writing anything.
+    """
+
+    progress = QtCore.Signal(str, int)
+    done = QtCore.Signal(object)
+    failed = QtCore.Signal(str)
+
+    def __init__(self, queue_path: str = "", automation: str = "", apply: bool = True):
+        super().__init__()
+        self._queue_path = queue_path
+        self._automation = automation
+        self._automation = automation
+        self._apply = apply
+
+    @QtCore.Slot()
+    def run(self) -> None:
+        """Expand the queue into runs, then hand back what happened."""
+        try:
+            self.done.emit(DQ.run(self._queue_path, self._automation, apply=self._apply,
+                                  on_progress=lambda a, n: self.progress.emit(a, n)))
+        except Exception as e:                                        # noqa: BLE001
+            self.failed.emit(str(e)[:300])
+
+
 class DataSourcesWindow(QtWidgets.QDialog):
     """Search the public repositories for data ParaScape does not hold, and queue what it can take.
 
     :param parent: the window this opens from.
     :param queue_path: where the download queue is written. Empty means the real queue; the tests
         pass a scratch file so that running them never touches real work.
+    :param automation: the download service folder the queued studies are handed to. Empty means
+        the real one; the tests pass a scratch folder for the same reason.
     """
 
-    def __init__(self, parent=None, queue_path: str = ""):
+    def __init__(self, parent=None, queue_path: str = "", automation: str = ""):
         super().__init__(parent)
         self.setObjectName("DataSourcesWindow")
         self.setWindowTitle("Add data")
@@ -171,6 +206,13 @@ class DataSourcesWindow(QtWidgets.QDialog):
         self.queue_line.setWordWrap(True)
         self.queue_line.setToolTip("What is waiting in the download queue now.")
         col.addWidget(self.queue_line)
+        self.plan_button = QtWidgets.QPushButton("Start the downloads for what is queued")
+        self.plan_button.setToolTip("Ask each queued study which sequencing runs it has and hand "
+                                    "them to the download service, which fetches them. A study "
+                                    "whose data are files rather than reads waits for the "
+                                    "preparation that fetches files.")
+        self.plan_button.clicked.connect(self.plan_downloads)
+        col.addWidget(self.plan_button)
         return box
 
     def _results(self) -> QtWidgets.QWidget:
@@ -436,15 +478,60 @@ class DataSourcesWindow(QtWidgets.QDialog):
         self.said.setText(out.line)
         self._show_queue()
 
+    @QtCore.Slot()
+    def plan_downloads(self) -> None:
+        """Hand the queued studies to the download service, on a thread."""
+        waiting = DQ.pending(self._queue_path)
+        if not waiting:
+            self.said.setText("Nothing in the queue is waiting to be handed over.")
+            return
+        self.plan_button.setEnabled(False)
+        self.said.setText(f"Asking {len(waiting)} studies which runs they have…")
+        thread = QtCore.QThread()
+        worker = PlanWorker(self._queue_path, self._automation)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.progress.connect(self._planned_one)
+        worker.done.connect(self._planned)
+        worker.failed.connect(self._plan_failed)
+        worker.done.connect(thread.quit)
+        worker.failed.connect(thread.quit)
+        thread.finished.connect(lambda: _RUNNING.discard((thread, worker)))
+        _RUNNING.add((thread, worker))
+        thread.start()
+
+    @QtCore.Slot(str, int)
+    def _planned_one(self, accession: str, runs: int) -> None:
+        """Say where the hand-over has got to."""
+        self.said.setText(f"{accession}: {runs} runs")
+
+    @QtCore.Slot(object)
+    def _planned(self, out) -> None:
+        """Say what was handed to the download service."""
+        self.plan_button.setEnabled(True)
+        added = (out.get("appended") or {}).get("added", 0)
+        self.said.setText(f"{out['expansion'].line} {added} runs handed to the download service.")
+        self._show_queue()
+
+    @QtCore.Slot(str)
+    def _plan_failed(self, message: str) -> None:
+        """Say that the hand-over could not be done, and why."""
+        self.plan_button.setEnabled(True)
+        self.said.setText("The download service could not be given the runs: " + message)
+        self._show_queue()
+
     def _show_queue(self) -> None:
         """Say what is waiting in the download queue."""
         counts = DS.queue_counts(self._queue_path)
+        waiting = len(DQ.pending(self._queue_path))
+        self.plan_button.setEnabled(bool(waiting))
         if not counts["total"]:
             self.queue_line.setText("The download queue is empty.")
             return
         by = ", ".join(f"{n} {k}" for k, n in sorted(counts["pipeline"].items(),
                                                      key=lambda x: -x[1]))
-        self.queue_line.setText(f"In the download queue: {counts['total']} datasets ({by}).")
+        self.queue_line.setText(f"In the download queue: {counts['total']} datasets ({by}); "
+                                f"{waiting} waiting to be handed to the download service.")
 
 
 class SignInDialog(QtWidgets.QDialog):
