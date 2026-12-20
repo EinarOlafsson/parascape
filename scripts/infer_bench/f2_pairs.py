@@ -1310,7 +1310,14 @@ def factorised(D, names, kind, k=FACTOR_K):
         W, used = likelihood_space(D, names, rows)
         Z = _embed_similarity(W, k)
     elif kind == "bionic":
-        import f2_bionic as BI
+        try:
+            import f2_bionic as BI
+        except ImportError as exc:
+            # torch is in the spacr environment and not in starplast. One arm that cannot run must
+            # not take the level with it (2026-12-20: a missing torch killed the whole evidence
+            # level, and with it the likelihood, Mashup and factorisation arms).
+            raise RuntimeError("space:bionic needs torch (run this level on the spacr "
+                               "environment): %s" % exc) from exc
         Z = BI.integrate(_block_similarities(D, names, rows))
     elif kind == "mashup":
         Z = mashup_space(D, names, rows, k)

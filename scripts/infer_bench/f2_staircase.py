@@ -169,6 +169,13 @@ def main() -> int:
     sp = os.path.join(out, STATE)
     st = json.load(open(sp)) if os.path.exists(sp) else {"acc": {}, "levels": {}}
     for name, slot, cands in LEVELS:
+        if name in st["levels"] and st["levels"][name].get("failed"):
+            # a level that crashed was still being counted as decided, so a resume never retried
+            # it and the inherited setting was reported as the winner of a comparison that never
+            # ran (2026-12-20: the evidence level, killed by a missing torch)
+            print(f"-- {name} failed before, running it again: "
+                  f"{st['levels'][name]['failed'][:120]}", flush=True)
+            del st["levels"][name]
         if name in st["levels"]:
             print(f"-- {name} already decided: {st['levels'][name]['winner']!r}", flush=True)
             continue
