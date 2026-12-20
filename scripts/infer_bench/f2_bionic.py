@@ -14,15 +14,19 @@ changed, so the convolution is written directly as a sparse normalised adjacency
 """
 from __future__ import annotations
 
+import os
 import numpy as np
 
 #: a dense 8,140 x 8,140 network per input would be 265 MB; the convolution only ever needs the
 #: neighbours, so each network is sparsified to its strongest links before anything is trained
-KNN = 10
-DIM = 128
-EPOCHS = 300
+#: 300 epochs at 1e-3 left the loss still falling and scored 0.6 % pair precision, which measures
+#: the training, not the method. 1,500 epochs at 5e-3 reaches a plateau and 42.7 %, beside 39.9 %
+#: for Mashup, so those are the defaults the staircase arm runs (pilots of 2026-12-20).
+KNN = int(os.environ.get("F2_BIONIC_KNN", 10))
+DIM = int(os.environ.get("F2_BIONIC_DIM", 128))
+EPOCHS = int(os.environ.get("F2_BIONIC_EPOCHS", 1500))
 BATCH = 1024
-LR = 1e-3
+LR = float(os.environ.get("F2_BIONIC_LR", 5e-3))
 
 
 def _sparse_knn(S, k=KNN):
