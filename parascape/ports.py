@@ -526,6 +526,14 @@ _DECLARATIONS = (
         consumes=(Port(GENE, "focus", required=False, description="the gene the network opens on"),),
         produces=(Port(GENE, "picked", required=False, description="the gene you clicked"),
                   Port(SPACE, "map", required=False, description="a map you computed and saved"),)),
+    ModulePorts(
+        key="add_data",
+        summary="the public datasets ParaScape does not hold, and the queue that brings them in",
+        consumes=(),
+        produces=(Port(DATASET, "queued", required=False,
+                       description="a dataset written into the download queue"),
+                  Port(JOB, "download", required=False,
+                       description="the download and preparation the queue line starts"),)),
 )
 
 for _declaration in _DECLARATIONS:

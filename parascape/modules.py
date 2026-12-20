@@ -227,6 +227,15 @@ MODULES = (
            instruction="Search a gene, or open View to change the map and the clustering.",
            words=("plasmodium network", "P. falciparum", "falciparum", "malaria", "network page", "clusters",
                   "clustering", "web page")),
+    # Instruction: the search for data lives in the app, not in a script (Einar, 2026-12-20).
+    Module("add_data", "Add data",
+           "every public dataset for an organism, and which of them ParaScape does not hold",
+           "Data", opens="action:open_data_sources", icon="download",
+           instruction="Search, read what is missing, and put what can be prepared into the "
+                       "download queue.",
+           words=("add data", "download", "queue", "repositories", "GEO", "SRA", "PRIDE",
+                  "ProteomeXchange", "iProX", "ArrayExpress", "BioStudies", "discovery",
+                  "new datasets", "missing data", "search repositories")),
 )
 
 

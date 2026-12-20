@@ -352,6 +352,7 @@ class NetworkWindow(QtWidgets.QMainWindow):
         self.server = start_server(root, port, cache)
         self.views: dict = {}
         self.panel = None
+        self.data_sources = None
         pal = TH.palette_for("dark")
         self.stack = QtWidgets.QStackedWidget()
         self.stack.setObjectName("NetworkAppStack")
@@ -505,6 +506,19 @@ class NetworkWindow(QtWidgets.QMainWindow):
     def open_network_pf(self) -> "NetworkView":
         """The Plasmodium falciparum network (`modules` ``pf_network``)."""
         return self.open_network("pf")
+
+    def open_data_sources(self):
+        """The Add data module (`modules` ``add_data`` opens ``action:open_data_sources``).
+
+        Searches the public repositories for datasets ParaScape does not hold and writes the ones
+        it can prepare into the download queue. Nothing is downloaded from here.
+        """
+        from .data_sources_module import DataSourcesWindow
+        if getattr(self, "data_sources", None) is None:
+            self.data_sources = DataSourcesWindow(self)
+        self.data_sources.show()
+        self.data_sources.raise_()
+        return self.data_sources
 
     def open_datasets(self, organism: str = "tg") -> DatasetPanel:
         """The dataset panel of the dot."""
