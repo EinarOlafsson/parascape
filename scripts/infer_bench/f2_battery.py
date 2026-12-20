@@ -136,9 +136,35 @@ def settings_of(level, out, log):
     if level == "2.3":
         # How many axes the integrated space keeps, and whether they are whitened (Einar
         # 2026-12-19: a line over the counts, a bar for whitening after it).
-        rows = [(f"pcs:{n}", None, f"pcs:{n}") for n in (10, 20, 30, 40, 50, 100)]
+        rows = [(f"pcs:{n}", None, f"pcs:{n}")
+                for n in (10, 25, 50, 75, 100, 125, 150, 175, 200)]
         rows += [("pcs:all", None, "pcs:all"), ("pcs:40nw", None, "pcs:40nw")]
         return rows
+    if level == "3.3":
+        # What anchors the correction: the thing Brieflow gets from its non-targeting guides and we have
+        # to find another way to. Every arm removes four factors and differs only in where the estimate
+        # of unwanted variation comes from; `random` is the negative control for the control-gene arms
+        # and `none` is the kept setting (Einar 2026-12-19, after a literature check).
+        # `dup` (RUVs on technical replicates) is deliberately absent: a column here is already the mean
+        # of its condition runs, so duplicate runs were averaged together before the block existed and
+        # there is no replicate pair left to estimate from. That absence is why PRPS exists.
+        return [(f"anchor:{k}", None, f"anchor:{k}")
+                for k in ("prps", "untreated", "hk-stable", "hk-cv", "random", "pcrm")]
+    if level == "2.3b":
+        # The component sweep past the kept setting (313 components = 99 % of the variance). The matrix
+        # has 1,308 columns, so 1,308 is the ceiling and the curve can be followed all the way to it.
+        return [(f"pcs:{n}", None, f"pcs:{n}")
+                for n in (250, 300, 350, 400, 500, 600, 800, 1000, 1200)]
+    if level == "2.6":
+        # What builds the integrated space, with the component count held at the kept 313 (Einar
+        # 2026-12-19: "have we tried other alternatives to PCA components"). Every arm but `mofa`
+        # keeps 313 factors; group factor analysis is built for tens, so it runs at 50.
+        return [(f"space:{m}", None, f"space:{m}")
+                for m in ("nmf", "ica", "sparsepca", "kpca", "mofa", "snf", "rankavg")]
+    if level == "2.5":
+        # Whether a sample or a study is the unit of weight (Einar 2026-12-19). "sample" is the kept
+        # setting: inside a block every column counts the same, so large studies already dominate.
+        return [(f"cw:{k}", None, f"cw:{k}") for k in ("sample", "study", "sqrt", "cap10")]
     if level == "2.4":
         # What the blocks are worth against each other: every block the same, or the weights the
         # context carries.
@@ -228,9 +254,15 @@ def score_pairs(d, name, log, cfg=None):
     if os.path.exists(path):
         return pd.read_csv(path)
     D = pickle.load(open(os.path.join(d, "inputs.pkl"), "rb"))
+    # the anchor arms read column_facts.tsv from the battery directory, which holds settings/<slug>
+    FP.BATTERY_DIR = os.path.dirname(os.path.dirname(os.path.abspath(d)))
     frame = FP.score_setting(D, cfg or LB.CURRENT, log=log).assign(setting=name)
     frame.round(4).to_csv(path, index=False)
     return frame
+
+
+#: Label types that do not decide a setting, because their evidence is weaker than the rest.
+DROP_LABELS = ("host-facing (papers)",)
 
 
 def score_setting(d, name, shuffles, jobs, log, cfg=None):
@@ -242,7 +274,10 @@ def score_setting(d, name, shuffles, jobs, log, cfg=None):
     if os.path.exists(scored):
         return pd.read_csv(scored)
     D = pickle.load(open(os.path.join(d, "inputs.pkl"), "rb"))
-    labels = list(D["labels"])
+    # host-facing is read from papers and is weaker evidence than the other label types, so it
+    # does not decide a setting (Einar, 2026-12-20). Dropped here as well as in the figure, so a
+    # later run does not spend folds on it.
+    labels = [l for l in D["labels"] if l not in DROP_LABELS]
     tasks = [(cfg, lab, "cv", f) for lab in labels for f in range(LB.CV_FOLDS)]
     tasks += [(cfg, lab, "cv shuffled labels", s * LB.CV_FOLDS + f)
               for lab in labels for s in range(shuffles) for f in range(LB.CV_FOLDS)]
