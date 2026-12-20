@@ -300,7 +300,7 @@ def embedding(D, cfg):
     """
     from parascape import label_benchmark as LB
     method = rule = None
-    mapk = space = weights = anchor = colw = factor = ranking = None
+    mapk = space = weights = anchor = colw = factor = ranking = prep = None
     base = None
     parts = [t.strip() for t in cfg.split("&&")] if isinstance(cfg, str) else [cfg]
     for t in parts:
@@ -328,6 +328,8 @@ def embedding(D, cfg):
             space = t[4:]
         elif t.startswith("rank:"):
             ranking = t[5:]
+        elif t.startswith("prep:"):
+            prep = t[5:]
         elif t.startswith("space:"):
             factor = t[6:]
         elif t.startswith("weights:"):
@@ -347,6 +349,8 @@ def embedding(D, cfg):
         D = select_columns(D, names, rule)
     if ranking is not None:
         D = within_study(D, ranking)
+    if prep is not None:
+        D = prepare(D, names, prep)
     if factor is not None:
         E = factorised(D, names, factor)
     elif space is not None or weights is not None:
@@ -1013,6 +1017,50 @@ def _embed_similarity(S, k):
     vals, vecs = np.linalg.eigh(B)
     take = np.argsort(-vals)[:k]
     return vecs[:, take] * np.sqrt(np.maximum(vals[take], 0.0))[None, :]
+
+
+#: Einar 2026-12-20: "a part of the tests is testing BIONIC on whitened and united and straight and
+#: centred data, and the same for the others". A `space:` arm never saw the component count or the
+#: whitening of the levels before it, because that branch replaces the PCA branch entirely, so
+#: every method was judged on one preparation and only PCA on the whitened components. `prep:`
+#: makes the preparation an explicit, equal part of the setting.
+PREPS = ("straight", "centred", "unit", "whitened")
+
+
+def prepare(D, names, how):
+    """Each block transformed the same way before any method sees it.
+
+    straight   the values as the blocks carry them, nothing done
+    centred    every column on its own mean
+    unit       every column on its own mean and standard deviation (a z-score)
+    whitened   the block rotated onto uncorrelated axes of equal variance (PCA, whiten=True)
+
+    Missing values stay missing: a method that fills them does its own filling, as before."""
+    if how in (None, "", "straight"):
+        return D
+    if how not in PREPS:
+        raise SystemExit("unknown prep %r; choose one of %s" % (how, ", ".join(PREPS)))
+    E = dict(D)
+    E["blocks"] = dict(D["blocks"])
+    for name in names:
+        B = np.asarray(D["blocks"][name], np.float64).copy()
+        ok = np.isfinite(B)
+        mu = np.where(ok.any(0), np.nanmean(np.where(ok, B, np.nan), axis=0), 0.0)
+        B = B - mu
+        if how in ("unit", "whitened"):
+            sd = np.nanstd(np.where(ok, B, np.nan), axis=0)
+            sd[~np.isfinite(sd) | (sd <= 0)] = 1.0
+            B = B / sd
+        if how == "whitened" and B.shape[1] > 2:
+            from sklearn.decomposition import PCA
+            X = np.nan_to_num(B)
+            k = min(B.shape[1], max(2, len(X) - 1))
+            W = PCA(n_components=k, whiten=True, random_state=0).fit_transform(X)
+            B = W
+            ok = np.ones(B.shape, bool)
+        B[~ok] = np.nan
+        E["blocks"][name] = B.astype(np.float32)
+    return E
 
 
 def within_study(D, mode):
