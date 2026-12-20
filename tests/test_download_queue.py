@@ -94,6 +94,12 @@ def test_a_strategy_the_preparation_cannot_take_is_not_wanted():
     assert "rnaseq" in reason
 
 
+def test_a_strategy_is_matched_whatever_its_capitals():
+    run = {"scientific_name": "Toxoplasma gondii", "library_strategy": "ATAC-seq",
+           "fastq_ftp": "x"}
+    assert DQ.wanted(run, "toxoplasma", "chromatin") == ""
+
+
 def test_a_blank_strategy_is_kept():
     assert DQ.wanted({"scientific_name": "Toxoplasma gondii", "library_strategy": "",
                       "fastq_ftp": "x"}, "toxoplasma", "rnaseq") == ""
@@ -138,6 +144,12 @@ def test_a_file_based_measurement_is_skipped_with_a_plain_reason():
     assert "not from sequencing runs" in found.skipped[0][1]
 
 
+def test_a_chromatin_study_waits_for_its_own_preparation():
+    found = DQ.expand([dict(RNA, accession="SRP5", pipeline="chromatin")], get=fetcher())
+    assert found.rows == []
+    assert "preparation of their own" in found.skipped[0][1]
+
+
 def test_a_study_whose_lookup_fails_is_skipped_not_raised():
     def get(url, params=None, **kw):
         raise RuntimeError("endpoint down")
@@ -150,6 +162,11 @@ def test_a_study_with_no_usable_run_says_why():
               "SRR9\tWGS\tToxoplasma gondii\tftp/x.fq.gz\n")
     found = DQ.expand([RNA], get=fetcher(report=report))
     assert found.studies[0][1] == 0 and "rnaseq" in found.studies[0][2]
+
+
+def test_a_study_with_no_runs_at_all_says_the_report_was_empty():
+    found = DQ.expand([RNA], get=fetcher(report="run_accession\n"))
+    assert "ENA report" in found.studies[0][2]
 
 
 def test_progress_is_reported_per_study():
@@ -170,6 +187,15 @@ def test_runs_are_appended_to_both_plans_and_the_checksum_is_repinned(tmp_path):
     assert config["plan_sha256"] == hashlib.sha256(
         open(os.path.join(base, "plan.jsonl"), "rb").read()).hexdigest()
     assert config["planned_runs"] == 2 and out["added"] == 1
+
+
+def test_the_addition_is_recorded_where_the_operators_read_it(tmp_path):
+    base = automation(tmp_path, [{"run_accession": "SRR0"}])
+    DQ.append_to_plan([{"run_accession": "SRR1"}], base, reason="because Einar asked")
+    config = json.loads(open(os.path.join(base, "config.json")).read())
+    review = config["plan_reviews"][-1]
+    assert review["to"] == config["plan_sha256"] and "because Einar asked" in review["review"]
+    assert config["extended"][-1]["added_rows"] == 1
 
 
 def test_the_old_plan_is_copied_aside_before_it_is_touched(tmp_path):
@@ -222,7 +248,7 @@ def test_marking_appends_a_row_and_the_newest_state_counts(tmp_path):
 
 def test_pending_is_only_what_is_still_queued(tmp_path):
     p = queue(tmp_path, [RNA, MS])
-    DQ.mark(["PXD1"], "not_run_based", p)
+    DQ.mark(["PXD1"], "waiting", p)
     assert [r["accession"] for r in DQ.pending(p)] == ["GSE1"]
 
 
@@ -239,7 +265,8 @@ def test_run_plans_the_runs_and_marks_the_studies(tmp_path):
     out = DQ.run(p, base, get=fetcher())
     assert out["appended"]["added"] == 1
     assert DS.queue_read(p)["GSE1"]["state"] == "planned"
-    assert DS.queue_read(p)["PXD1"]["state"] == "not_run_based"
+    assert DS.queue_read(p)["PXD1"]["state"] == "waiting"
+    assert "not from sequencing runs" in DS.queue_read(p)["PXD1"]["reason"]
     assert DQ.planned_runs(base) == {"SRR1"}
 
 

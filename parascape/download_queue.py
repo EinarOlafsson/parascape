@@ -45,14 +45,20 @@ SCIENTIFIC_NAME = {"toxoplasma": "Toxoplasma", "plasmodium": "Plasmodium",
 #: The references each organism is quantified against.
 REFERENCES = {"toxoplasma": ("ME49", "ME49_host"), "plasmodium": ("Pf3D7", "Pf3D7_host"),
               "cryptosporidium": ("CpIOWA",)}
-#: Library strategies each preparation can take. A blank strategy is kept: the repositories leave
-#: it empty often enough that dropping it would lose real runs, and the preparation itself reports
-#: a run whose reads do not map.
+#: Library strategies each preparation can take, matched without regard to case: the repositories
+#: write the same strategy as ``ATAC-Seq`` and as ``ATAC-seq``. A blank strategy is kept, because
+#: they leave it empty often enough that dropping it would lose real runs, and the preparation
+#: itself reports a run whose reads do not map.
 STRATEGIES = {"rnaseq": ("RNA-Seq", "OTHER", "Ribo-Seq", ""),
               "chromatin": ("ChIP-Seq", "ATAC-Seq", "Hi-C", "MNase-Seq", "DNase-Hypersensitivity",
                             "FAIRE-seq", "Bisulfite-Seq", "OTHER", "")}
 #: Preparations whose input is sequencing runs. Everything else is fetched as files, not runs.
 RUN_BASED = tuple(STRATEGIES)
+#: Preparations whose runs may go into the download plan. The service that reads the plan
+#: quantifies reads against the transcriptome, so a chromatin run put in front of it would be
+#: measured as if it were mRNA. Chromatin studies are therefore expanded and left waiting until a
+#: preparation of their own exists, rather than handed over to the wrong one.
+PLANNED_PIPELINES = ("rnaseq",)
 #: Accession prefixes that are already a sequencing project and need no lookup.
 PROJECT_PREFIXES = ("PRJ", "SRP", "ERP", "DRP", "SRA", "ERA", "DRA")
 
@@ -152,8 +158,8 @@ def wanted(run: dict, organism: str, pipeline: str) -> str:
     if expect and name and expect not in name:
         return f"{name} is not {expect}"
     strategy = run.get("library_strategy", "")
-    allowed = STRATEGIES.get(pipeline, ())
-    if allowed and strategy not in allowed:
+    allowed = tuple(a.lower() for a in STRATEGIES.get(pipeline, ()))
+    if allowed and strategy.lower() not in allowed:
         return f"{strategy or 'no strategy'} is not prepared by {pipeline}"
     if not run.get("fastq_ftp"):
         return "no FASTQ files published"
@@ -202,6 +208,10 @@ def expand(entries, known_runs=(), get=None, on_progress=None) -> Expansion:
             out.skipped.append((acc, f"{pipeline or 'this measurement'} is prepared from files, "
                                      "not from sequencing runs"))
             continue
+        if pipeline not in PLANNED_PIPELINES:
+            out.skipped.append((acc, f"the download service quantifies transcripts, so {pipeline}"
+                                     " runs wait for a preparation of their own"))
+            continue
         try:
             project = project_for(acc, get)
         except Exception as e:                                               # noqa: BLE001
@@ -234,7 +244,7 @@ def expand(entries, known_runs=(), get=None, on_progress=None) -> Expansion:
         note = ""
         if not kept:
             note = ("every usable run is planned already" if already
-                    else (why or "no runs in the report"))
+                    else (why or "no runs in the ENA report; the reads may be at NCBI only"))
         out.studies.append((acc, kept, note))
         if on_progress:
             on_progress(acc, kept)
@@ -289,10 +299,17 @@ def append_to_plan(rows, path: str = "", reason: str = "") -> dict:
             os.replace(tmp, target)
         new = open(plan, "rb").read()
         total = len([ln for ln in new.splitlines() if ln.strip()])
-        config.update(plan_sha256=hashlib.sha256(new).hexdigest(), planned_runs=total)
+        before = hashlib.sha256(raw).hexdigest()
+        after = hashlib.sha256(new).hexdigest()
+        config.update(plan_sha256=after, planned_runs=total)
+        note = reason or ("Add data module: runs of studies found in the public repositories that "
+                          "ParaScape did not hold")
         config["extended"] = list(config.get("extended", [])) + [
-            dict(epoch=time.time(), added_rows=len(rows), backup=backup,
-                 reason=reason or "Add data module: runs of studies found in the public repositories")]
+            dict(epoch=time.time(), added_rows=len(rows), backup=backup, reason=note)]
+        # The same addition in the record the operators read, in the form the earlier ones take.
+        config["plan_reviews"] = list(config.get("plan_reviews", [])) + [
+            dict(epoch=time.time(), **{"from": before, "to": after},
+                 review=f"purely additive: {len(rows)} runs; {note}. Backup {backup}")]
         tmp = config_path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(json.dumps(config, indent=2) + "\n")
@@ -300,7 +317,8 @@ def append_to_plan(rows, path: str = "", reason: str = "") -> dict:
     return dict(added=len(rows), planned_runs=total, backup=backup)
 
 
-def mark(accessions, state: str, path: str = "", runs: dict | None = None) -> int:
+def mark(accessions, state: str, path: str = "", runs: dict | None = None,
+         reasons: dict | None = None) -> int:
     """Record a new state for queued studies.
 
     The queue file is append-only, so a state is written as another row for the same accession;
@@ -311,6 +329,8 @@ def mark(accessions, state: str, path: str = "", runs: dict | None = None) -> in
     :param state: the new state, for example ``planned`` or ``no_runs``.
     :param path: the queue file. Empty means :data:`parascape.data_sources.QUEUE_PATH`.
     :param runs: optional accession to number of runs planned, recorded on the row.
+    :param reasons: optional accession to why it is in this state, recorded on the row so that the
+        module can say what each study is waiting for.
     :returns: how many rows were written.
     """
     p = os.path.expanduser(path or DS.QUEUE_PATH)
@@ -321,6 +341,8 @@ def mark(accessions, state: str, path: str = "", runs: dict | None = None) -> in
         row.update(state=state, changed=time.strftime("%Y-%m-%d"))
         if runs and acc in runs:
             row["runs"] = runs[acc]
+        if reasons and acc in reasons:
+            row["reason"] = reasons[acc]
         rows.append(row)
     if rows:
         os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -344,7 +366,7 @@ def pending(path: str = "", organism: str = "") -> list:
 
 
 def run(path: str = "", automation: str = "", organism: str = "", limit: int = 0,
-        get=None, on_progress=None, apply: bool = True) -> dict:
+        get=None, on_progress=None, apply: bool = True, reason: str = "") -> dict:
     """Expand the queued studies into runs and hand them to the download service.
 
     :param path: the queue file. Empty means :data:`parascape.data_sources.QUEUE_PATH`.
@@ -354,6 +376,7 @@ def run(path: str = "", automation: str = "", organism: str = "", limit: int = 0
     :param get: the fetcher, for tests. Default :func:`parascape.data_sources.fetch`.
     :param on_progress: called with ``(accession, runs)`` after each study.
     :param apply: when False nothing is written, which is how the module previews the work.
+    :param reason: what to record in the service configuration about why these runs were added.
     :returns: ``{"expansion": Expansion, "appended": {...}, "marked": n}``. ``appended`` is empty
         when ``apply`` is False.
     """
@@ -363,9 +386,10 @@ def run(path: str = "", automation: str = "", organism: str = "", limit: int = 0
     found = expand(rows, planned_runs(automation), get, on_progress)
     if not apply:
         return dict(expansion=found, appended={}, marked=0)
-    appended = append_to_plan(found.rows, automation)
+    appended = append_to_plan(found.rows, automation, reason)
     with_runs = {acc: n for acc, n, _ in found.studies if n}
     marked = mark(list(with_runs), "planned", path, with_runs)
     marked += mark([acc for acc, n, _ in found.studies if not n], "no_runs", path)
-    marked += mark([acc for acc, _ in found.skipped], "not_run_based", path)
+    marked += mark([acc for acc, _ in found.skipped], "waiting", path,
+                   reasons=dict(found.skipped))
     return dict(expansion=found, appended=appended, marked=marked)
