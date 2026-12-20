@@ -259,6 +259,11 @@ def select_columns(D, names, rule):
     column of the same block already carries it (absolute correlation above R/100), which is a
     criterion for not REPEATING information rather than one for coverage."""
     blocks = dict(D["blocks"])
+    # the column lists travel with the blocks: dropping a column from an RNA block without
+    # dropping its name left every split-half and per-study method unable to tell which study a
+    # column came from, and they stopped with "_halve: no column list matches block ..."
+    cols = {k: list(v) for k, v in D.get("rna_columns", {}).items()}
+    keymap = {n: k for n, k in RNA_BLOCK_KEY.items()}
     for n in names:
         B = np.asarray(blocks[n], float)
         if B.ndim == 1:
@@ -282,7 +287,13 @@ def select_columns(D, names, rule):
         if keep.sum() == 0:                       # never empty a block: keep its widest column
             keep[int(np.argmax(np.isfinite(B).sum(axis=0)))] = True
         blocks[n] = B[:, keep]
-    return {**D, "blocks": blocks}
+        key = keymap.get(n, n if n in cols else None)
+        if key is not None and len(cols.get(key, ())) == len(keep):
+            cols[key] = [c for c, k in zip(cols[key], keep) if k]
+    out = {**D, "blocks": blocks}
+    if cols:
+        out["rna_columns"] = cols
+    return out
 
 
 def embedding(D, cfg):
