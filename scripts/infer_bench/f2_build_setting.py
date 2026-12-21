@@ -36,6 +36,10 @@ def main() -> int:
     # inputs serves both levels and every level is measured against the same corpus.
     ap.add_argument("--no-extra-rna", action="store_true", help="leave out the E23 lineage arms")
     ap.add_argument("--no-tvn", action="store_true", help="leave out the TVN and median-replicate arms")
+    ap.add_argument("--min-measured", type=float, default=None,
+                    help="how much of a view a gene must be measured in to be kept in it at all; "
+                         "0 keeps every gene with one measurement and median fills the rest, 0.5 is "
+                         "what the code did before this was a choice (Einar 2026-12-21)")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     t0 = time.time()
@@ -46,6 +50,7 @@ def main() -> int:
     from parascape import infer_benchmark as IB
     from parascape import label_benchmark as LB
     from parascape import expression_views as EV
+    from parascape import cluster_all as CA
 
     asked = {k: v for k, v in vars(a).items() if k != "out" and v not in (None, [], ())}
     for name, value in (("MIN_PARASITE_READS", a.min_parasite_reads), ("MIN_REPLICATE_R", a.min_replicate_r),
@@ -53,6 +58,10 @@ def main() -> int:
         if value is not None:
             log(f"{name}: {getattr(EV, name)} -> {value}")
             setattr(EV, name, type(getattr(EV, name))(value))
+
+    if a.min_measured is not None:
+        log(f"MIN_MEASURED: {CA.MIN_MEASURED} -> {a.min_measured}")
+        CA.MIN_MEASURED = float(a.min_measured)
 
     exclude = set()
     if a.exclude_runs:

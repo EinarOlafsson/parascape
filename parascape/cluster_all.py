@@ -263,7 +263,17 @@ def censored_fill(X: np.ndarray, columns, seed: int = 0) -> np.ndarray:
     return X
 
 
-def block(X: np.ndarray, extra: bool = False, scale=None, censored=None, seed: int = 0) -> np.ndarray:
+#: How much of a view a gene must actually be measured in to be kept in it at all. A gene below
+#: this is blanked across the WHOLE view, including the columns that did measure it, so the number
+#: decides how much real data is discarded: at 0.5 the proteomics view keeps 3,005 genes of the
+#: 5,317 that have a measurement. Nobody chose 0.5; it was written inline. It is a module constant
+#: so that f2_build_setting can sweep it and the figure can show what each value is worth
+#: (Einar 2026-12-21).
+MIN_MEASURED = 0.5
+
+
+def block(X: np.ndarray, extra: bool = False, scale=None, censored=None, seed: int = 0,
+          min_measured: float | None = None) -> np.ndarray:
     """One view prepared as E15 prepares it: rows outside its coverage NaN, median fill, z-score.
 
     Coverage: a table view covers a gene with at least half its columns measured; an extra view a
@@ -274,7 +284,12 @@ def block(X: np.ndarray, extra: bool = False, scale=None, censored=None, seed: i
     X = np.asarray(X, float)
     if censored is not None and np.any(censored):
         X = censored_fill(X, censored, seed)
-    cover = ~np.isnan(X).any(axis=1) if extra else (~np.isnan(X)).mean(axis=1) >= 0.5
+    want = MIN_MEASURED if min_measured is None else float(min_measured)
+    # at 0 a gene is kept if it was measured even once; the holes are then median filled below,
+    # so a low setting trades invented values for coverage and the sweep says which costs more
+    cover = (~np.isnan(X).any(axis=1) if extra
+             else ((~np.isnan(X)).mean(axis=1) >= want if want > 0
+                   else (~np.isnan(X)).any(axis=1)))
     Xc = X[cover].copy()
     if not extra:
         med = np.nanmedian(Xc, axis=0) if len(Xc) else np.zeros(X.shape[1])
