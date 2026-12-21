@@ -142,6 +142,25 @@ def score_fold(X_tr, Y_tr, X_te, Y_te, alpha=10.0):
                 columns=len(sp), genes=int(w.sum()))
 
 
+def spiked(Y, frac, seed=0):
+    """The held-out answer itself, standardised and mixed with noise, as extra embedding axes.
+
+    This is the POSITIVE CONTROL of the panel. The arms are read against two anchors: the shuffled
+    arm, where nothing about the gene survives and the score is the bottom of the metric, and this
+    one, where the answer is handed to the learner and the score is the ceiling it can reach on
+    this data. `frac` is the share of the variance that is the answer, so 1.0 is pure leakage and
+    smaller values are a stated signal-to-noise level."""
+    rng = np.random.default_rng(seed)
+    Z = np.where(np.isfinite(Y), Y, np.nan)
+    mu = np.nanmean(Z, axis=0)
+    sd = np.nanstd(Z, axis=0)
+    mu = np.where(np.isfinite(mu), mu, 0.0)
+    sd = np.where(np.isfinite(sd) & (sd > 0), sd, 1.0)
+    Z = np.where(np.isfinite(Z), (Z - mu) / sd, 0.0)
+    f = float(np.clip(frac, 0.0, 1.0))
+    return np.sqrt(f) * Z + np.sqrt(1.0 - f) * rng.standard_normal(Z.shape)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", required=True)
@@ -151,6 +170,12 @@ def main() -> int:
     ap.add_argument("--rna-block", default="rna_centred")
     ap.add_argument("--rna-key", default="b")
     ap.add_argument("--alpha", type=float, default=10.0)
+    ap.add_argument("--spike", type=float, default=None,
+                    help="POSITIVE CONTROL: put the held-out answer back into the embedding, mixed "
+                         "with noise. 1.0 is the pure answer and marks the ceiling of the metric; "
+                         "a value between 0 and 1 is a known signal-to-noise level, so the same "
+                         "arm run at several values calibrates how the metric responds "
+                         "(Einar 2026-12-21).")
     a = ap.parse_args()
 
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -172,6 +197,8 @@ def main() -> int:
             E, _n = P.embedding(Dk, cfg or LB.CURRENT)
             E = np.nan_to_num(np.asarray(E, np.float64))
             Y = targets(D, units, hide, a.rna_block)
+            if a.spike is not None:
+                E = np.hstack([E, spiked(Y, a.spike, seed=k)])
             te = gfold == k
             got = score_fold(E[~te], Y[~te], E[te], Y[te], alpha=a.alpha)
             if got is None:

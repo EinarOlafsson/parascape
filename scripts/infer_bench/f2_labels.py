@@ -174,6 +174,24 @@ def one_label(E, y, fam, folds, seed, learner="logistic"):
     return [g for g in got if g is not None] or None
 
 
+def spiked_label(y, frac, seed=0):
+    """The label itself as one-hot axes, mixed with noise: the ceiling arm of panel B.
+
+    The shuffled arm says what the metric reads when nothing about the gene survives; this says
+    what it reads when the answer is handed over. Every other arm is read between the two, which
+    is what makes the dynamic range of a metric visible rather than assumed (Einar 2026-12-21).
+    A gene with no label gets noise, so the spike never invents a class."""
+    rng = np.random.default_rng(seed)
+    y = np.asarray(y, object)
+    classes = [c for c in pd.unique(y) if c is not None and c == c]
+    Z = np.zeros((len(y), max(1, len(classes))), float)
+    for j, c in enumerate(classes):
+        Z[:, j] = (y == c).astype(float)
+    Z = (Z - Z.mean(0)) / np.where(Z.std(0) > 0, Z.std(0), 1.0)
+    f = float(np.clip(frac, 0.0, 1.0))
+    return np.sqrt(f) * Z + np.sqrt(1.0 - f) * rng.standard_normal(Z.shape)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", required=True)
@@ -183,6 +201,10 @@ def main() -> int:
     ap.add_argument("--settings", nargs="*", default=[""])
     ap.add_argument("--tag", default="labels")
     ap.add_argument("--labels", nargs="*", default=MEASURED_LABELS)
+    ap.add_argument("--spike", type=float, default=None,
+                    help="POSITIVE CONTROL: put the label itself back into the embedding as "
+                         "one-hot axes, mixed with noise. 1.0 is pure leakage and marks the "
+                         "ceiling of the metric on this data (Einar 2026-12-21).")
     ap.add_argument("--learner", default="logistic",
                     help="centroid, knn, logistic, forest, boosting, or clusters:<k>")
     a = ap.parse_args()
@@ -199,9 +221,10 @@ def main() -> int:
                 print(f"   (no label {lab!r} in this corpus)", flush=True)
                 continue
             y = D["labels"][lab][0]
+            Ek = E if a.spike is None else np.hstack([E, spiked_label(y, a.spike)])
             # one value per fold: the fold is held out, so each is an independent estimate
             # one cross-validation, five values: one per held-out fold
-            got = one_label(E, y, D["fam"], a.folds, a.seed, learner=a.learner)
+            got = one_label(Ek, y, D["fam"], a.folds, a.seed, learner=a.learner)
             for f, one in enumerate(got or []):
                 auprc, chance, n, k = one
                 rows.append(dict(setting=name, label=lab, fold=f, auprc=auprc, chance=chance,
