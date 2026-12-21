@@ -323,6 +323,11 @@ def build_inputs(ctx: "IB.BenchmarkContext", log=print) -> dict:
          "blocks": {k: b.astype(np.float32) for k, b in blocks.items()}, "members": members, "labels": labels,
          "ortho": ortho, "product": ctx.nodes["product"].astype(str).to_numpy() if "product" in ctx.nodes else None,
          "curated_weights": ctx.weights(), "rna_columns": {k: list(ctx.reps[k][0].columns) for k in rep_name},
+         # which RUNS each RNA column is the mean of, so every per-run check (strain, species,
+         # mycoplasma, stage, knockout, duplicates) can be carried to the column it describes
+         "column_runs": ({str(i): str(v) for i, v in ctx.cond["run_accessions"].items()}
+                         if getattr(ctx, "cond", None) is not None
+                         and "run_accessions" in ctx.cond.columns else {}),
          "block_columns": {**columns,
                            **{nm: [str(c) for c in ctx.reps[k][0].columns] for k, nm in rep_name.items()}},
          "left_out_circular": sorted(ctx.drop)}

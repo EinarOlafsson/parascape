@@ -158,7 +158,11 @@ def condition_means(M: pd.DataFrame, R: pd.DataFrame) -> tuple:
     cols, rows = [], []
     for (s, c), g in R.groupby(["study", "condition"], sort=False):
         cols.append(M[list(g.index)].mean(axis=1).rename(f"{s}|{c}"))
-        rows.append({"column": f"{s}|{c}", "study": s, "condition": c, "runs": len(g)})
+        # the RUNS, not only how many: without them nothing downstream can say which samples a
+        # column is made of, so no per-run check (strain, species, mycoplasma, stage, duplicates)
+        # can ever be carried to the column it belongs to (Einar 2026-12-21)
+        rows.append({"column": f"{s}|{c}", "study": s, "condition": c, "runs": len(g),
+                     "run_accessions": ";".join(str(x) for x in g["run"])})
     return pd.concat(cols, axis=1), pd.DataFrame(rows).set_index("column")
 
 
