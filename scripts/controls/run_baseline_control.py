@@ -82,8 +82,8 @@ def score(part, idx, pos_packed, neg_packed):
 
     for lv, np_ in neg_packed.items():
         m = np.isin(p, np_)
-        out["neg%d_n" % lv] = int(m.sum())
-        out["neg%d_fdr" % lv] = (float(same[m].mean()) / base) if m.any() else np.nan
+        out["neg%s_n" % lv] = int(m.sum())
+        out["neg%s_fdr" % lv] = (float(same[m].mean()) / base) if m.any() else np.nan
     return out
 
 

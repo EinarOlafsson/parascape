@@ -39,9 +39,12 @@ FOLDS = 5
 
 #: the knobs, each swept from the baseline. The first value of each is the baseline value.
 GRID = {
-    "components": ["all", 258, 105, 66, 500],
+    # The shipped resolution sits far below every optimum found on planted modules, so the grid
+    # runs up three orders of magnitude from it rather than around it (synthetic validation,
+    # 2026-12-21).
+    "resolution": [0.005, 0.02, 0.05, 0.1, 0.2, 0.4, 0.8],
     "knn": [15, 5, 10, 30, 50],
-    "resolution": [0.005, 0.002, 0.01, 0.02, 0.05],
+    "components": ["all", 258, 105, 500],
     "consensus": [5, 1, 10],
     "method": ["leiden_cpm", "leiden", "louvain"],
 }
@@ -110,9 +113,16 @@ def main() -> int:
                                  largest_share=100.0 * sizes.max() / sizes.sum(), **got))
             df = pd.DataFrame(rows)
             df.to_csv(a.out, mode="a", header=not os.path.exists(a.out), index=False)
-            print("%-22s %4d clusters, largest %5.1f %%  sens %5.2f  fdr3 %4.2f  fdr4 %4.2f  %3.0f s"
+            # Enrichment divides by a chance rate that moves with granularity, so it rewards
+            # many tiny clusters. Recovery and precision are reported instead, and F1 balances
+            # them (spike dose series, 2026-12-21).
+            rec = df["sensitivity"] * df["baseline"]
+            prec = 100.0 * df["sensitivity"] * df["known"] / df["pairs"]
+            f1 = 2 * prec * rec / (prec + rec)
+            print("%-22s %4d clusters, largest %5.1f %%  recovered %5.1f %%  prec %5.2f %%  "
+                  "F1 %5.2f  fdr3 %4.2f  %3.0f s"
                   % (setting, len(sizes), 100.0 * sizes.max() / sizes.sum(),
-                     df["sensitivity"].mean(), df["neg3_fdr"].mean(), df["neg4_fdr"].mean(),
+                     rec.mean(), prec.mean(), f1.mean(), df["neg3_fdr"].mean(),
                      time.time() - t0), flush=True)
     print("done -> %s" % a.out, flush=True)
     return 0
