@@ -43,9 +43,72 @@ MIN_PER_CLASS = 8          # a class needs enough genes to appear in every fold
 MIN_CLASSES = 2
 
 
-def one_label(E, y, fam, folds, seed):
+#: Einar 2026-12-20: the learner and the cluster count are panels of figure 2, so they have to be
+#: measurable the same way every other level is, on the same folds and the same labels.
+LEARNERS = ("centroid", "knn", "logistic", "forest", "boosting")
+
+
+class _NearestCentroid:
+    """The class whose mean a gene is closest to. sklearn NearestCentroid gives no probabilities
+    and average precision needs an ORDER, so the softmax of the negative distance stands in for
+    one. It is a monotone function of the distance, so it changes no ranking."""
+
+    def fit(self, X, y):
+        self.classes_ = np.unique(y)
+        self.C_ = np.vstack([np.asarray(X)[y == c].mean(axis=0) for c in self.classes_])
+        return self
+
+    def predict_proba(self, X):
+        d = ((np.asarray(X)[:, None, :] - self.C_[None, :, :]) ** 2).sum(axis=2) ** 0.5
+        z = -d / (np.median(d) + 1e-9)
+        z -= z.max(axis=1, keepdims=True)
+        e = np.exp(z)
+        return e / e.sum(axis=1, keepdims=True)
+
+
+def _model(kind):
+    """One classifier, named the way the figure names it."""
+    if kind == "logistic":
+        from sklearn.linear_model import LogisticRegression
+        return LogisticRegression(max_iter=2000, C=1.0)
+    if kind == "knn":
+        from sklearn.neighbors import KNeighborsClassifier
+        return KNeighborsClassifier(n_neighbors=15, weights="distance")
+    if kind == "centroid":
+        return _NearestCentroid()
+    if kind == "forest":
+        from sklearn.ensemble import RandomForestClassifier
+        return RandomForestClassifier(n_estimators=300, n_jobs=1, random_state=0)
+    if kind == "boosting":
+        from sklearn.ensemble import HistGradientBoostingClassifier
+        return HistGradientBoostingClassifier(max_iter=200, random_state=0)
+    if str(kind).startswith("clusters:"):
+        return kind
+    raise SystemExit("unknown learner %r; choose one of %s or clusters:<k>"
+                     % (kind, ", ".join(LEARNERS)))
+
+
+def _cluster_proba(X_train, y_train, X_test, classes, k, seed):
+    """Predict a gene label from the genes that share its cluster.
+
+    The clustering is unsupervised and fitted on the TRAINING genes only, so a test gene is placed
+    in a cluster without its label ever being seen. The probability of a class is the share of the
+    training genes of that cluster carrying it, with the overall share as the fallback for a
+    cluster that holds no training gene."""
+    from sklearn.cluster import KMeans
+    km = KMeans(n_clusters=int(k), n_init=4, random_state=seed).fit(X_train)
+    lab = km.labels_
+    base = {c: float((y_train == c).mean()) for c in classes}
+    share = {}
+    for cl in range(int(k)):
+        m = lab == cl
+        share[cl] = {c: (float((y_train[m] == c).mean()) if m.any() else base[c]) for c in classes}
+    hit = km.predict(X_test)
+    return np.array([[share[int(h)][c] for c in classes] for h in hit])
+
+
+def one_label(E, y, fam, folds, seed, learner="logistic"):
     """Weighted mean average precision over the classes of one label, and its chance level."""
-    from sklearn.linear_model import LogisticRegression
     from sklearn.metrics import average_precision_score
     from sklearn.preprocessing import StandardScaler
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -66,7 +129,16 @@ def one_label(E, y, fam, folds, seed):
         if test.all() or not test.any():
             continue
         sc = StandardScaler().fit(X[~test])
-        model = LogisticRegression(max_iter=2000, C=1.0)
+        if str(learner).startswith("clusters:"):
+            try:
+                p = _cluster_proba(sc.transform(X[~test]), yk[~test], sc.transform(X[test]),
+                                   classes, learner.split(":", 1)[1], seed)
+            except Exception:
+                continue
+            for i, c in enumerate(classes):
+                proba[c][test] = p[:, i]
+            continue
+        model = _model(learner)
         try:
             model.fit(sc.transform(X[~test]), yk[~test])
         except Exception:
@@ -101,6 +173,8 @@ def main() -> int:
     ap.add_argument("--settings", nargs="*", default=[""])
     ap.add_argument("--tag", default="labels")
     ap.add_argument("--labels", nargs="*", default=MEASURED_LABELS)
+    ap.add_argument("--learner", default="logistic",
+                    help="centroid, knn, logistic, forest, boosting, or clusters:<k>")
     a = ap.parse_args()
     import f2_pairs as P
     from parascape import label_benchmark as LB
@@ -117,7 +191,7 @@ def main() -> int:
             y = D["labels"][lab][0]
             # one value per fold: the fold is held out, so each is an independent estimate
             for f in range(a.folds):
-                got = one_label(E, y, D["fam"], a.folds, a.seed * 100 + f)
+                got = one_label(E, y, D["fam"], a.folds, a.seed * 100 + f, learner=a.learner)
                 if got is None:
                     continue
                 auprc, chance, n, k = got
