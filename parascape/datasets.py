@@ -188,19 +188,21 @@ GSE245775_COLUMNS = tuple(
 )
 
 
-# GSE99395: parasites profiled outside and inside the host cell. Neither arm is labelled a
-# control by the submitters, so no reference is recorded.
+# GSE99395: parasites profiled outside and inside the host cell. The paper (PMID 29228904) plots
+# "Log2FC (Extracellular/Intracellular)" throughout, so intracellular is the denominator.
 GSE99395_DESIGN = tuple(
     (f"{assay}99395_{context}_r{rep}", RIBO_MEASURE[assay],
      {"extracellular": "extracellular parasites",
-      "intracellular": "intracellular parasites"}[context], "not stated", _repeat(rep))
+      "intracellular": "intracellular parasites"}[context],
+     "reference" if context == "intracellular" else "treatment", _repeat(rep))
     for assay in ("rpf", "rna", "te")
     for context in ("extracellular", "intracellular")
     for rep in (1, 2)
 )
 
-# GSE129869: the same parasite in a confluent and a subconfluent host monolayer. The submitters
-# name the two host contexts and call neither the control.
+# GSE129869: the same parasite in a confluent (quiescent) and a subconfluent (proliferative) host
+# monolayer. CHECKED in the paper (PMID 31167946), which says "using EITHER proliferative OR
+# quiescent host cell" and designates no baseline. Confirmed absent, not merely unexamined.
 GSE129869_DESIGN = tuple(
     (f"{assay}129869_{context}_r{rep}", RIBO_MEASURE[assay],
      {"confluent": "confluent host monolayer",
@@ -210,13 +212,13 @@ GSE129869_DESIGN = tuple(
     for rep in (1, 2, 3)
 )
 
-# GSE19092: a thymidine block released into a 12-hour time course. The submitters label the
-# asynchronous and blocked cultures by what was done to them, not as a control arm.
+# GSE19092: a thymidine block released into a 12-hour time course. Walker et al. (PMID 20865045)
+# twice call the asynchronous population "the asynchronous control", so it is a stated reference.
 GSE19092_DESIGN = tuple(
     (f"cellcycle19092_{condition}_r{rep}", "transcript abundance",
      {"async": "asynchronous culture",
       "blocked": "thymidine-blocked culture"}.get(condition, f"{condition[:-1]} h after release"),
-     "not stated", _repeat(rep))
+     "reference" if condition == "async" else "treatment", _repeat(rep))
     for condition in ("async", "blocked", *(f"{hour}h" for hour in range(1, 13)))
     for rep in (1, 2)
 )
@@ -270,8 +272,10 @@ PROTEOME_TOTAL_DESIGN = tuple(
      "untreated against induced, 48h", "single arm", "single"),
 )
 
-# gse108740: tachyzoites and tissue cysts harvested at several days. The three expr_ columns are
-# summaries the project computed across those samples, not arms of the design.
+# gse108740: tachyzoites and tissue cysts harvested at several days. The paper (PMID 30728393)
+# compares the other stages against tachyzoites ("EES1 versus tachyzoites"), so the tachyzoite
+# samples are the reference. The three expr_ columns are summaries the project computed across
+# those samples, not arms of the design.
 GSE108740_DESIGN = (
     ("expr_tachy", "mean transcript abundance", "tachyzoite samples", "single arm", "single"),
     ("expr_cyst", "mean transcript abundance", "tissue cyst samples", "single arm", "single"),
@@ -280,7 +284,8 @@ GSE108740_DESIGN = (
     (col, "transcript abundance",
      {"Tachyzoites": "tachyzoites", "Tissue": "tissue cysts", "Day3": "tissue cysts, day 3",
       "Day5": "tissue cysts, day 5", "Day7": "tissue cysts, day 7"}[col.split("_")[1]],
-     "not stated", f"sample {col.split('_')[-2]}")
+     "reference" if col.split("_")[1] == "Tachyzoites" else "treatment",
+     f"sample {col.split('_')[-2]}")
     for col in GSE108740_COLUMNS if col.startswith("rna108740_")
 )
 
@@ -295,7 +300,9 @@ INVIVO_BRAIN_COLUMNS = (
     "invivo_BZ_120DPI_3",
 )
 # invivo_brain_transcriptome: cultured tachyzoites and infected mouse brain at several times.
-# The submitters name the sources and call none of them a control.
+# The paper (PMID 31726967) states TWO baselines, and a multi-contrast design really does have
+# two: chronic values are reported "relative to tachyzoite and acute whole brain sample", and the
+# late-chronic series as "log2 fold change at 90 DPI and 120 DPI relative to 28 DPI".
 INVIVO_BRAIN_DESIGN = tuple(
     (col, "transcript abundance",
      {"TZ": "cultured tachyzoites", "WholeBrain_Acute": "whole brain, acute infection",
@@ -303,7 +310,8 @@ INVIVO_BRAIN_DESIGN = tuple(
       "BZ_28DPI": "purified bradyzoites, 28 days after infection",
       "BZ_90DPI": "purified bradyzoites, 90 days after infection",
       "BZ_120DPI": "purified bradyzoites, 120 days after infection"}[col[len("invivo_"):].rsplit("_", 1)[0]],
-     "not stated", _repeat(col.rsplit("_", 1)[1]))
+     "reference" if col[len("invivo_"):].rsplit("_", 1)[0] in ("TZ", "BZ_28DPI") else "treatment",
+     _repeat(col.rsplit("_", 1)[1]))
     for col in INVIVO_BRAIN_COLUMNS
 )
 
@@ -311,18 +319,21 @@ INVIVO_BRAIN_DESIGN = tuple(
 
 # hosttx_effectors: a pooled knockout screen read out by single-cell RNA-seq. Every column is a
 # SUMMARY of the knockout-against-control contrast, not an arm of it, so each is a single arm.
+# The paper (PMID 37827122) compares against sg(UPRT) - a guide cutting the non-essential UPRT
+# gene - not against a non-targeting guide. The difference matters: an sg(UPRT) control carries
+# the cutting itself, so the contrast is to a CUT cell, not to an unperturbed one.
 HOSTTX_DESIGN = (
     ("hosttx_T2", "Hotelling T squared on the host response",
-     "effector knockout against non-targeting control", "single arm", "single"),
+     "effector knockout against the sg(UPRT) control", "single arm", "single"),
     ("hosttx_padj", "adjusted p value of the host response",
-     "effector knockout against non-targeting control", "single arm", "single"),
+     "effector knockout against the sg(UPRT) control", "single arm", "single"),
     ("hosttx_signature_norm", "size of the host response",
-     "effector knockout against non-targeting control", "single arm", "single"),
+     "effector knockout against the sg(UPRT) control", "single arm", "single"),
     ("hosttx_signature_n_de", "host genes changed",
-     "effector knockout against non-targeting control", "single arm", "single"),
+     "effector knockout against the sg(UPRT) control", "single arm", "single"),
 ) + tuple(
     (f"hosttx_signature_pc{i:02d}", f"host response, component {i}",
-     "effector knockout against non-targeting control", "single arm", "single")
+     "effector knockout against the sg(UPRT) control", "single arm", "single")
     for i in range(1, 21)
 )
 
@@ -390,20 +401,27 @@ RIP_MERIP_DESIGN = tuple(
                 "rip_PRJNA873055_ROCY1_ROCY1", "rip_PRJNA926983_HA_BFD2_stress")
 )
 
-# lopit_tgon: a spatial assignment of the steady-state tachyzoite proteome, with no second arm.
+# lopit_tgon: a spatial assignment with no second arm. The paper (PMID 33053376) applied
+# hyperLOPIT to EXTRACELLULAR tachyzoites, "the parasite form that is primed for host-cell
+# invasion", and the shipped assignment is the combination of THREE independent experiments
+# (3,832 proteins measured across all three), not a single run.
 LOPIT_TGON_DESIGN = tuple(
-    (col, "subcellular compartment assignment", "steady-state tachyzoite", "single arm", "single")
+    (col, "subcellular compartment assignment", "extracellular tachyzoites", "single arm",
+     "three independent experiments, combined")
     for col in ("compartment", "compartment_best", "compartment_source", "lopit_map",
                 "lopit_mcmc", "lopit_prob_map", "lopit_prob_mcmc", "lopit_methods_agree",
                 "lopit_confident", "lopit_unified")
 )
 
-# gse168465: parasites differentiating in primary brain cells. The base mean is an abundance and
-# the lfc is a contrast the submitters computed, so only the lfc is a single arm.
+# gse168465: parasites differentiating in primary brain cells. The paper (PMID 34610266) says
+# "reads assigned to the parasite genome were compared to purified tachyzoite-derived sequencing
+# reads", so the denominator of every lfc is purified tachyzoites - a reference arm that is NOT a
+# column of this corpus. The base mean is an abundance and only the lfc is a contrast.
 GSE168465_DESIGN = tuple(
     (f"brain168465_{day}_{measure}",
      "mean transcript abundance" if measure == "base_mean" else "log2 fold change",
-     f"{day[:-1]} days in primary brain cells",
+     (f"{day[:-1]} days in primary brain cells" if measure == "base_mean"
+      else f"{day[:-1]} days in primary brain cells, against purified tachyzoites"),
      "not stated" if measure == "base_mean" else "single arm", "single")
     for day in ("1d", "2d", "4d", "7d", "14d")
     for measure in ("base_mean", "lfc")
