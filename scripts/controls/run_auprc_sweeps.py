@@ -65,7 +65,32 @@ ARMS = {
           ("MS planted, MS large, MS pairs", BASE, "ms_plant_large|ms"),
           ("MS planted, MS small, MS pairs", BASE, "ms_plant_small|ms"),
           ("MS pairs, nothing planted", BASE, "|ms")],
-    "E": [("none (kept)", BASE + " && prep:straight"),
+    # D, rebuilt 2026-12-22: Einar refused a weighting panel that could not move. The question
+    # underneath it is what each KIND of data carries, so the panel is now one arm per category,
+    # scored on the same pairs, and drawn as an UpSet: the bar is the area, the dots say which
+    # categories the arm was built from.
+    "D": [("all data (kept)", BASE),
+          ("only:RNA-seq", BASE, "only:rna"),
+          ("only:sequence / structure", BASE, "only:sequence / structure"),
+          ("only:ribosome profiling", BASE, "only:ribosome profiling"),
+          ("only:MS abundance", BASE, "only:MS abundance"),
+          ("only:CRISPR fitness screens", BASE, "only:CRISPR fitness screens"),
+          ("only:conservation", BASE, "only:conservation"),
+          ("only:chromatin", BASE, "only:chromatin"),
+          ("only:PTM", BASE, "only:PTM"),
+          ("MS planted, MS large, MS pairs", BASE, "ms_plant_large|ms"),
+          ("MS planted, MS small, MS pairs", BASE, "ms_plant_small|ms")],
+    "E": [("median centred (kept)", BASE + " && prep:straight"),
+          ("raw columns", "cols:dedup95 && all combined | RNA no correction && pcs:all "
+                          "&& prep:straight"),
+          ("raw, z-scored", "cols:dedup95 && all combined | RNA no correction && pcs:all "
+                            "&& prep:unit"),
+          ("against control", "cols:dedup95 && all combined | RNA vs control && pcs:all "
+                              "&& prep:straight"),
+          ("against control, z-scored", "cols:dedup95 && all combined | RNA vs control "
+                                        "&& pcs:all && prep:unit"),
+          ("median centred, z-scored", BASE + " && prep:unit")],
+    "E_OLD": [("none (kept)", BASE + " && prep:straight"),
           ("z-score", BASE + " && prep:unit"),
           ("whitened", BASE + " && prep:whitened"),
           ("ranked in study", BASE + " && rank:rank"),
@@ -74,7 +99,10 @@ ARMS = {
                        "conditions && pcs:all"),
           ("quantile in study", "cols:dedup95 && all combined | RNA quantile normalised within "
                                 "each study && pcs:all")],
-    "F": [("all 1,133 (kept)", BASE),
+    "F": [("99 %, whitened", "cols:dedup95 && all combined | RNA centred && pcs:313"),
+          ("99 %, not whitened", "cols:dedup95 && all combined | RNA centred && pcs:313nw"),
+          ("no reduction (kept)", BASE)],
+    "F_OLD": [("all 1,133 (kept)", BASE),
           ("313 (99 % of variance)", "cols:dedup95 && all combined | RNA centred && pcs:313nw"),
           ("100", "cols:dedup95 && all combined | RNA centred && pcs:100nw"),
           ("20", "cols:dedup95 && all combined | RNA centred && pcs:20nw")],
@@ -189,6 +217,16 @@ def ms_covered(D, scored):
 def embed(P, D, cfg, extra=None, pos=None):
     """The embedding of one arm, after whatever that arm does to the corpus or to the result."""
     extra = (extra or "").split("|")[0] or None
+    if extra and extra.startswith("only:"):
+        from parascape import label_benchmark as LB
+        want = extra[5:]
+        names = [n for n in LB.config_blocks(D, "all combined | RNA centred")
+                 if n not in P.INTERACTION_BLOCKS
+                 and (n.startswith("rna_") if want == "rna" else n.split(":")[0] == want)]
+        if not names:
+            raise SystemExit("no blocks for category %r" % want)
+        E = P.reduced(D, names, "all")
+        return np.nan_to_num(np.asarray(E, np.float64))
     if extra in ("ms_plant_large", "ms_plant_small"):
         D = plant_in_ms(D, pos)
         D = with_block_weight(D, MS_BLOCK,
