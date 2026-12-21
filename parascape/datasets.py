@@ -337,22 +337,40 @@ HOSTTX_DESIGN = (
     for i in range(1, 21)
 )
 
-# gse200962: GEO carries no design table, so the condition is the submitters own sample tokens,
-# reused verbatim and not interpreted: passage and pH as they wrote them. Samples sharing those
-# tokens are repeats of each other; no arm is called a control.
+# gse200962: the column names are the submitters' RAW FILE names, which are not the design. The
+# design comes from the GEO sample titles (GSE200962_family.soft, `!Sample_title`) read together
+# with the paper (Naumov et al. 2022, Microbiol Spectr 10:e00702-22, which cites GSE200962 by
+# name). Decoded: `p2` is the TgCycP2-AID line, `p5` the TgCyc5-AID line, `7th_gt` the untagged
+# ME49dKu80dhxgprt AtTIR1 parent; `wo` is WITHOUT auxin and `w` is WITH auxin; `ph7_4` is the
+# tachyzoite condition (pH 7.4, 5 % CO2) and `ph8_2` the alkaline bradyzoite condition (pH 8.2,
+# ambient CO2). Methods: "we fit a model with three factors: strain, growth conditions (pH), and
+# factor expression (+/- auxin)", so WITHIN a line and pH the no-auxin culture is the reference
+# arm. (The `cell type` characteristic in GEO contradicts the sample titles for four samples -
+# KK7, KK8, KK17 say the opposite stage - so the titles and the pH token are used, not it.)
+_GSE200962_SAMPLES = (
+    # raw-file token,                 line,             stage,        auxin, repeat
+    ("kk5_p2wo_ph7_4_s6",             "TgCycP2-AID",    "tachyzoite", False, 1),
+    ("kk6_p2wo_ph7_4_s19",            "TgCycP2-AID",    "tachyzoite", False, 2),
+    ("kk7_p2w_ph7_4_s14",             "TgCycP2-AID",    "tachyzoite", True,  1),
+    ("kk8_p2w_ph7_4_s23",             "TgCycP2-AID",    "tachyzoite", True,  2),
+    ("kk17_p2wo_ph8_2_s5",            "TgCycP2-AID",    "bradyzoite", False, 1),
+    ("kk18_p2wo_ph8_2_s1",            "TgCycP2-AID",    "bradyzoite", False, 2),
+    ("kk19_p2w_ph8_2_s22",            "TgCycP2-AID",    "bradyzoite", True,  1),
+    ("kk20_p2w_ph8_2_s16",            "TgCycP2-AID",    "bradyzoite", True,  2),
+    ("kk21_p5wo_ph8_2_s13",           "TgCyc5-AID",     "bradyzoite", False, 1),
+    ("kk22_p5wo_ph8_2_s15",           "TgCyc5-AID",     "bradyzoite", False, 2),
+    ("kk23_p5w_ph8_2_s12",            "TgCyc5-AID",     "bradyzoite", True,  1),
+    ("kk24_p5w_ph8_2_s11",            "TgCyc5-AID",     "bradyzoite", True,  2),
+    ("7th_gt_20_kk27_kim_s14_l001",   "untagged parent", "tachyzoite", False, 1),
+    ("7th_gt_22_kk29_kim_s15_l001",   "untagged parent", "tachyzoite", True,  1),
+    ("7th_gt_2_kk31_kim_s1_l001",     "untagged parent", "bradyzoite", True,  1),
+    ("7th_gt_4_kk32_kim_s2_l001",     "untagged parent", "bradyzoite", True,  2),
+)
 GSE200962_DESIGN = tuple(
     (f"restriction200962_{name}", "transcript abundance",
-     ("growth-rate sample, " + name.split("_")[2]) if name.startswith("7th_gt")
-     else f"passage {name.split('_')[1]}, pH {name.split('_')[2][2:]}.{name.split('_')[3]}",
-     "not stated", f"sample {name.split('_')[0]}")
-    for name in (
-        "7th_gt_2_kk31_kim_s1_l001", "7th_gt_20_kk27_kim_s14_l001",
-        "7th_gt_22_kk29_kim_s15_l001", "7th_gt_4_kk32_kim_s2_l001",
-        "kk17_p2wo_ph8_2_s5", "kk18_p2wo_ph8_2_s1", "kk19_p2w_ph8_2_s22",
-        "kk20_p2w_ph8_2_s16", "kk21_p5wo_ph8_2_s13", "kk22_p5wo_ph8_2_s15",
-        "kk23_p5w_ph8_2_s12", "kk24_p5w_ph8_2_s11", "kk5_p2wo_ph7_4_s6",
-        "kk6_p2wo_ph7_4_s19", "kk7_p2w_ph7_4_s14", "kk8_p2w_ph7_4_s23",
-    )
+     f"{line} {stage}, {'auxin' if auxin else 'no auxin'}",
+     "treatment" if auxin else "reference", _repeat(rep))
+    for name, line, stage, auxin, rep in _GSE200962_SAMPLES
 )
 
 # gse168155: an untreated culture the submitters label ut, against auxin at three times.
@@ -391,6 +409,12 @@ OOCYST_ITRAQ_DESIGN = tuple(
 
 # rip_merip_enrichment: each column is already an immunoprecipitation measured against its own
 # input, so it is a single arm. The condition is the target and sample the submitters named.
+# The three PRJNA1250472 columns are CHECKED against the paper (Zheng et al. 2025, Infect Dis
+# Poverty 14:87, GSE294543 = PRJNA1250472): RNA was split so that "one was used as the input RNA
+# control for" the m5C MeRIP, and "matched input samples served as controls", which is exactly the
+# denominator used here. The three strains are compared pairwise (RH vs ME49, RH vs VEG, ME49 vs
+# VEG) with NO strain designated as the baseline, so none of the three is a reference arm; each
+# genotype has three biological replicates, which this re-quantification collapses into one column.
 RIP_MERIP_DESIGN = tuple(
     (col, "enrichment over input", " ".join(col.split("_")[2:]), "single arm", "single")
     for col in ("rip_PRJNA1017398_eIF4E1_eIF4E1", "rip_PRJNA1017398_eIF4E2_eIF4E2",
