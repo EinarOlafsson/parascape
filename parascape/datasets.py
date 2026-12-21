@@ -57,6 +57,22 @@ class Dataset:
     url: str | None = None       # direct download, where one exists
     path: str | None = None      # where it lands under toxoplasma_projects/
     derived_from: tuple = ()     # node columns this was COMPUTED from, if it is a derivation
+    # What each column MEASURED, whether the depositor called it the reference arm, and which
+    # repeat of that condition it is: a tuple of (column, measure, condition, role, repeat).
+    # `measure` is the quantity held, which a dataset shipping several assays of one condition
+    # needs ("ribosome footprints", "transcript abundance", "translation efficiency"), because two
+    # assays of the same biological condition are NOT repeats of each other. `role` is one of
+    # ROLES; `repeat` is the depositor own label for the repeat ("biological 1", "technical 2") or
+    # "single" where the condition was measured once. A column absent from `design` is reported
+    # as "not stated", never guessed: Einar 2026-12-21 asked for the depositor own words, so that a
+    # weighting can see how much of the corpus has no declared reference instead of being handed an
+    # inference dressed up as a fact.
+    #
+    # Repeats matter as much as the condition does (Einar 2026-12-21): two repeats of one condition
+    # are one measurement observed twice, not two independent columns, and anything that weights the
+    # corpus has to be able to tell the difference. Columns of one dataset sharing a measure AND a
+    # condition are repeats of each other, which `repeats_of` reads back.
+    design: tuple = ()
     note: str = ""
     # GEO deposits whose processed tables sit under each SAMPLE rather than under the series: the
     # suffix that names them. Declared rather than inferred, because "fetch every per-sample file"
@@ -115,6 +131,21 @@ GSE168465_COLUMNS = tuple(
     for day in ("1d", "2d", "4d", "7d", "14d")
     for measure in ("base_mean", "lfc")
 )
+
+# ---------------------------------------------------------------------------------------------
+# Designs: what each column measured, under which condition, which arm the DEPOSITOR called the
+# reference, and which repeat it is (Einar 2026-12-21). A role is recorded only where the
+# depositor labelled the arm -- parental, wild type, untreated, mock. Where nobody said, the role
+# is "not stated" and stays that way: a guess here would be invisible once it reached a weighting.
+RIBO_MEASURE = {"rpf": "ribosome footprints", "rna": "transcript abundance",
+                "te": "translation efficiency"}
+
+
+def _repeat(n):
+    """The depositor own repeat label, as a biological repeat."""
+    return f"biological {n}"
+
+
 GSE99395_COLUMNS = tuple(
     f"{assay}99395_{context}_r{rep}"
     for assay in ("rpf", "rna", "te")
@@ -155,6 +186,104 @@ GSE245775_COLUMNS = tuple(
     for context in ("parent_tachy", "parent_prebrady", "eif12ko_tachy", "eif12ko_prebrady")
     for rep in (1, 2, 3)
 )
+
+
+# GSE99395: parasites profiled outside and inside the host cell. Neither arm is labelled a
+# control by the submitters, so no reference is recorded.
+GSE99395_DESIGN = tuple(
+    (f"{assay}99395_{context}_r{rep}", RIBO_MEASURE[assay],
+     {"extracellular": "extracellular parasites",
+      "intracellular": "intracellular parasites"}[context], "not stated", _repeat(rep))
+    for assay in ("rpf", "rna", "te")
+    for context in ("extracellular", "intracellular")
+    for rep in (1, 2)
+)
+
+# GSE129869: the same parasite in a confluent and a subconfluent host monolayer. The submitters
+# name the two host contexts and call neither the control.
+GSE129869_DESIGN = tuple(
+    (f"{assay}129869_{context}_r{rep}", RIBO_MEASURE[assay],
+     {"confluent": "confluent host monolayer",
+      "subconfluent": "subconfluent host monolayer"}[context], "not stated", _repeat(rep))
+    for assay in ("rpf", "rna", "te")
+    for context in ("confluent", "subconfluent")
+    for rep in (1, 2, 3)
+)
+
+# GSE19092: a thymidine block released into a 12-hour time course. The submitters label the
+# asynchronous and blocked cultures by what was done to them, not as a control arm.
+GSE19092_DESIGN = tuple(
+    (f"cellcycle19092_{condition}_r{rep}", "transcript abundance",
+     {"async": "asynchronous culture",
+      "blocked": "thymidine-blocked culture"}.get(condition, f"{condition[:-1]} h after release"),
+     "not stated", _repeat(rep))
+    for condition in ("async", "blocked", *(f"{hour}h" for hour in range(1, 13)))
+    for rep in (1, 2)
+)
+
+# GSE245775: a two-factor design, the parental line against an eIF1.2 knockout, each as a
+# tachyzoite and after 48 hours in RPMI pH 8.3. The parental tachyzoite is the arm the submitters
+# label parental and unconverted, and it is the reference for both factors.
+GSE245775_DESIGN = tuple(
+    (f"{assay}245775_{context}_r{rep}", RIBO_MEASURE[assay],
+     {"parent_tachy": "parental line, tachyzoite",
+      "parent_prebrady": "parental line, pre-bradyzoite (48 h, RPMI pH 8.3)",
+      "eif12ko_tachy": "eIF1.2 knockout, tachyzoite",
+      "eif12ko_prebrady": "eIF1.2 knockout, pre-bradyzoite (48 h, RPMI pH 8.3)"}[context],
+     "reference" if context == "parent_tachy" else "treatment", _repeat(rep))
+    for assay in ("rpf", "rna", "te")
+    for context in ("parent_tachy", "parent_prebrady", "eif12ko_tachy", "eif12ko_prebrady")
+    for rep in (1, 2, 3)
+)
+
+
+# morc_depletion: three lines, each with the untreated culture the submitters label UT and the
+# degron induction they label IAA or Shield1. UT is a stated untreated arm, so it is the
+# reference for its own line.
+MORC_LINES = {"MORC": "MORC knockdown line", "MORC-KD-BFD1-KO": "MORC knockdown, BFD1 knockout",
+              "DD-BFD1-Ty": "DD-BFD1-Ty line"}
+MORC_TREAT = {"UT": "untreated", "IAA": "auxin", "Shield": "Shield-1"}
+MORC_DESIGN = tuple(
+    (f"morc_{line}_{treat}{rep}", "transcript abundance",
+     f"{MORC_LINES[line]}, {MORC_TREAT[treat]}",
+     "reference" if treat == "UT" else "treatment", _repeat(rep))
+    for line, treat in (("MORC", "UT"), ("MORC", "IAA"),
+                        ("MORC-KD-BFD1-KO", "UT"), ("MORC-KD-BFD1-KO", "IAA"),
+                        ("DD-BFD1-Ty", "UT"), ("DD-BFD1-Ty", "Shield"))
+    for rep in (1, 2, 3)
+)
+
+# proteome_total: an untreated arm the submitters label UT against three induction times. The
+# three fold-change columns are contrasts the submitters computed, not arms of the design.
+PROTEOME_TOTAL_DESIGN = tuple(
+    (f"proteome_log2_normalized_and_imputated_abundances_{arm}_R{rep}", "protein abundance",
+     "untreated" if arm == "UT" else f"induced, {arm.split('_')[1]}",
+     "reference" if arm == "UT" else "treatment", _repeat(rep))
+    for arm in ("UT", "T_24h", "T_32h", "T_48h")
+    for rep in (1, 2, 3)
+) + (
+    ("proteome_lfc_UT_Vs_T_24h_log2_fold_change", "log2 fold change",
+     "untreated against induced, 24h", "single arm", "single"),
+    ("proteome_lfc_UT_Vs_T_32h_log2_fold_change_1", "log2 fold change",
+     "untreated against induced, 32h", "single arm", "single"),
+    ("proteome_lfc_UT_Vs_T_48h_log2_fold_change_2", "log2 fold change",
+     "untreated against induced, 48h", "single arm", "single"),
+)
+
+# gse108740: tachyzoites and tissue cysts harvested at several days. The three expr_ columns are
+# summaries the project computed across those samples, not arms of the design.
+GSE108740_DESIGN = (
+    ("expr_tachy", "mean transcript abundance", "tachyzoite samples", "single arm", "single"),
+    ("expr_cyst", "mean transcript abundance", "tissue cyst samples", "single arm", "single"),
+    ("expr_max", "mean transcript abundance", "highest of either", "single arm", "single"),
+) + tuple(
+    (col, "transcript abundance",
+     {"Tachyzoites": "tachyzoites", "Tissue": "tissue cysts", "Day3": "tissue cysts, day 3",
+      "Day5": "tissue cysts, day 5", "Day7": "tissue cysts, day 7"}[col.split("_")[1]],
+     "not stated", f"sample {col.split('_')[-2]}")
+    for col in GSE108740_COLUMNS if col.startswith("rna108740_")
+)
+
 GSE25388_COLUMNS = ("fit_hyperlopit_unassigned_invivo_lib1",
                     "fit_hyperlopit_unassigned_invivo_lib2")
 INVIVO_BRAIN_COLUMNS = (
@@ -165,6 +294,20 @@ INVIVO_BRAIN_COLUMNS = (
     "invivo_BZ_90DPI_1", "invivo_BZ_90DPI_2", "invivo_BZ_120DPI_2",
     "invivo_BZ_120DPI_3",
 )
+# invivo_brain_transcriptome: cultured tachyzoites and infected mouse brain at several times.
+# The submitters name the sources and call none of them a control.
+INVIVO_BRAIN_DESIGN = tuple(
+    (col, "transcript abundance",
+     {"TZ": "cultured tachyzoites", "WholeBrain_Acute": "whole brain, acute infection",
+      "WholeBrain_Chronic": "whole brain, chronic infection",
+      "BZ_28DPI": "purified bradyzoites, 28 days after infection",
+      "BZ_90DPI": "purified bradyzoites, 90 days after infection",
+      "BZ_120DPI": "purified bradyzoites, 120 days after infection"}[col[len("invivo_"):].rsplit("_", 1)[0]],
+     "not stated", _repeat(col.rsplit("_", 1)[1]))
+    for col in INVIVO_BRAIN_COLUMNS
+)
+
+
 HOST_SIGNATURE_COLUMNS = tuple(f"hosttx_signature_pc{i:02d}" for i in range(1, 21)) + (
     "hosttx_signature_norm", "hosttx_signature_n_de")
 STRESS_COLUMNS = (
@@ -458,7 +601,7 @@ REGISTRY = [
     # ------------------------------------------------------------------ transcription
     Dataset("gse108740", "Stage transcriptome", "transcription", "RNAseq",
             "Tachyzoite, day 3/5/7, in vivo tissue cyst (12 columns)",
-            GSE108740_COLUMNS, "7,739 (95.1%)", accession="GSE108740",
+            GSE108740_COLUMNS, "7,739 (95.1%)", design=GSE108740_DESIGN, accession="GSE108740",
             url="https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE108740", pmid="30728393",
             citation="Ramakrishnan C et al., An experimental genetically attenuated live vaccine to prevent transmission of Toxoplasma gondii by cats. Sci Rep 2019",
             organism=organisms.TOXOPLASMA),
@@ -485,7 +628,8 @@ REGISTRY = [
                  "gene results enters this map. p-values remain evidence metadata, not features.", organism=organisms.TOXOPLASMA),
     Dataset("gse99395", "Intracellular/extracellular ribosome profiling", "translation",
             "Ribo-seq", "Ribosome footprints, matched RNA and relative translation efficiency",
-            GSE99395_COLUMNS, "measured at build time", pmid="29228904", accession="GSE99395",
+            GSE99395_COLUMNS, "measured at build time", design=GSE99395_DESIGN,
+            pmid="29228904", accession="GSE99395",
             citation="Hassan MA et al., Comparative ribosome profiling uncovers a dominant role "
                      "for translational control in Toxoplasma gondii. BMC Genomics 2017;18:961",
             url="https://ftp.ncbi.nlm.nih.gov/geo/series/GSE99nnn/GSE99395/suppl/"
@@ -493,7 +637,8 @@ REGISTRY = [
             path="datasets/toxoplasma_acquisition_2026_08_14/GSE99395_Raw_counts.txt.gz", organism=organisms.TOXOPLASMA),
     Dataset("gse129869", "Host-context parasite ribosome profiling", "translation", "Ribo-seq",
             "Parasite ribosome footprints, RNA and translation efficiency in two HFF states",
-            GSE129869_COLUMNS, "measured at build time", pmid="31167946", accession="GSE129869",
+            GSE129869_COLUMNS, "measured at build time", design=GSE129869_DESIGN,
+            pmid="31167946", accession="GSE129869",
             citation="Holmes MJ et al., Simultaneous Ribosome Profiling of Human Host Cells "
                      "Infected with Toxoplasma gondii. mSphere 2019;4:e00292-19",
             url="https://ftp.ncbi.nlm.nih.gov/geo/series/GSE129nnn/GSE129869/suppl/"
@@ -501,7 +646,8 @@ REGISTRY = [
             path="datasets/toxoplasma_acquisition_2026_08_14/GSE129869_RAW.tar", organism=organisms.TOXOPLASMA),
     Dataset("gse19092", "Synchronized tachyzoite cell-cycle transcriptome", "transcription",
             "microarray", "Two replicates across blocked, asynchronous and hourly release states",
-            GSE19092_COLUMNS, "measured at build time", pmid="20865045", accession="GSE19092",
+            GSE19092_COLUMNS, "measured at build time", design=GSE19092_DESIGN,
+            pmid="20865045", accession="GSE19092",
             citation="Behnke MS et al., Coordinated progression through two subtranscriptomes "
                      "underlies the tachyzoite cycle of Toxoplasma gondii. PLoS ONE 2010;5:e12354",
             url="https://ftp.ncbi.nlm.nih.gov/geo/series/GSE19nnn/GSE19092/matrix/"
@@ -547,7 +693,7 @@ REGISTRY = [
                  "in the summary workbook are not duplicated.", organism=organisms.TOXOPLASMA),
     Dataset("invivo_brain_transcriptome", "In vivo brain-stage transcriptome", "transcription",
             "RNAseq", "Tachyzoites, acute/chronic whole brain, and purified bradyzoites",
-            INVIVO_BRAIN_COLUMNS, "7,663 (94.1%)", pmid="31726967",
+            INVIVO_BRAIN_COLUMNS, "7,663 (94.1%)", design=INVIVO_BRAIN_DESIGN, pmid="31726967",
             citation="Garfoot AL et al., Proteomic and transcriptomic analyses of early and "
                      "late-chronic Toxoplasma gondii infection shows novel and stage specific "
                      "transcripts. BMC Genomics 2019;20:859",
@@ -567,7 +713,7 @@ REGISTRY = [
     Dataset("morc_depletion", "MORC depletion and BFD1 perturbation transcriptome",
             "transcription", "RNAseq",
             "MORC knockdown, BFD1 knockout and BFD1 stabilization series", MORC_COLUMNS,
-            "7,841 (96.3%)", accession="PXD058095",
+            "7,841 (96.3%)", design=MORC_DESIGN, accession="PXD058095",
             url="https://www.ebi.ac.uk/pride/archive/projects/PXD058095",
             path="toxo_stage_atlas/data/proteomics/"
                  "PXD058095_supp_DatasetEV1_MORC_RNAseq_counts_TPM.xlsx",
@@ -776,7 +922,8 @@ REGISTRY = [
             organism=organisms.TOXOPLASMA),
     Dataset("proteome_total", "AP2XII-1/AP2XI-2 perturbation total proteome", "translation",
             "proteomics", "Replicate abundance and log2 fold-change during pre-sexual conversion",
-            TOTAL_PROTEOME_COLUMNS, "3,005 (36.9%)", pmid="38093015",
+            TOTAL_PROTEOME_COLUMNS, "3,005 (36.9%)", design=PROTEOME_TOTAL_DESIGN,
+            pmid="38093015",
             accession="PXD039400, PXD042658",
             citation="Antunes AV et al., In vitro production of cat-restricted Toxoplasma "
                      "pre-sexual stages. Nature 2024;625:366-376",
@@ -923,7 +1070,8 @@ REGISTRY = [
             organism=organisms.TOXOPLASMA),
     Dataset("gse245775", "Differentiation ribosome profiling (eIF1.2)", "translation", "RiboSeq",
             "RPF and RNA counts, and their ratio, in tachyzoites and pre-bradyzoites",
-            GSE245775_COLUMNS, "7,880 genes (97%)", accession="GSE245775",
+            GSE245775_COLUMNS, "7,880 genes (97%)", design=GSE245775_DESIGN,
+            accession="GSE245775",
             url="https://ftp.ncbi.nlm.nih.gov/geo/series/GSE245nnn/GSE245775/suppl/"
                 "GSE245775_RAW.tar",
             path="datasets/quarantine/2026_08_16_unverified/Tg/stage_conversion_phenotype/",
@@ -3777,6 +3925,78 @@ def provenance(column: str, organism: str | None = None) -> Dataset | None:
     if organism:
         return _BY_ORGANISM_COLUMN.get((organism, column))
     return _BY_COLUMN.get(column)
+
+
+#: What a column can be, as a role in the design its depositor described.
+ROLES = ("reference", "treatment", "single arm", "not stated", "not applicable")
+
+#: Levels whose columns describe a gene rather than measure it under a condition: a domain, an
+#: orthogroup, a predicted structure, a count of papers. There is no condition to state and no
+#: control to compare against, so these report "not applicable" rather than a missing fact.
+NO_CONDITION_LEVELS = ("reference",)
+NO_CONDITION_KINDS = ("computed structure", "annotation", "domains", "orthology", "sequence",
+                      "identity", "variation", "structure", "immunity", "interaction",
+                      "literature", "crosslink_MS")
+
+
+def design_of(column: str, organism: str | None = None) -> dict:
+    """What a column measured, whether its depositor called it the reference, and which repeat.
+
+    Returns `condition`, `role`, `repeat` and `stated`. A dataset that describes a gene rather
+    than measuring it under a condition reports role "not applicable"; a measured column its
+    depositor left undescribed reports "not stated". Neither is ever inferred from the design.
+    """
+    miss = {"dataset": None, "measure": None, "condition": None, "role": "not stated",
+            "repeat": "not stated", "stated": False}
+    d = provenance(column, organism)
+    if d is None:
+        return miss
+    for col, measure, condition, role, repeat in d.design:
+        if col == column:
+            if role not in ROLES:
+                raise ValueError(f"{d.key}: unknown role {role!r} for {col}")
+            return {"dataset": d.key, "measure": measure, "condition": condition,
+                    "role": role, "repeat": repeat, "stated": True}
+    if d.level in NO_CONDITION_LEVELS or d.kind in NO_CONDITION_KINDS:
+        return {"dataset": d.key, "measure": d.provides, "condition": None,
+                "role": "not applicable", "repeat": "not applicable", "stated": True}
+    return {**miss, "dataset": d.key}
+
+
+def repeats_of(column: str, organism: str | None = None) -> tuple:
+    """The other columns that are repeats of the same condition, as the depositor described it.
+
+    Two repeats of one condition are one measurement observed twice. Anything that weights the
+    corpus by how much independent evidence a column carries has to read this rather than count
+    columns (Einar 2026-12-21).
+    """
+    d = provenance(column, organism)
+    if d is None:
+        return ()
+    this = design_of(column, organism)
+    if not this["stated"] or this["condition"] is None:
+        return ()
+    return tuple(col for col, measure, condition, _role, _rep in d.design
+                 if condition == this["condition"] and measure == this["measure"]
+                 and col != column)
+
+
+def undescribed_designs(organism: str | None = None) -> list:
+    """Every dataset that measures under a condition but has not said what its columns measured.
+
+    The work list for the master table: Einar 2026-12-21 asked that no column reach figure 2
+    without its condition and its reference arm recorded, or recorded as not stated.
+    """
+    out = []
+    for d in REGISTRY:
+        if d.level in NO_CONDITION_LEVELS or d.kind in NO_CONDITION_KINDS:
+            continue
+        if organism and organism_of(d) != organism:
+            continue
+        missing = tuple(c for c in d.columns if not any(c == x[0] for x in d.design))
+        if missing:
+            out.append((d.key, len(missing), missing))
+    return sorted(out, key=lambda r: -r[1])
 
 
 def derived_sources(column: str, organism: str | None = None) -> tuple:
