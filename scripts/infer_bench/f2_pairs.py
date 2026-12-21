@@ -1090,6 +1090,8 @@ def within_study(D, mode):
       study     the rank of a gene across the conditions of its own study, centred on zero
       normal    the normal score of that rank, so the axis is still roughly gaussian
       quantile  quantile normalisation of the columns inside a study, then the ranks of `study`
+      scramble  NEGATIVE CONTROL: the numbers and the distributions are kept and the GENES are
+                permuted within each study, so nothing is comparable across studies any more
 
     A study with one column says nothing about its own ordering and is left alone."""
     import scipy.stats as st
@@ -1114,6 +1116,21 @@ def within_study(D, mode):
                 for j in range(X.shape[1]):
                     Q[order[:, j], j] = ref
                 X = np.where(np.isfinite(X), Q, np.nan)
+            if mode == "scramble":
+                # The negative control of the comparability level (Einar 2026-12-21: "I want there
+                # to be at least one that does very badly"). Every column keeps its numbers and its
+                # distribution exactly; only WHICH GENE carries which number is permuted, and
+                # independently in each study. Making studies comparable is pointless if the genes
+                # they are compared on are not the same genes, so this arm is what the level looks
+                # like when its whole purpose is removed, while every other property is untouched.
+                rng = np.random.default_rng(abs(hash(_study)) % (2 ** 31))
+                for j in range(X.shape[1]):
+                    col = X[:, j]
+                    ok = np.isfinite(col)
+                    col[ok] = rng.permutation(col[ok])
+                    X[:, j] = col
+                B[:, idx] = X
+                continue
             n = X.shape[1]
             R = st.rankdata(np.where(np.isfinite(X), X, np.nan), axis=1, nan_policy="omit")
             if mode == "normal":
