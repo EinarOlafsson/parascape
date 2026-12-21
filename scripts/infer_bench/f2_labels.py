@@ -40,6 +40,7 @@ MEASURED_LABELS = [
     "host-facing (papers)",
 ]
 MIN_PER_CLASS = 8          # a class needs enough genes to appear in every fold
+MIN_PER_FOLD = 4           # positives a class needs INSIDE a fold to be scored there
 MIN_CLASSES = 2
 
 
@@ -147,21 +148,30 @@ def one_label(E, y, fam, folds, seed, learner="logistic"):
         for i, c in enumerate(model.classes_):
             if c in proba:
                 proba[c][test] = p[:, i]
-    out, chance, weight = [], [], []
-    for c in classes:
-        p = proba[c]
-        ok = np.isfinite(p)
-        truth = (yk == c)[ok]
-        if truth.sum() < MIN_PER_CLASS or truth.all():
-            continue
-        out.append(average_precision_score(truth, p[ok]))
-        chance.append(truth.mean())
-        weight.append(truth.sum())
-    if not out:
-        return None
-    w = np.asarray(weight, float)
-    return (float(np.average(out, weights=w)), float(np.average(chance, weights=w)),
-            int(w.sum()), len(out))
+    # One value per HELD-OUT FOLD. Until 2026-12-21 this pooled the out-of-fold predictions of
+    # every fold into a single number and the caller repeated the whole cross-validation five
+    # times, so the five values behind a bar were five repeats of one estimate: the spread showed
+    # how stable the random split was, not how much the estimate itself varies. Einar read the
+    # panels as "all basically the same" on error bars that could not have shown a difference.
+    def score(mask):
+        out, chance, weight = [], [], []
+        for c in classes:
+            p = proba[c]
+            ok = np.isfinite(p) & mask
+            truth = (yk == c)[ok]
+            if truth.sum() < MIN_PER_FOLD or truth.all():
+                continue
+            out.append(average_precision_score(truth, p[ok]))
+            chance.append(truth.mean())
+            weight.append(truth.sum())
+        if not out:
+            return None
+        w = np.asarray(weight, float)
+        return (float(np.average(out, weights=w)), float(np.average(chance, weights=w)),
+                int(w.sum()), len(out))
+
+    got = [score(fold == f) for f in range(folds)]
+    return [g for g in got if g is not None] or None
 
 
 def main() -> int:
@@ -190,11 +200,10 @@ def main() -> int:
                 continue
             y = D["labels"][lab][0]
             # one value per fold: the fold is held out, so each is an independent estimate
-            for f in range(a.folds):
-                got = one_label(E, y, D["fam"], a.folds, a.seed * 100 + f, learner=a.learner)
-                if got is None:
-                    continue
-                auprc, chance, n, k = got
+            # one cross-validation, five values: one per held-out fold
+            got = one_label(E, y, D["fam"], a.folds, a.seed, learner=a.learner)
+            for f, one in enumerate(got or []):
+                auprc, chance, n, k = one
                 rows.append(dict(setting=name, label=lab, fold=f, auprc=auprc, chance=chance,
                                  genes=n, classes=k, lift=auprc / max(chance, 1e-9)))
             if rows and rows[-1]["setting"] == name:
