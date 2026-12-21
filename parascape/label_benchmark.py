@@ -281,20 +281,31 @@ def build_inputs(ctx: "IB.BenchmarkContext", log=print) -> dict:
     if bad:
         raise ValueError(f"label-derived columns among the features: {bad}")
     blocks, members = {}, {}
+    # Every block records the names of its own columns, not only the RNA ones. Without this the
+    # corpus cannot say which study or which experiment a mass-spec, chromatin or fitness column
+    # came from, and anything that has to group columns by their source silently degrades to
+    # RNA-only (Einar 2026-12-21). Computed views with no experiment behind them (ESM, 3Di,
+    # secondary structure) get positional names, which is what they are.
+    columns = {}
     for t, (vs, cols, xs) in TYPES.items():
         names = []
         for v in vs:
             if v in views:
                 blocks[f"{t}:{v}"] = CA.block(ctx.nodes[views[v]].to_numpy(float))
+                columns[f"{t}:{v}"] = [str(c) for c in views[v]]
                 names.append(f"{t}:{v}")
         if cols:
             have = [c for c in cols if c in ctx.nodes and c not in ctx.drop]
             if have:
                 blocks[t] = CA.block(ctx.nodes[have].to_numpy(float))
+                columns[t] = [str(c) for c in have]
                 names.append(t)
         for x in xs:
             if x in ctx.extra:
                 blocks[f"{t}:{x}"] = CA.block(np.asarray(ctx.extra[x], float), extra=True)
+                E = ctx.extra[x]
+                columns[f"{t}:{x}"] = ([str(c) for c in E.columns] if hasattr(E, "columns")
+                                       else [f"{x}:{i}" for i in range(np.shape(E)[1])])
                 names.append(f"{t}:{x}")
         members[t] = [n for n in names if (~np.isnan(blocks[n]).any(axis=1)).sum() >= CA.MIN_GENES]
     rep_name = {"b": "rna_centred", "c": "rna_contrasts", "m": "rna_median_mad"}
@@ -312,6 +323,8 @@ def build_inputs(ctx: "IB.BenchmarkContext", log=print) -> dict:
          "blocks": {k: b.astype(np.float32) for k, b in blocks.items()}, "members": members, "labels": labels,
          "ortho": ortho, "product": ctx.nodes["product"].astype(str).to_numpy() if "product" in ctx.nodes else None,
          "curated_weights": ctx.weights(), "rna_columns": {k: list(ctx.reps[k][0].columns) for k in rep_name},
+         "block_columns": {**columns,
+                           **{nm: [str(c) for c in ctx.reps[k][0].columns] for k, nm in rep_name.items()}},
          "left_out_circular": sorted(ctx.drop)}
     log(f"inputs: {len(blocks)} blocks; missing types {[t for t, m in members.items() if not m]}")
     return D
