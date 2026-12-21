@@ -67,7 +67,11 @@ LEVELS = [
     # 313 components (99 % of the variance).
     ("components", "space", [
         "", "pcs:10", "pcs:25", "pcs:50", "pcs:75", "pcs:100", "pcs:150", "pcs:200", "pcs:250",
-        "pcs:350", "pcs:400", "pcs:500", "pcs:600", "pcs:800", "pcs:1000", "pcs:1200"]),
+        "pcs:350", "pcs:400", "pcs:500", "pcs:600", "pcs:800", "pcs:1000", "pcs:1200",
+        # Einar 2026-12-20: "add no reduction". The sweep stopped at 1,200 of the 1,308 columns,
+        # so "is any reduction better than none" was never asked outright. "all" keeps every
+        # column and takes no components at all.
+        "pcs:all"]),
     ("whitening", "space", ["", "NW"]),
     ("map_method", "map", [
         "", "map20:umap", "map20:phate", "map20:spectral", "map20:isomap", "map3:tsne",

@@ -363,7 +363,13 @@ def embedding(D, cfg):
     if prep is not None:
         D = prepare(D, names, prep)
     if factor is not None:
-        E = factorised(D, names, factor)
+        # Einar 2026-12-20: every method must be judged at the SAME width as the component count
+        # the level before it chose. Until now a space: arm ignored that count and ran at the
+        # 313-component default, so the PCA bar carried 600 axes and every alternative 313, and
+        # the difference between them was partly a difference in width.
+        want = space[:-2] if isinstance(space, str) and space.endswith("nw") else space
+        E = factorised(D, names, factor,
+                       k=FACTOR_K if want in (None, "", "all") else int(want))
     elif space is not None or weights is not None:
         E = reduced(D, names, space, weights)
     else:
@@ -1377,7 +1383,7 @@ def factorised(D, names, kind, k=FACTOR_K):
             # level, and with it the likelihood, Mashup and factorisation arms).
             raise RuntimeError("space:bionic needs torch (run this level on the spacr "
                                "environment): %s" % exc) from exc
-        Z = BI.integrate(_block_similarities(D, names, rows))
+        Z = BI.integrate(_block_similarities(D, names, rows), dim=k)
     elif kind == "mashup":
         Z = mashup_space(D, names, rows, k)
     elif kind == "studyrank":
