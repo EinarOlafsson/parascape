@@ -308,6 +308,107 @@ INVIVO_BRAIN_DESIGN = tuple(
 )
 
 
+
+# hosttx_effectors: a pooled knockout screen read out by single-cell RNA-seq. Every column is a
+# SUMMARY of the knockout-against-control contrast, not an arm of it, so each is a single arm.
+HOSTTX_DESIGN = (
+    ("hosttx_T2", "Hotelling T squared on the host response",
+     "effector knockout against non-targeting control", "single arm", "single"),
+    ("hosttx_padj", "adjusted p value of the host response",
+     "effector knockout against non-targeting control", "single arm", "single"),
+    ("hosttx_signature_norm", "size of the host response",
+     "effector knockout against non-targeting control", "single arm", "single"),
+    ("hosttx_signature_n_de", "host genes changed",
+     "effector knockout against non-targeting control", "single arm", "single"),
+) + tuple(
+    (f"hosttx_signature_pc{i:02d}", f"host response, component {i}",
+     "effector knockout against non-targeting control", "single arm", "single")
+    for i in range(1, 21)
+)
+
+# gse200962: GEO carries no design table, so the condition is the submitters own sample tokens,
+# reused verbatim and not interpreted: passage and pH as they wrote them. Samples sharing those
+# tokens are repeats of each other; no arm is called a control.
+GSE200962_DESIGN = tuple(
+    (f"restriction200962_{name}", "transcript abundance",
+     ("growth-rate sample, " + name.split("_")[2]) if name.startswith("7th_gt")
+     else f"passage {name.split('_')[1]}, pH {name.split('_')[2][2:]}.{name.split('_')[3]}",
+     "not stated", f"sample {name.split('_')[0]}")
+    for name in (
+        "7th_gt_2_kk31_kim_s1_l001", "7th_gt_20_kk27_kim_s14_l001",
+        "7th_gt_22_kk29_kim_s15_l001", "7th_gt_4_kk32_kim_s2_l001",
+        "kk17_p2wo_ph8_2_s5", "kk18_p2wo_ph8_2_s1", "kk19_p2w_ph8_2_s22",
+        "kk20_p2w_ph8_2_s16", "kk21_p5wo_ph8_2_s13", "kk22_p5wo_ph8_2_s15",
+        "kk23_p5w_ph8_2_s12", "kk24_p5w_ph8_2_s11", "kk5_p2wo_ph7_4_s6",
+        "kk6_p2wo_ph7_4_s19", "kk7_p2w_ph7_4_s14", "kk8_p2w_ph7_4_s23",
+    )
+)
+
+# gse168155: an untreated culture the submitters label ut, against auxin at three times.
+GSE168155_DESIGN = tuple(
+    (f"cpsf4rna168155_{arm}_{rep}", "transcript abundance",
+     "untreated" if arm == "ut" else f"auxin, {arm.split('_')[1]}",
+     "reference" if arm == "ut" else "treatment", _repeat(rep))
+    for arm in ("ut", "iaa_7h", "iaa_24h", "iaa_48h")
+    for rep in (1, 2)
+)
+
+# gse132248_stress: the submitters label one arm unstressed and the other alkaline-stressed, so
+# the unstressed culture is a stated reference. The leading token is their own sample identifier.
+GSE132248_DESIGN = tuple(
+    (col, "transcript abundance",
+     "unstressed, 24 h" if "unstress" in col else "alkaline stress, 48 h",
+     "reference" if "unstress" in col else "treatment",
+     f"sample {col.split('_')[1]}")
+    for col in ("stress_5-1_unstress_red_24", "stress_5-2_unstress_red_24",
+                "stress_5-24_stress_green_48", "stress_5-27_stress_green_48",
+                "stress_6-1_unstress_red_24", "stress_6-4_unstress_red_24",
+                "stress_6-16_stress_green_48", "stress_6-18_stress_green_48",
+                "stress_7-1_unstress_red_24", "stress_7-18_stress_green_48")
+)
+
+# oocyst_itraq: every column is already a ratio between two iTRAQ channels, so each is a single
+# arm rather than one side of a contrast. The _1 suffix is the submitters second repeat.
+OOCYST_ITRAQ_DESIGN = tuple(
+    (col, "iTRAQ ratio",
+     f"channel {col.split('_')[2]} against channel {col.split('_')[3]}",
+     "single arm", "biological 2" if col.endswith("_1") else "biological 1")
+    for col in ("oocyst_itraq_115_113", "oocyst_itraq_116_113", "oocyst_itraq_115_114",
+                "oocyst_itraq_116_114", "oocyst_itraq_115_113_1", "oocyst_itraq_116_113_1",
+                "oocyst_itraq_115_114_1", "oocyst_itraq_116_114_1")
+)
+
+# rip_merip_enrichment: each column is already an immunoprecipitation measured against its own
+# input, so it is a single arm. The condition is the target and sample the submitters named.
+RIP_MERIP_DESIGN = tuple(
+    (col, "enrichment over input", " ".join(col.split("_")[2:]), "single arm", "single")
+    for col in ("rip_PRJNA1017398_eIF4E1_eIF4E1", "rip_PRJNA1017398_eIF4E2_eIF4E2",
+                "rip_PRJNA1250472_m5C_ME49", "rip_PRJNA1250472_m5C_RH",
+                "rip_PRJNA1250472_m5C_VEG", "rip_PRJNA1450078_TgPRO_RH_WT",
+                "rip_PRJNA1450078_TgPRO_cMUT_TgPRO", "rip_PRJNA1450078_TgPRO_cWT_TgPRO",
+                "rip_PRJNA693180_m6A_bradyzoite", "rip_PRJNA693180_m6A_tachyzoite",
+                "rip_PRJNA873055_ROCY1_ROCY1", "rip_PRJNA926983_HA_BFD2_stress")
+)
+
+# lopit_tgon: a spatial assignment of the steady-state tachyzoite proteome, with no second arm.
+LOPIT_TGON_DESIGN = tuple(
+    (col, "subcellular compartment assignment", "steady-state tachyzoite", "single arm", "single")
+    for col in ("compartment", "compartment_best", "compartment_source", "lopit_map",
+                "lopit_mcmc", "lopit_prob_map", "lopit_prob_mcmc", "lopit_methods_agree",
+                "lopit_confident", "lopit_unified")
+)
+
+# gse168465: parasites differentiating in primary brain cells. The base mean is an abundance and
+# the lfc is a contrast the submitters computed, so only the lfc is a single arm.
+GSE168465_DESIGN = tuple(
+    (f"brain168465_{day}_{measure}",
+     "mean transcript abundance" if measure == "base_mean" else "log2 fold change",
+     f"{day[:-1]} days in primary brain cells",
+     "not stated" if measure == "base_mean" else "single arm", "single")
+    for day in ("1d", "2d", "4d", "7d", "14d")
+    for measure in ("base_mean", "lfc")
+)
+
 HOST_SIGNATURE_COLUMNS = tuple(f"hosttx_signature_pc{i:02d}" for i in range(1, 21)) + (
     "hosttx_signature_norm", "hosttx_signature_n_de")
 STRESS_COLUMNS = (
@@ -574,6 +675,7 @@ REGISTRY = [
              "lopit_prob_map", "lopit_prob_mcmc", "lopit_methods_agree", "lopit_confident",
              "lopit_unified"),
             "3,827 (47.0%)", pmid="33053376",
+            design=LOPIT_TGON_DESIGN,
             citation="A Comprehensive Subcellular Atlas of the Toxoplasma Proteome via hyperLOPIT "
                      "(Barylyuk et al. 2020)",
             url="https://ars.els-cdn.com/content/image/1-s2.0-S193131282030514X-mmc5.xls",
@@ -620,6 +722,7 @@ REGISTRY = [
             "transcription", "RNAseq",
             "Parasite base mean and log2 fold-change at days 1, 2, 4, 7 and 14",
             GSE168465_COLUMNS, "measured at build time", pmid="34610266", accession="GSE168465",
+            design=GSE168465_DESIGN,
             citation="Mouveaux T et al., Primary brain cell infection by Toxoplasma gondii reveals "
                      "spontaneous bradyzoite differentiation and modification of neuron biology",
             url="https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE168465",
@@ -666,6 +769,7 @@ REGISTRY = [
     Dataset("gse168155", "CPSF4 RNA-processing perturbation transcriptome", "transcription",
             "RNAseq", "RNA response at 7, 24 and 48 hours after CPSF4 depletion",
             GSE168155_COLUMNS, "measured at build time", pmid="34263725", accession="GSE168155",
+            design=GSE168155_DESIGN,
             citation="Farhat DC et al., A plant-like mechanism coupling m6A reading to "
                      "polyadenylation safeguards transcriptome integrity. eLife 2021;10:e68312",
             url="https://ftp.ncbi.nlm.nih.gov/geo/series/GSE168nnn/GSE168155/suppl/"
@@ -676,6 +780,7 @@ REGISTRY = [
     Dataset("gse200962", "Bradyzoite restriction-checkpoint transcriptome", "transcription",
             "RNAseq", "Cyclin perturbations in tachyzoite and bradyzoite conditions",
             GSE200962_COLUMNS, "measured at build time", accession="GSE200962",
+            design=GSE200962_DESIGN,
             url="https://ftp.ncbi.nlm.nih.gov/geo/series/GSE200nnn/GSE200962/suppl/"
                 "GSE200962_gene_count_matrix_geo.csv.gz",
             path="datasets/toxoplasma_acquisition_2026_08_14/"
@@ -706,6 +811,7 @@ REGISTRY = [
     Dataset("gse132248_stress", "Alkaline-stress differentiation transcriptome", "transcription",
             "RNAseq", "Unstressed tachyzoites and alkaline-stressed bradyzoites",
             STRESS_COLUMNS, "7,880 (96.8%)", pmid="31955846", accession="GSE132248",
+            design=GSE132248_DESIGN,
             citation="Waldman BS et al., Identification of a Master Regulator of Differentiation "
                      "in Toxoplasma. Cell 2020;180:359-372.e16",
             url="https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE132248",
@@ -880,6 +986,7 @@ REGISTRY = [
     Dataset("hosttx_effectors", "Host-transcription effector screen", "DNA", "CRISPR_screen",
             "Hotelling T2 plus full per-effector host-response signature",
             ("hosttx_T2", "hosttx_padj") + HOST_SIGNATURE_COLUMNS, "252 screened / 22 full signatures",
+            design=HOSTTX_DESIGN,
             pmid="37827122", accession="GSE229505",
             citation="Butterworth S, Sanchez L et al., High-throughput identification of "
                      "Toxoplasma gondii effector proteins that target host cell transcription. "
@@ -959,6 +1066,7 @@ REGISTRY = [
     Dataset("oocyst_itraq", "Oocyst developmental-stage iTRAQ proteome", "translation",
             "proteomics", "iTRAQ abundance ratios across oocyst developmental stages",
             OOCYST_ITRAQ_COLUMNS, "2,079 (25.5%)", pmid="28626452", accession="PXD003765",
+            design=OOCYST_ITRAQ_DESIGN,
             citation="Possenti A et al., Proteomic Differences between Developmental Stages of "
                      "Toxoplasma gondii Revealed by iTRAQ-Based Quantitative Proteomics. Front "
                      "Microbiol 2017;8:1732",
@@ -1688,6 +1796,7 @@ REGISTRY = [
             "Per gene, per immunoprecipitated factor or RNA modification: log2((IP TPM + 1) / (input TPM + 1)), the median "
             "over replicate pairs",
             _rip_columns(), "12 columns from 6 studies (30 IP/input pairs), 8,157 genes",
+            design=RIP_MERIP_DESIGN,
             accession="PRJNA1017398, PRJNA1250472, PRJNA1450078, PRJNA693180, PRJNA873055, PRJNA926983 (SRA)",
             url="https://www.ncbi.nlm.nih.gov/sra/",
             path="parascape/data/rip_merip/rip_merip_enrichment.parquet",
