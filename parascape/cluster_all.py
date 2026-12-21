@@ -286,6 +286,27 @@ FILL = "median"
 FILL_SEED = 0
 
 
+def measured_mask(X: np.ndarray, extra: bool = False, min_measured: float | None = None,
+                  censored=None) -> np.ndarray:
+    """True where a value was actually MEASURED, as `block` sees it before anything is filled.
+
+    `block` returns one array in which a measured value and an invented one look the same, so
+    nothing downstream can tell them apart: a test that scores a model against a filled value is
+    scoring it against a number the pipeline made up, and with median fill those numbers are
+    trivially predictable because a column fills every hole with one value. This records the
+    difference so a score can be taken on measurements only (Einar 2026-12-21)."""
+    X = np.asarray(X, float)
+    seen = ~np.isnan(X)
+    if censored is not None and np.any(censored):
+        seen = seen | np.asarray(censored, bool)
+    want = MIN_MEASURED if min_measured is None else float(min_measured)
+    cover = (seen.all(axis=1) if extra
+             else (seen.mean(axis=1) >= want if want > 0 else seen.any(axis=1)))
+    out = np.zeros(X.shape, bool)
+    out[cover] = seen[cover]
+    return out
+
+
 def block(X: np.ndarray, extra: bool = False, scale=None, censored=None, seed: int = 0,
           min_measured: float | None = None, fill: str | None = None) -> np.ndarray:
     """One view prepared as E15 prepares it: rows outside its coverage NaN, median fill, z-score.

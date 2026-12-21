@@ -287,22 +287,32 @@ def build_inputs(ctx: "IB.BenchmarkContext", log=print) -> dict:
     # RNA-only (Einar 2026-12-21). Computed views with no experiment behind them (ESM, 3Di,
     # secondary structure) get positional names, which is what they are.
     columns = {}
+    #: True where a value was measured, False where block() filled it. Without this nothing can
+    #: tell a measurement from an invention, and any test scored against a filled value is scoring
+    #: the fill (Einar 2026-12-21).
+    measured = {}
     for t, (vs, cols, xs) in TYPES.items():
         names = []
         for v in vs:
             if v in views:
-                blocks[f"{t}:{v}"] = CA.block(ctx.nodes[views[v]].to_numpy(float))
+                _X = ctx.nodes[views[v]].to_numpy(float)
+                blocks[f"{t}:{v}"] = CA.block(_X)
+                measured[f"{t}:{v}"] = CA.measured_mask(_X)
                 columns[f"{t}:{v}"] = [str(c) for c in views[v]]
                 names.append(f"{t}:{v}")
         if cols:
             have = [c for c in cols if c in ctx.nodes and c not in ctx.drop]
             if have:
-                blocks[t] = CA.block(ctx.nodes[have].to_numpy(float))
+                _X = ctx.nodes[have].to_numpy(float)
+                blocks[t] = CA.block(_X)
+                measured[t] = CA.measured_mask(_X)
                 columns[t] = [str(c) for c in have]
                 names.append(t)
         for x in xs:
             if x in ctx.extra:
-                blocks[f"{t}:{x}"] = CA.block(np.asarray(ctx.extra[x], float), extra=True)
+                _X = np.asarray(ctx.extra[x], float)
+                blocks[f"{t}:{x}"] = CA.block(_X, extra=True)
+                measured[f"{t}:{x}"] = CA.measured_mask(_X, extra=True)
                 E = ctx.extra[x]
                 columns[f"{t}:{x}"] = ([str(c) for c in E.columns] if hasattr(E, "columns")
                                        else [f"{x}:{i}" for i in range(np.shape(E)[1])])
@@ -316,6 +326,8 @@ def build_inputs(ctx: "IB.BenchmarkContext", log=print) -> dict:
         frame, scale = ctx.reps[k]
         X = EV.as_view(frame, scale, ctx.ids)
         blocks[nm] = CA.view_blocks(ctx.nodes, {}, {nm: X})[nm]
+        measured[nm] = CA.measured_mask(np.asarray(getattr(X, "X", X), float),
+                                        extra=not getattr(X, "fill", True))
     fam = IB.families(ctx.nodes13)
     ortho = {n: np.asarray(ctx.all_labels[n][0], object) for n in IB.ORTHO_LABELS if n in ctx.all_labels}
     labels = {n: (np.asarray(y, object), kind) for n, (y, kind) in ctx.labels.items()}
@@ -328,6 +340,8 @@ def build_inputs(ctx: "IB.BenchmarkContext", log=print) -> dict:
          "column_runs": ({str(i): str(v) for i, v in ctx.cond["run_accessions"].items()}
                          if getattr(ctx, "cond", None) is not None
                          and "run_accessions" in ctx.cond.columns else {}),
+         "block_measured": {k: np.packbits(v, axis=None) for k, v in measured.items()},
+         "block_measured_shape": {k: tuple(v.shape) for k, v in measured.items()},
          "block_columns": {**columns,
                            **{nm: [str(c) for c in ctx.reps[k][0].columns] for k, nm in rep_name.items()}},
          "left_out_circular": sorted(ctx.drop)}

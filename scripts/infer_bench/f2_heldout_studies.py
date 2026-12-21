@@ -87,15 +87,38 @@ def blanked(D, units, hide, rna_block):
     return E
 
 
+def measured_of(D, name):
+    """The recorded measured/filled mask of one block, or all-True when the corpus predates it."""
+    packed = (D.get("block_measured") or {}).get(name)
+    shape = (D.get("block_measured_shape") or {}).get(name)
+    if packed is None or shape is None:
+        return None
+    return np.unpackbits(packed)[:int(np.prod(shape))].reshape(shape).astype(bool)
+
+
 def targets(D, units, hide, rna_block):
-    """The true values of the hidden columns, as one (genes x columns) array."""
-    out = []
+    """The true values of the hidden columns, and whether each was MEASURED or filled.
+
+    A block shows a filled value and a measured one identically, so scoring a model against the
+    block as it stands scores it partly against numbers the pipeline invented -- and median fill
+    puts ONE value in every hole of a column, which is trivially predictable, so the score rises
+    as more of the column is invented. Returning the mask lets the score ignore those entries
+    (Einar 2026-12-21: "are we sure that the held out test ... is a good readout?")."""
+    out, ok = [], []
     for kind, name in hide:
         if kind == "rna":
-            out.append(np.asarray(D["blocks"][rna_block], np.float64)[:, units[(kind, name)]])
+            idx = units[(kind, name)]
+            out.append(np.asarray(D["blocks"][rna_block], np.float64)[:, idx])
+            m = measured_of(D, rna_block)
+            ok.append(m[:, idx] if m is not None else np.ones_like(out[-1], bool))
         else:
             out.append(np.asarray(D["blocks"][name], np.float64))
-    return np.hstack(out) if out else np.zeros((len(D["fam"]), 0))
+            m = measured_of(D, name)
+            ok.append(m if m is not None else np.ones_like(out[-1], bool))
+    if not out:
+        z = np.zeros((len(D["fam"]), 0))
+        return z, z.astype(bool)
+    return np.hstack(out), np.hstack(ok)
 
 
 def gene_folds(fam, folds=FOLDS, seed=0):
@@ -107,13 +130,18 @@ def gene_folds(fam, folds=FOLDS, seed=0):
     return f
 
 
-def score_fold(X_tr, Y_tr, X_te, Y_te, alpha=10.0):
+def score_fold(X_tr, Y_tr, X_te, Y_te, alpha=10.0, M_tr=None, M_te=None):
     """Fit one multi-output ridge and score every held-out column four ways.
 
     The four metrics are the candidates panel B is choosing between, measured on exactly the same
     predictions so that the only thing that differs between them is the metric."""
     from sklearn.linear_model import Ridge
     import scipy.stats as st
+    # a filled value is not a measurement: it trains nothing and it scores nothing
+    if M_tr is not None:
+        Y_tr = np.where(M_tr, Y_tr, np.nan)
+    if M_te is not None:
+        Y_te = np.where(M_te, Y_te, np.nan)
     mu = np.nanmean(Y_tr, axis=0)
     mu = np.where(np.isfinite(mu), mu, 0.0)
     Yf = np.where(np.isfinite(Y_tr), Y_tr, mu)
@@ -196,11 +224,12 @@ def main() -> int:
             Dk = blanked(D, units, hide, a.rna_block)
             E, _n = P.embedding(Dk, cfg or LB.CURRENT)
             E = np.nan_to_num(np.asarray(E, np.float64))
-            Y = targets(D, units, hide, a.rna_block)
+            Y, Mok = targets(D, units, hide, a.rna_block)
             if a.spike is not None:
                 E = np.hstack([E, spiked(Y, a.spike, seed=k)])
             te = gfold == k
-            got = score_fold(E[~te], Y[~te], E[te], Y[te], alpha=a.alpha)
+            got = score_fold(E[~te], Y[~te], E[te], Y[te], alpha=a.alpha,
+                             M_tr=Mok[~te], M_te=Mok[te])
             if got is None:
                 print("fold %d: nothing scorable" % k, flush=True)
                 continue
