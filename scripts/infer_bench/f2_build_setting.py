@@ -36,6 +36,13 @@ def main() -> int:
     # inputs serves both levels and every level is measured against the same corpus.
     ap.add_argument("--no-extra-rna", action="store_true", help="leave out the E23 lineage arms")
     ap.add_argument("--no-tvn", action="store_true", help="leave out the TVN and median-replicate arms")
+    ap.add_argument("--fill", choices=("median", "draw"), default=None,
+                    help="how a hole is filled once a gene is kept: the column median (every "
+                         "missing gene gets the same number) or an independent draw from that "
+                         "column measured values (Einar 2026-12-21)")
+    ap.add_argument("--fill-seed", type=int, default=0,
+                    help="which draw this build is; several builds with different seeds say how "
+                         "much a result depends on what was invented")
     ap.add_argument("--min-measured", type=float, default=None,
                     help="how much of a view a gene must be measured in to be kept in it at all; "
                          "0 keeps every gene with one measurement and median fills the rest, 0.5 is "
@@ -59,6 +66,10 @@ def main() -> int:
             log(f"{name}: {getattr(EV, name)} -> {value}")
             setattr(EV, name, type(getattr(EV, name))(value))
 
+    if a.fill is not None:
+        log(f"FILL: {CA.FILL} -> {a.fill} (seed {a.fill_seed})")
+        CA.FILL = a.fill
+        CA.FILL_SEED = int(a.fill_seed)
     if a.min_measured is not None:
         log(f"MIN_MEASURED: {CA.MIN_MEASURED} -> {a.min_measured}")
         CA.MIN_MEASURED = float(a.min_measured)

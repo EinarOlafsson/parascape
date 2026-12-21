@@ -272,8 +272,22 @@ def censored_fill(X: np.ndarray, columns, seed: int = 0) -> np.ndarray:
 MIN_MEASURED = 0.5
 
 
+#: How a hole is filled once a gene is kept. "median" puts the column median in every hole, so
+#: every gene missing from that column gets the SAME number and genes that are missing together
+#: become artificially similar: the fill invents structure. "draw" takes an independent random
+#: value from the observed values of that column instead, so two filled genes have no reason to
+#: agree. Drawing adds no information -- a heavily filled gene is close to noise either way -- but
+#: noise dilutes a gene toward no signal rather than inventing a relationship, and running several
+#: draws says how much a result depends on what was invented (Einar 2026-12-21).
+FILL = "median"
+#: which draw this build is. block() takes its own `seed` for the censored fill, so the two are
+#: combined: a build with a different FILL_SEED invents different numbers everywhere, which is
+#: what makes several builds an estimate of how much a result depends on the invention.
+FILL_SEED = 0
+
+
 def block(X: np.ndarray, extra: bool = False, scale=None, censored=None, seed: int = 0,
-          min_measured: float | None = None) -> np.ndarray:
+          min_measured: float | None = None, fill: str | None = None) -> np.ndarray:
     """One view prepared as E15 prepares it: rows outside its coverage NaN, median fill, z-score.
 
     Coverage: a table view covers a gene with at least half its columns measured; an extra view a
@@ -295,7 +309,21 @@ def block(X: np.ndarray, extra: bool = False, scale=None, censored=None, seed: i
         med = np.nanmedian(Xc, axis=0) if len(Xc) else np.zeros(X.shape[1])
         med = np.where(np.isfinite(med), med, 0.0)
         holes = np.isnan(Xc)
-        Xc[holes] = np.take(med, np.where(holes)[1])
+        how = FILL if fill is None else str(fill)
+        if how == "draw" and len(Xc):
+            # one independent value per hole, drawn from what that column actually measured, so
+            # no two filled genes share a number by construction
+            rng = np.random.default_rng((FILL_SEED, seed))
+            rows, colsj = np.where(holes)
+            vals = np.empty(len(rows), float)
+            for j in np.unique(colsj):
+                seen = Xc[~holes[:, j], j]
+                where = colsj == j
+                vals[where] = (rng.choice(seen, size=int(where.sum()), replace=True)
+                               if len(seen) else med[j])
+            Xc[rows, colsj] = vals
+        else:
+            Xc[holes] = np.take(med, np.where(holes)[1])
     sd = Xc.std(axis=0) if len(Xc) else np.ones(X.shape[1])
     sd[sd == 0] = 1.0
     Xc = (Xc - (Xc.mean(axis=0) if len(Xc) else 0)) / sd
