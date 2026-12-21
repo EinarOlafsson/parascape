@@ -96,25 +96,65 @@ def compose(acc, slot=None, token=None):
     return " && ".join(d[k] for k in order if d.get(k))
 
 
+def _one_at_a_time(cmd_of, out, tag, settings, read):
+    """Every arm on its own, keeping the ones that run.
+
+    A level sends all of its arms to one process, so a single arm that cannot run loses the whole
+    level: the evidence level lost nine working arms to one (2026-12-20). On a failure the arms
+    are retried one by one and the level is decided on those that survive, with the rest named."""
+    import pandas as pd
+    frames, lost = [], []
+    for i, one in enumerate(settings):
+        sub = f"{tag}__arm{i}"
+        try:
+            subprocess.run(cmd_of(sub, [one]), cwd=ROOT, check=True)
+            frames.append(read(sub))
+        except Exception as error:
+            lost.append(one)
+            print(f"~~ arm dropped: {one} :: {str(error)[:160]}", flush=True)
+    if not frames:
+        raise RuntimeError(f"every arm of {tag} failed")
+    if lost:
+        print(f"~~ {tag} decided on {len(frames)} of {len(settings)} arms; "
+              f"dropped: {'; '.join(lost)}", flush=True)
+    return pd.concat(frames, ignore_index=True)
+
+
 def run(out, tag, settings, seeds, inputs="baseline", score=None):
     import pandas as pd
     score = SCORE if score is None else score
     if score == "labels":
-        cmd = [PY, "-u", os.path.join(HERE, "f2_labels.py"), "--out", out, "--inputs", inputs,
-               "--folds", str(seeds), "--tag", tag, "--settings"] + settings
+        def cmd_of(t, ss):
+            return [PY, "-u", os.path.join(HERE, "f2_labels.py"), "--out", out, "--inputs", inputs,
+                    "--folds", str(seeds), "--tag", t, "--settings"] + ss
         print("::", inputs, "|", " ".join(settings), flush=True)
-        subprocess.run(cmd, cwd=ROOT, check=True)
-        f = pd.read_csv(os.path.join(out, f"labels_{tag}.csv"))
+        try:
+            subprocess.run(cmd_of(tag, settings), cwd=ROOT, check=True)
+            f = pd.read_csv(os.path.join(out, f"labels_{tag}.csv"))
+        except Exception as error:
+            print(f"~~ {tag} failed as one batch ({str(error)[:120]}); retrying arm by arm",
+                  flush=True)
+            f = _one_at_a_time(cmd_of, out, tag, settings,
+                               lambda t: pd.read_csv(os.path.join(out, f"labels_{t}.csv")))
+            f.to_csv(os.path.join(out, f"labels_{tag}.csv"), index=False)
         # one number per (setting, fold): the gain over chance, normalised so that labels with
         # very different class balances can be averaged. 0 is chance, 1 is perfect.
         f["gain"] = (f["auprc"] - f["chance"]) / (1.0 - f["chance"]).clip(lower=1e-9)
         g = f.groupby(["setting", "fold"])["gain"].mean().reset_index()
         return g.rename(columns={"fold": "seed", "gain": "precision"})
-    cmd = [PY, "-u", os.path.join(HERE, "f2_pr_seeds.py"), "--out", out, "--inputs", inputs,
-           "--seeds", str(seeds), "--tag", tag, "--settings"] + settings
+    def cmd_of(t, ss):
+        return [PY, "-u", os.path.join(HERE, "f2_pr_seeds.py"), "--out", out, "--inputs", inputs,
+                "--seeds", str(seeds), "--tag", t, "--settings"] + ss
     print("::", inputs, "|", " ".join(settings), flush=True)
-    subprocess.run(cmd, cwd=ROOT, check=True)
-    return pd.read_csv(os.path.join(out, f"pr_seeds_{tag}.csv"))
+    try:
+        subprocess.run(cmd_of(tag, settings), cwd=ROOT, check=True)
+        return pd.read_csv(os.path.join(out, f"pr_seeds_{tag}.csv"))
+    except Exception as error:
+        print(f"~~ {tag} failed as one batch ({str(error)[:120]}); retrying arm by arm", flush=True)
+        d = _one_at_a_time(cmd_of, out, tag, settings,
+                           lambda t: pd.read_csv(os.path.join(out, f"pr_seeds_{t}.csv")))
+        d.to_csv(os.path.join(out, f"pr_seeds_{tag}.csv"), index=False)
+        return d
 
 
 def shadow_run(out, name, settings, seeds, inputs="baseline", corpora=None):
