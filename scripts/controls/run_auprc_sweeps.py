@@ -41,27 +41,64 @@ CURVE = os.path.join(A.CONTROLS, "auprc_curve_C.csv")
 #: panel -> (arm name, configuration). The first arm of every panel is the kept setting, so a panel
 #: reads as "this is what we do, and this is what the alternatives would have given".
 ARMS = {
+    # Each panel varies ONE thing. The first version did not, and three of the four panels could
+    # not be read because of it (found when Einar refused the result, 2026-12-22):
+    #   E  `prep:centred` scored exactly what `prep:straight` scored, because the readout centres
+    #      the embedding before taking the cosine, so centring the columns first can change
+    #      nothing. That arm was a null by construction, not a finding.
+    #   F  `pcs:all` is no reduction AND no whitening, while `pcs:313` is a PCA that also whitens,
+    #      so the panel moved the component count and the whitening together.
+    #   G  the PCA arm kept all 1,133 axes while every other method was asked for 20, so the panel
+    #      moved the method and the width together.
+    # Here the component count is swept with whitening off everywhere, whitening is an arm of the
+    # normalisation panel where it belongs, and every method is asked for the same 20 axes.
+    # Einar 2026-12-22: a flat panel is only believable if the panel COULD have moved. The last two
+    # arms plant a relation in the mass-spectrometry block and then read it at two block weights, so
+    # the panel carries its own proof that the weighting machinery reaches the score.
     "D": [("per sample (kept)", BASE + " && cw:sample"),
           ("per study", BASE + " && cw:study"),
           ("halfway", BASE + " && cw:sqrt"),
           ("capped at ten", BASE + " && cw:cap10"),
-          ("blocks equal", BASE + " && weights:equal")],
-    "E": [("centred (kept)", BASE + " && prep:centred"),
-          ("none", BASE + " && prep:straight"),
+          ("blocks equal", BASE + " && weights:equal"),
+          ("MS planted, MS large", BASE, "ms_plant_large"),
+          ("MS planted, MS small", BASE, "ms_plant_small"),
+          ("MS planted, MS large, MS pairs", BASE, "ms_plant_large|ms"),
+          ("MS planted, MS small, MS pairs", BASE, "ms_plant_small|ms"),
+          ("MS pairs, nothing planted", BASE, "|ms")],
+    "E": [("none (kept)", BASE + " && prep:straight"),
           ("z-score", BASE + " && prep:unit"),
-          ("whitened", BASE + " && prep:whitened")],
-    "F": [("all components (kept)", BASE),
-          ("99 % of variance", "cols:dedup95 && all combined | RNA centred && pcs:313"),
-          ("100 components", "cols:dedup95 && all combined | RNA centred && pcs:100"),
-          ("20 components", "cols:dedup95 && all combined | RNA centred && pcs:20")],
-    "G": [("PCA (kept)", BASE),
-          ("UMAP", BASE + " && map:umap"),
-          ("spectral", BASE + " && map:spectral"),
-          ("PHATE", BASE + " && map:phate"),
-          ("Isomap", BASE + " && map:isomap"),
-          ("t-SNE", BASE + " && map:tsne"),
-          ("random axes", BASE + " && map:rand20")],
+          ("whitened", BASE + " && prep:whitened"),
+          ("ranked in study", BASE + " && rank:rank"),
+          ("median / MAD", "cols:dedup95 && all combined | RNA median/MAD && pcs:all"),
+          ("quantile", "cols:dedup95 && all combined | RNA quantile normalised across all "
+                       "conditions && pcs:all"),
+          ("quantile in study", "cols:dedup95 && all combined | RNA quantile normalised within "
+                                "each study && pcs:all")],
+    "F": [("all 1,133 (kept)", BASE),
+          ("313 (99 % of variance)", "cols:dedup95 && all combined | RNA centred && pcs:313nw"),
+          ("100", "cols:dedup95 && all combined | RNA centred && pcs:100nw"),
+          ("20", "cols:dedup95 && all combined | RNA centred && pcs:20nw")],
+    "G": [("no reduction (kept)", BASE),
+          ("PCA, 20 axes", "cols:dedup95 && all combined | RNA centred && pcs:20nw"),
+          ("UMAP", BASE + " && map20:umap"),
+          ("spectral", BASE + " && map20:spectral"),
+          ("PHATE", BASE + " && map20:phate"),
+          ("Isomap", BASE + " && map20:isomap"),
+          ("t-SNE", BASE + " && map20:tsne"),
+          ("random axes", BASE + " && map20:rand20")],
 }
+
+#: the two controls every bar panel carries: the bottom of the scale and the top of it. Permuting
+#: the rows of the finished embedding keeps every column and every correlation between columns and
+#: destroys only which gene each row belongs to, so nothing about a pair can be read and the
+#: expected normalised area is zero. Adding the measured relation back as extra axes is the answer
+#: handed over rather than inferred, so it is what the readout reaches when it cannot do better.
+CONTROLS_ARMS = [("permuted genes", BASE + " && shuffle:genes", None),
+                 ("relation added", BASE, "spike")]
+SPIKE = 0.35
+MS_BLOCK = "MS abundance:protein_abundance"
+MS_LARGE, MS_SMALL = 100.0, 0.01
+MS_PLANT = 1.5          # the planted relation, in standard deviations of the MS columns
 
 #: panel H: neighbours considered, then the Leiden resolution, scored by co-clustering frequency
 KNN = (10, 15, 30, 50)
@@ -100,9 +137,67 @@ def append(path, rows):
     return df
 
 
-def embed(P, D, cfg):
+def plant_in_ms(D, pos, strength=MS_PLANT):
+    """A copy of the corpus with the measured relation written INTO the mass-spectrometry block.
+
+    The relation is put in one block and one block only, so a panel that claims to change how much
+    a block counts can be checked: read the same planted corpus with that block counted heavily and
+    with it counted for almost nothing, and the two numbers say whether the weighting reaches the
+    score at all. Genes the block never measured stay unmeasured."""
+    B = np.asarray(D["blocks"][MS_BLOCK], np.float64).copy()
+    Z = A.spike_axes(pos, len(B), 1.0, k=min(B.shape[1], 26))
+    k = min(B.shape[1], Z.shape[1])
+    sd = np.nanstd(B[:, :k], axis=0)
+    sd = np.where(np.isfinite(sd) & (sd > 0), sd, 1.0)
+    B[:, :k] = B[:, :k] + strength * sd * Z[:, :k]
+    out = dict(D)
+    out["blocks"] = dict(D["blocks"])
+    out["blocks"][MS_BLOCK] = B.astype(np.float32)
+    return out
+
+
+def with_block_weight(D, block, factor):
+    """A copy of the corpus in which one block is given `factor` as its weight, outright.
+
+    Not a multiple of the weight it had: `reduced` reads a weight of zero as "unset" and falls back
+    to one, so the mass-spectrometry block, whose curated weight IS zero, came back at one however
+    it was multiplied, and the two arms meant to bracket the panel were the same arm (2026-12-22).
+    """
+    out = dict(D)
+    out["curated_weights"] = dict(D["curated_weights"])
+    out["curated_weights"][block.split(":")[-1]] = float(factor)
+    return out
+
+
+def ms_covered(D, scored):
+    """The labelled set cut down to the pairs whose BOTH genes the MS block actually measured.
+
+    A block weight can only move what that block measures. The MS block covers 37 per cent of the
+    genes and 53 per cent of the control pairs, so a relation planted in it and then weighted up is
+    diluted almost away when every pair is scored, and the arm that is supposed to prove the
+    weighting reaches the score proves nothing. Scored on the pairs the block measures, it does."""
+    ms = np.isfinite(np.asarray(D["blocks"][MS_BLOCK], float)).any(1)
+    out = []
+    for k, p, y in scored:
+        a, b = A.unpack(p)
+        m = ms[a] & ms[b]
+        if y[m].sum() >= A.MIN_POS // 2:
+            out.append((k, p[m], y[m]))
+    return out
+
+
+def embed(P, D, cfg, extra=None, pos=None):
+    """The embedding of one arm, after whatever that arm does to the corpus or to the result."""
+    extra = (extra or "").split("|")[0] or None
+    if extra in ("ms_plant_large", "ms_plant_small"):
+        D = plant_in_ms(D, pos)
+        D = with_block_weight(D, MS_BLOCK,
+                              MS_LARGE if extra == "ms_plant_large" else MS_SMALL)
     E, _n = P.embedding(D, cfg)
-    return np.nan_to_num(np.asarray(E, np.float64))
+    E = np.nan_to_num(np.asarray(E, np.float64))
+    if extra == "spike":
+        E = np.hstack([E, A.spike_axes(pos, len(E), SPIKE)])
+    return E
 
 
 def panel_curve(E, scored, path):
@@ -213,20 +308,23 @@ def main() -> int:
     for panel in ("D", "E", "F", "G"):
         if panel not in a.panels:
             continue
-        for name, cfg in ARMS[panel]:
+        for arm in list(ARMS[panel]) + CONTROLS_ARMS:
+            name, cfg, extra = (arm + (None,))[:3] if len(arm) < 3 else arm
             if (panel, name) in have:
                 print("%s %-22s already done" % (panel, name), flush=True)
                 continue
             t0 = time.time()
             try:
-                E = embed(P, D, cfg)
+                E = embed(P, D, cfg, extra, pos)
             except Exception as exc:                      # an arm that cannot run is recorded
                 print("%s %-22s FAILED: %s" % (panel, name, exc), flush=True)
                 append(a.out, [dict(panel=panel, arm=name, cfg=cfg, fold=-1,
                                     failed=str(exc)[:200])])
                 continue
-            rows = A.score_arm(scored, lambda p, E=E: A.cosine_scores(E, p))
+            on = ms_covered(D, scored) if str(extra).endswith("|ms") else scored
+            rows = A.score_arm(on, lambda p, E=E: A.cosine_scores(E, p))
             df = append(a.out, [dict(panel=panel, arm=name, cfg=cfg,
+                                     pair_set="MS-covered" if on is not scored else "all",
                                      components=int(E.shape[1]), **r) for r in rows])
             print("%s %-22s normalised AUPRC %6.2f (SD %.2f)  %d axes  %.0f s"
                   % (panel, name, df["normalised_auprc"].mean(),
@@ -263,6 +361,12 @@ def main() -> int:
             rows = cluster_scores(Ebase, scored, knn, res, a.seed)
             append(a.out, [dict(panel="I", arm="co-clustering alone",
                                 cfg="knn=%d res=%g" % (knn, res), **r) for r in rows])
+        for nm, cfg, extra in CONTROLS_ARMS:
+            if ("I", nm) in have:
+                continue
+            rows = A.score_arm(scored, lambda p, E=embed(P, D, cfg, extra, pos):
+                               A.cosine_scores(E, p))
+            append(a.out, [dict(panel="I", arm=nm, cfg=cfg, **r) for r in rows])
         if ("I", "learner on both") not in have:
             t0 = time.time()
             rows = learner_scores(Ebase, scored, knn, res, a.seed)
