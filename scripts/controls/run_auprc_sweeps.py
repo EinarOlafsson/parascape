@@ -38,6 +38,43 @@ BASE = "cols:dedup95 && all combined | RNA centred && pcs:all"
 OUT = os.path.join(A.CONTROLS, "auprc_sweeps.csv")
 CURVE = os.path.join(A.CONTROLS, "auprc_curve_C.csv")
 
+#: What counts as one KIND of data in the category panel. Einar 2026-12-22: "there is one item
+#: missing from I, and that is the 3Di" and "there is much more information in sequence than in
+#: protein, which does not make sense". Both come from the same cause: `sequence / structure` was
+#: one bar carrying a 320-column protein language model, the Foldseek 3Di alphabet, secondary
+#: structure, domains and the sequence features together, so the bar was really the language model.
+#: Each is now its own category, named for what it is.
+CATEGORIES = {
+    "RNA-seq": ("rna_",),
+    "language model": ("sequence / structure:esm",),
+    "3Di": ("sequence / structure:3di",),
+    "secondary structure": ("sequence / structure:secondary_structure",),
+    "domains and sequence": ("sequence / structure:domain", "sequence / structure:sequence",
+                             "sequence / structure:structure_computed",
+                             "sequence / structure:structure_measured"),
+    "ribosome profiling": ("ribosome profiling",),
+    "MS abundance": ("MS abundance",),
+    "CRISPR fitness screens": ("CRISPR fitness screens",),
+    "conservation": ("conservation",),
+    "chromatin": ("chromatin",),
+    "PTM": ("PTM",),
+}
+
+
+def category_blocks(P, D, want):
+    """The block names one category covers."""
+    from parascape import label_benchmark as LB
+    keys = CATEGORIES[want]
+    out = []
+    for n in LB.config_blocks(D, "all combined | RNA centred"):
+        if n in P.INTERACTION_BLOCKS:
+            continue
+        if any(n.startswith(k) if k.endswith("_") else (n == k or n.split(":")[0] == k)
+               for k in keys):
+            out.append(n)
+    return out
+
+
 #: panel -> (arm name, configuration). The first arm of every panel is the kept setting, so a panel
 #: reads as "this is what we do, and this is what the alternatives would have given".
 ARMS = {
@@ -69,27 +106,68 @@ ARMS = {
     # underneath it is what each KIND of data carries, so the panel is now one arm per category,
     # scored on the same pairs, and drawn as an UpSet: the bar is the area, the dots say which
     # categories the arm was built from.
-    "D": [("all data (kept)", BASE),
-          ("only:RNA-seq", BASE, "only:rna"),
-          ("only:sequence / structure", BASE, "only:sequence / structure"),
-          ("only:ribosome profiling", BASE, "only:ribosome profiling"),
-          ("only:MS abundance", BASE, "only:MS abundance"),
-          ("only:CRISPR fitness screens", BASE, "only:CRISPR fitness screens"),
-          ("only:conservation", BASE, "only:conservation"),
-          ("only:chromatin", BASE, "only:chromatin"),
-          ("only:PTM", BASE, "only:PTM"),
-          ("MS planted, MS large, MS pairs", BASE, "ms_plant_large|ms"),
-          ("MS planted, MS small, MS pairs", BASE, "ms_plant_small|ms")],
+    "D": [("all data (kept)", BASE)] + [
+        (("only:%s" % c), BASE, "only:%s" % c) for c in CATEGORIES] + [
+        (("without:%s" % c), BASE, "without:%s" % c) for c in CATEGORIES] + [
+        ("MS planted, MS large, MS pairs", BASE, "ms_plant_large|ms"),
+        ("MS planted, MS small, MS pairs", BASE, "ms_plant_small|ms")],
+    # J: what stands in for a measurement that was never made, five folds each. Einar 2026-12-22.
+    # "left missing" is what the pipeline does today; "random values" draws from the same column,
+    # so it keeps the shape of the column and destroys only which gene carries which value.
+    "J": [("left missing (kept)", BASE),
+          ("zeros", BASE + " && impute:zeros"),
+          ("column median", BASE + " && impute:median"),
+          ("random values", BASE + " && impute:random")],
+    # L: what imputation costs where data is actually missing. Einar 2026-12-22 did not believe
+    # that filling in a never-made measurement changes nothing; over the whole matrix it barely
+    # does, because the matrix is dominated by RNA-seq, which measures 94 % of genes. Within one
+    # category it is a different question: MS abundance measures 3,005 of 8,140 genes.
+    "L": [(("%s, %s" % (c, how)), BASE + ("" if how == "left missing" else " && impute:%s" % tok),
+           None if c == "all data" else "only:%s" % c)
+          for c in ("all data", "MS abundance", "3Di", "CRISPR fitness screens")
+          for how, tok in (("left missing", None), ("zeros", "zeros"),
+                           ("column median", "median"), ("random values", "random"))],
+    # K: the categories again, each scored ONLY on the pairs whose both genes that category
+    # measured. Einar 2026-12-22 found the all-pairs ranking implausible; a category that measures
+    # 3,005 of 8,140 genes cannot place most pairs at all, so over every pair it is judged on its
+    # coverage as much as on what it carries. This panel judges it on what it carries.
+    "K": [("all data (kept)", BASE)] + [
+        (("only:%s" % c), BASE, "only:%s|covered" % c) for c in CATEGORIES] + [
+        (("without:%s" % c), BASE, "without:%s|covered" % c) for c in CATEGORIES],
     "E": [("median centred (kept)", BASE + " && prep:straight"),
-          ("raw columns", "cols:dedup95 && all combined | RNA no correction && pcs:all "
-                          "&& prep:straight"),
-          ("raw, z-scored", "cols:dedup95 && all combined | RNA no correction && pcs:all "
-                            "&& prep:unit"),
+          ("median centred, z-scored", BASE + " && prep:unit"),
           ("against control", "cols:dedup95 && all combined | RNA vs control && pcs:all "
                               "&& prep:straight"),
           ("against control, z-scored", "cols:dedup95 && all combined | RNA vs control "
                                         "&& pcs:all && prep:unit"),
-          ("median centred, z-scored", BASE + " && prep:unit")],
+          ("centred and against control", "cols:dedup95 && all combined | RNA centred + vs "
+                                          "control (current) && pcs:all && prep:straight"),
+          ("raw columns", "cols:dedup95 && all combined | RNA no correction && pcs:all "
+                          "&& prep:straight"),
+          ("raw, z-scored", "cols:dedup95 && all combined | RNA no correction && pcs:all "
+                            "&& prep:unit"),
+          ("median / MAD", "cols:dedup95 && all combined | RNA median/MAD && pcs:all"),
+          ("quantile, all conditions", "cols:dedup95 && all combined | RNA quantile normalised "
+                                       "across all conditions && pcs:all"),
+          ("quantile, within study", "cols:dedup95 && all combined | RNA quantile normalised "
+                                     "within each study && pcs:all"),
+          ("ComBat, no covariates", "cols:dedup95 && all combined | RNA ComBat, no covariates "
+                                    "(control arm) && pcs:all"),
+          ("ComBat, lineage kept", "cols:dedup95 && all combined | RNA ComBat protecting "
+                                   "parasite lineage && pcs:all"),
+          ("batch effect removed", "cols:dedup95 && all combined | RNA removeBatchEffect, "
+                                   "lineage design kept && pcs:all"),
+          ("typical variation", "cols:dedup95 && all combined | RNA TVN, centred && pcs:all"),
+          ("median of replicates", "cols:dedup95 && all combined | RNA median of replicates, "
+                                   "centred + vs control && pcs:all"),
+          ("ranked in study", BASE + " && rank:rank"),
+          ("whitened columns", BASE + " && prep:whitened")],
+    # Einar 2026-12-21: the level is two yes-or-no choices, reduce and whiten, so it is drawn as
+    # an UpSet of their four combinations and the fixed component counts are dropped.
+    "F": [("no reduction (kept)", BASE),
+          ("no reduction, whitened", BASE + " && prep:whitened"),
+          ("99 %, not whitened", "cols:dedup95 && all combined | RNA centred && pcs:313nw"),
+          ("99 %, whitened", "cols:dedup95 && all combined | RNA centred && pcs:313")],
     "E_OLD": [("none (kept)", BASE + " && prep:straight"),
           ("z-score", BASE + " && prep:unit"),
           ("whitened", BASE + " && prep:whitened"),
@@ -99,9 +177,6 @@ ARMS = {
                        "conditions && pcs:all"),
           ("quantile in study", "cols:dedup95 && all combined | RNA quantile normalised within "
                                 "each study && pcs:all")],
-    "F": [("99 %, whitened", "cols:dedup95 && all combined | RNA centred && pcs:313"),
-          ("99 %, not whitened", "cols:dedup95 && all combined | RNA centred && pcs:313nw"),
-          ("no reduction (kept)", BASE)],
     "F_OLD": [("all 1,133 (kept)", BASE),
           ("313 (99 % of variance)", "cols:dedup95 && all combined | RNA centred && pcs:313nw"),
           ("100", "cols:dedup95 && all combined | RNA centred && pcs:100nw"),
@@ -214,18 +289,53 @@ def ms_covered(D, scored):
     return out
 
 
+
+def covered_pairs(P, D, want, scored):
+    """The labelled set cut to the pairs whose both genes this category measured."""
+    seen = None
+    for n in category_blocks(P, D, want):
+        B = np.asarray(D["blocks"][n], float)
+        if B.ndim == 1:
+            B = B[:, None]
+        got = np.isfinite(B).any(1)
+        seen = got if seen is None else (seen | got)
+    if seen is None:
+        return []
+    out = []
+    for k, p, y in scored:
+        a, b = A.unpack(p)
+        m = seen[a] & seen[b]
+        if y[m].sum() >= A.MIN_POS // 2:
+            out.append((k, p[m], y[m]))
+    return out
+
+
 def embed(P, D, cfg, extra=None, pos=None):
     """The embedding of one arm, after whatever that arm does to the corpus or to the result."""
     extra = (extra or "").split("|")[0] or None
-    if extra and extra.startswith("only:"):
+    if extra and (extra.startswith("only:") or extra.startswith("without:")):
         from parascape import label_benchmark as LB
-        want = extra[5:]
-        names = [n for n in LB.config_blocks(D, "all combined | RNA centred")
-                 if n not in P.INTERACTION_BLOCKS
-                 and (n.startswith("rna_") if want == "rna" else n.split(":")[0] == want)]
-        if not names:
+        drop = extra.startswith("without:")
+        want = extra.split(":", 1)[1]
+        mine = set(category_blocks(P, D, want))
+        if not mine:
             raise SystemExit("no blocks for category %r" % want)
-        E = P.reduced(D, names, "all")
+        names = [n for n in LB.config_blocks(D, "all combined | RNA centred")
+                 if n not in P.INTERACTION_BLOCKS and ((n in mine) != drop)]
+        if not names:
+            raise SystemExit("category %r leaves nothing" % want)
+        # Einar 2026-12-22 doubted this panel, and he was right to: the category arms skipped the
+        # column filter every other arm goes through, so "without PTM" ran on 1,199 columns while
+        # "all data" ran on 1,133 and the bars differed by the filter as well as by the category.
+        Dc = P.select_columns(D, names, "dedup95")
+        # a category arm may also carry an impute token; the only:/without: branch does not go
+        # through P.embedding, so the token is applied here instead (Einar 2026-12-22, panel L:
+        # what imputation costs where data is ACTUALLY missing, e.g. MS abundance at 63 %).
+        for tok in cfg.split("&&"):
+            tok = tok.strip()
+            if tok.startswith("impute:"):
+                Dc = P.impute(Dc, names, tok.split(":", 1)[1])
+        E = P.reduced(Dc, names, "all")
         return np.nan_to_num(np.asarray(E, np.float64))
     if extra in ("ms_plant_large", "ms_plant_small"):
         D = plant_in_ms(D, pos)
@@ -320,7 +430,7 @@ def learner_scores(E, scored, knn, res, seed=0):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--battery", default=BATTERY)
-    ap.add_argument("--panels", nargs="*", default=["C", "D", "E", "F", "G", "H", "I"])
+    ap.add_argument("--panels", nargs="*", default=["C", "D", "E", "F", "G", "H", "I", "J", "K", "L"])
     ap.add_argument("--out", default=OUT)
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
@@ -343,7 +453,7 @@ def main() -> int:
         Ebase = embed(P, D, BASE)
         panel_curve(Ebase, scored, CURVE)
 
-    for panel in ("D", "E", "F", "G"):
+    for panel in ("D", "E", "F", "G", "J", "K", "L"):
         if panel not in a.panels:
             continue
         for arm in list(ARMS[panel]) + CONTROLS_ARMS:
@@ -359,10 +469,19 @@ def main() -> int:
                 append(a.out, [dict(panel=panel, arm=name, cfg=cfg, fold=-1,
                                     failed=str(exc)[:200])])
                 continue
-            on = ms_covered(D, scored) if str(extra).endswith("|ms") else scored
+            if str(extra).endswith("|ms"):
+                on = ms_covered(D, scored)
+            elif str(extra).endswith("|covered"):
+                on = covered_pairs(P, D, extra.split(":", 1)[1].split("|")[0], scored)
+            else:
+                on = scored
+            if not on:
+                print("%s %-22s SKIPPED: too few covered pairs" % (panel, name), flush=True)
+                continue
             rows = A.score_arm(on, lambda p, E=E: A.cosine_scores(E, p))
             df = append(a.out, [dict(panel=panel, arm=name, cfg=cfg,
-                                     pair_set="MS-covered" if on is not scored else "all",
+                                     pair_set=("MS-covered" if str(extra).endswith("|ms") else
+                                       "covered" if on is not scored else "all"),
                                      components=int(E.shape[1]), **r) for r in rows])
             print("%s %-22s normalised AUPRC %6.2f (SD %.2f)  %d axes  %.0f s"
                   % (panel, name, df["normalised_auprc"].mean(),

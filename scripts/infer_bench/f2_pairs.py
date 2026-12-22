@@ -311,7 +311,8 @@ def embedding(D, cfg):
     """
     from parascape import label_benchmark as LB
     method = rule = None
-    mapk = space = weights = anchor = colw = factor = ranking = prep = None
+    mapk = space = weights = anchor = colw = factor = ranking = prep = scram = None
+    fill = None
     base = None
     parts = [t.strip() for t in cfg.split("&&")] if isinstance(cfg, str) else [cfg]
     for t in parts:
@@ -337,10 +338,22 @@ def embedding(D, cfg):
             anchor, base = t[10:], "all combined | RNA no correction"
         elif t.startswith("pcs:"):
             space = t[4:]
+        elif t.startswith("shuffle:"):
+            # `shuffle:genes` is the one genuine random arm: the rows of the FINISHED embedding are
+            # permuted, so every column keeps its numbers and every pair of columns keeps its
+            # correlation, and the only thing destroyed is WHICH GENE each row belongs to. Nothing
+            # about the gene can be read from it, so its expected normalised AUPRC is zero and it
+            # is the bottom of the scale the other arms are read against (Einar 2026-12-21).
+            scram = t[8:]
         elif t.startswith("rank:"):
             ranking = t[5:]
         elif t.startswith("prep:"):
             prep = t[5:]
+        elif t.startswith("impute:"):
+            # What stands in for a measurement that was never made. The kept pipeline puts a zero
+            # there (Einar 2026-12-22 asked what that costs), so the arms are: zeros, the column
+            # median, and a value drawn at random from the column itself.
+            fill = t[7:]
         elif t.startswith("space:"):
             factor = t[6:]
         elif t.startswith("weights:"):
@@ -362,6 +375,8 @@ def embedding(D, cfg):
         D = within_study(D, ranking)
     if prep is not None:
         D = prepare(D, names, prep)
+    if fill is not None:
+        D = impute(D, names, fill)
     if factor is not None:
         # Einar 2026-12-20: every method must be judged at the SAME width as the component count
         # the level before it chose. Until now a space: arm ignored that count and ran at the
@@ -377,7 +392,11 @@ def embedding(D, cfg):
         # changes the variance structure silently changes the number of axes as well, and the arm is
         # then measured on a different foundation from the reference.
         E = reduced(D, names, str(FIXED_K))
-    return (remap(E, method, k=mapk) if method else E), names
+    E = remap(E, method, k=mapk) if method else E
+    if scram is not None:
+        rng = np.random.default_rng(0 if scram in ("genes", "", "all") else abs(hash(scram)) % 2**31)
+        E = np.asarray(E)[rng.permutation(len(E))]
+    return E, names
 
 
 def reduced(D, names, space=None, weights=None):
@@ -1042,6 +1061,43 @@ def _embed_similarity(S, k):
 #: every method was judged on one preparation and only PCA on the whitened components. `prep:`
 #: makes the preparation an explicit, equal part of the setting.
 PREPS = ("straight", "centred", "unit", "whitened")
+
+
+
+def impute(D, names, how, seed=0):
+    """What stands in for a measurement that was never made.
+
+    The pipeline keeps `zeros`: a missing value becomes zero once the embedding is assembled, which
+    on a centred column is the column mean and on any other column is a value the measurement never
+    took. The alternatives are `median`, the median of the column over the genes it DID measure,
+    and `random`, a value drawn at random from those same measured values, which keeps the
+    distribution of the column and destroys only which gene carries which value. `random` is
+    therefore the control: whatever a panel gains over it is information, not shape.
+    """
+    rng = np.random.default_rng(seed)
+    blocks = dict(D["blocks"])
+    for n in names:
+        B = np.asarray(blocks[n], np.float64)
+        if B.ndim == 1:
+            B = B[:, None]
+        if not np.isnan(B).any():
+            continue
+        B = B.copy()
+        for j in range(B.shape[1]):
+            miss = np.isnan(B[:, j])
+            if not miss.any():
+                continue
+            seen = B[~miss, j]
+            if len(seen) == 0:
+                B[miss, j] = 0.0
+            elif how == "median":
+                B[miss, j] = float(np.median(seen))
+            elif how == "random":
+                B[miss, j] = rng.choice(seen, size=int(miss.sum()), replace=True)
+            else:                                   # "zeros": what the pipeline does today
+                B[miss, j] = 0.0
+        blocks[n] = B
+    return {**D, "blocks": blocks}
 
 
 def prepare(D, names, how):
