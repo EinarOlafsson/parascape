@@ -21,7 +21,10 @@ BATTERY = "/media/carruthers/mnt2/parascape/infer_bench/F2_battery_2026_12_19"
 BASE = "cols:dedup95 && all combined | RNA centred && pcs:all"
 #: the SCORE is best with no reduction (panel F), but a picture of the map is drawn from the
 #: components: UMAP on 1,133 raw columns puts almost every gene in one sliver.
-VIEW = "cols:dedup95 && all combined | RNA centred && pcs:313nw"
+VIEW = ("cols:dedup95 && all combined | RNA vs control && prep:unit && pcs:200nw")
+#: the chain the staircase settled on, with the columns reduced for the picture only.
+#: Euclidean distance on the raw columns puts almost every gene in one smear; the map is
+#: drawn with cosine distance, which is what the score itself uses (2026-12-21).
 OUT = os.path.join(A.CONTROLS, "map_umap.csv")
 
 
@@ -46,8 +49,8 @@ def main() -> int:
     sizes = pd.Series(part).value_counts()
     print("%d communities, largest %d genes" % (len(sizes), sizes.iloc[0]), flush=True)
 
-    Y = umap.UMAP(n_components=2, n_neighbors=a.knn, min_dist=0.1,
-                  random_state=0).fit_transform(E)
+    Y = umap.UMAP(n_components=2, n_neighbors=a.knn, min_dist=0.25, spread=1.2,
+                  metric="cosine", random_state=0).fit_transform(E)
     pd.DataFrame(dict(gene=np.asarray(D["ids"], str), x=Y[:, 0], y=Y[:, 1],
                       community=part,
                       community_size=pd.Series(part).map(sizes).to_numpy())).to_csv(a.out,

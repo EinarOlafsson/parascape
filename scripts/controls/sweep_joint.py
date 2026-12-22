@@ -16,10 +16,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import run_baseline_control as RB
 
-RES = [0.1, 0.2, 0.4, 0.8]
-KNN = [5, 10, 15, 30]
-COMP = ["all", 258, 105]
-OUT = "/media/carruthers/mnt2/parascape/controls/clustering_joint.csv"
+RES = [0.02, 0.05, 0.1, 0.15, 0.2, 0.3]
+KNN = [20, 30, 50]
+COMP = ["all"]
+OUT = "/media/carruthers/mnt2/parascape/controls/clustering_joint_ext.csv"
 
 
 def main() -> int:

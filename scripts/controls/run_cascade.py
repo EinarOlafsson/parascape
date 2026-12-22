@@ -65,6 +65,14 @@ def control_cfg(chain, nm):
 #: level -> list of (arm name, the slots it changes). The first arm of every level is the setting
 #: already in force, so every panel carries its own reference.
 LEVELS = {
+    "entry": [
+        ("deduplicated 95 % (kept)", {}),
+        ("all columns", {"entry": "cols:all"}),
+        ("measured in 3,000 genes", {"entry": "cols:cover3000"}),
+        ("measured in 5,000 genes", {"entry": "cols:cover5000"}),
+        ("measured in 7,000 genes", {"entry": "cols:cover7000"}),
+        ("measured in 8,000 genes", {"entry": "cols:cover8000"}),
+    ],
     "preprocessing": [
         ("median centred (kept)", {}),
         ("median centred, z-scored", {"prep": "prep:unit"}),
@@ -88,6 +96,8 @@ LEVELS = {
         ("median of replicates",
          {"view": "all combined | RNA median of replicates, centred + vs control"}),
         ("whitened columns", {"prep": "prep:whitened"}),
+        ("centred, against control, z-scored",
+         {"view": "all combined | RNA centred + vs control (current)", "prep": "prep:unit"}),
     ],
     "representation": [
         ("no reduction (kept)", {}),
@@ -129,7 +139,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--battery", default=BATTERY)
     ap.add_argument("--levels", nargs="*",
-                    default=["preprocessing", "representation", "clustering", "learner"])
+                    default=["entry", "preprocessing", "representation", "clustering", "learner"])
     a = ap.parse_args()
 
     D, gfold, pos, neg, P = A.load_corpus(a.battery)

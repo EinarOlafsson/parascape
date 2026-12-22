@@ -34,7 +34,18 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pair_auprc as A          # noqa: E402
 
 BATTERY = "/media/carruthers/mnt2/parascape/infer_bench/F2_battery_2026_12_19"
-BASE = "cols:dedup95 && all combined | RNA centred && pcs:all"
+# The staircase, as Einar settled it on 2026-12-22: every level is held at what the level before
+# it WON, not at what the pipeline happens to do today. "In each step we pick the best option."
+#   D preprocessing  -> scored against its control, then z-scored   (66.5, over 57.1 for centring)
+#   E representation -> 99 % of the variance, not whitened          (free, and it saves the compute)
+#   H imputation     -> a value drawn from the column itself        (13 -> 31 inside protein)
+# `pcs:nw` is 99 % of the variance without whitening, recomputed under whatever preprocessing is in
+# force, so the component count follows the decision above it instead of being frozen at 313.
+PREP = "cols:dedup95 && all combined | RNA vs control && prep:unit"
+REPR = PREP + " && pcs:nw"
+FINAL = REPR + " && impute:random"
+BASE = FINAL
+OLD_BASE = "cols:dedup95 && all combined | RNA centred && pcs:all"
 OUT = os.path.join(A.CONTROLS, "auprc_sweeps.csv")
 CURVE = os.path.join(A.CONTROLS, "auprc_curve_C.csv")
 
@@ -61,12 +72,15 @@ CATEGORIES = {
 }
 
 
-def category_blocks(P, D, want):
-    """The block names one category covers."""
+def category_blocks(P, D, want, view="all combined | RNA centred"):
+    """The block names one category covers, under the view the chain is running in.
+
+    The view matters: the RNA block is called `rna_centred` in one and `rna_contrasts` in another,
+    so a category looked up under the wrong view intersects with nothing (2026-12-22)."""
     from parascape import label_benchmark as LB
     keys = CATEGORIES[want]
     out = []
-    for n in LB.config_blocks(D, "all combined | RNA centred"):
+    for n in LB.config_blocks(D, view):
         if n in P.INTERACTION_BLOCKS:
             continue
         if any(n.startswith(k) if k.endswith("_") else (n == k or n.split(":")[0] == k)
@@ -122,7 +136,10 @@ ARMS = {
     # that filling in a never-made measurement changes nothing; over the whole matrix it barely
     # does, because the matrix is dominated by RNA-seq, which measures 94 % of genes. Within one
     # category it is a different question: MS abundance measures 3,005 of 8,140 genes.
-    "L": [(("%s, %s" % (c, how)), BASE + ("" if how == "left missing" else " && impute:%s" % tok),
+    # L sits BELOW the imputation decision in the staircase, so it is built on the representation
+    # winner, not on FINAL: FINAL already carries impute:random and every arm would collapse onto
+    # it (seen in the first rebased run, 2026-12-22).
+    "L": [(("%s, %s" % (c, how)), REPR + ("" if how == "left missing" else " && impute:%s" % tok),
            None if c == "all data" else "only:%s" % c)
           for c in ("all data", "MS abundance", "3Di", "CRISPR fitness screens")
           for how, tok in (("left missing", None), ("zeros", "zeros"),
@@ -164,10 +181,12 @@ ARMS = {
           ("whitened columns", BASE + " && prep:whitened")],
     # Einar 2026-12-21: the level is two yes-or-no choices, reduce and whiten, so it is drawn as
     # an UpSet of their four combinations and the fixed component counts are dropped.
-    "F": [("no reduction (kept)", BASE),
-          ("no reduction, whitened", BASE + " && prep:whitened"),
-          ("99 %, not whitened", "cols:dedup95 && all combined | RNA centred && pcs:313nw"),
-          ("99 %, whitened", "cols:dedup95 && all combined | RNA centred && pcs:313")],
+    # whitening here is PCA whitening; the old "no reduction, whitened" arm set prep:whitened,
+    # which collides with the prep:unit the preprocessing level won, so it is gone (2026-12-22).
+    "F": [("no reduction", PREP + " && pcs:all"),
+          ("99 % (kept)", PREP + " && pcs:nw"),
+          ("99 %, whitened", PREP + " && pcs:")],
+
     "E_OLD": [("none (kept)", BASE + " && prep:straight"),
           ("z-score", BASE + " && prep:unit"),
           ("whitened", BASE + " && prep:whitened"),
@@ -181,14 +200,18 @@ ARMS = {
           ("313 (99 % of variance)", "cols:dedup95 && all combined | RNA centred && pcs:313nw"),
           ("100", "cols:dedup95 && all combined | RNA centred && pcs:100nw"),
           ("20", "cols:dedup95 && all combined | RNA centred && pcs:20nw")],
-    "G": [("no reduction (kept)", BASE),
-          ("PCA, 20 axes", "cols:dedup95 && all combined | RNA centred && pcs:20nw"),
-          ("UMAP", BASE + " && map20:umap"),
-          ("spectral", BASE + " && map20:spectral"),
-          ("PHATE", BASE + " && map20:phate"),
-          ("Isomap", BASE + " && map20:isomap"),
-          ("t-SNE", BASE + " && map20:tsne"),
-          ("random axes", BASE + " && map20:rand20")],
+    "G": [("PCA, 99 % (kept)", FINAL),
+          ("PCA, 20 axes", FINAL.replace("pcs:nw", "pcs:20nw")),
+          ("UMAP", FINAL + " && map20:umap"),
+          ("t-SNE", FINAL + " && map20:tsne"),
+          ("PHATE", FINAL + " && map20:phate"),
+          ("Isomap", FINAL + " && map20:isomap"),
+          ("spectral", FINAL + " && map20:spectral"),
+          ("kernel PCA", FINAL + " && space:kpca"),
+          ("Mashup", FINAL + " && space:mashup"),
+          ("BIONIC", FINAL + " && space:bionic"),
+          ("rank average", FINAL + " && space:rankavg"),
+          ("random axes", FINAL + " && map20:rand20")],
 }
 
 #: the two controls every bar panel carries: the bottom of the scale and the top of it. Permuting
@@ -204,8 +227,10 @@ MS_LARGE, MS_SMALL = 100.0, 0.01
 MS_PLANT = 1.5          # the planted relation, in standard deviations of the MS columns
 
 #: panel H: neighbours considered, then the Leiden resolution, scored by co-clustering frequency
-KNN = (10, 15, 30, 50)
-RES = (0.005, 0.05, 0.2, 0.5)
+# Einar 2026-12-22: five times the range on both axes, so the panel shows where the
+# result stops moving rather than only the corner the pipeline sits in.
+KNN = (10, 30, 90, 250)
+RES = (0.005, 0.05, 0.5, 2.5)
 CONSENSUS = 5
 
 
@@ -290,10 +315,10 @@ def ms_covered(D, scored):
 
 
 
-def covered_pairs(P, D, want, scored):
+def covered_pairs(P, D, want, scored, view="all combined | RNA centred"):
     """The labelled set cut to the pairs whose both genes this category measured."""
     seen = None
-    for n in category_blocks(P, D, want):
+    for n in category_blocks(P, D, want, view):
         B = np.asarray(D["blocks"][n], float)
         if B.ndim == 1:
             B = B[:, None]
@@ -317,10 +342,26 @@ def embed(P, D, cfg, extra=None, pos=None):
         from parascape import label_benchmark as LB
         drop = extra.startswith("without:")
         want = extra.split(":", 1)[1]
-        mine = set(category_blocks(P, D, want))
+        # This branch builds its own embedding, so it has to honour the decisions the levels
+        # above it made, or the category bars are measured on a different pipeline from the rest
+        # of the figure (Einar 2026-12-22: "everything else decided previously").
+        view, prep, space, fill = "all combined | RNA centred", None, "all", None
+        for tok in cfg.split("&&"):
+            tok = tok.strip()
+            if tok.startswith("prep:"):
+                prep = tok[5:]
+            elif tok.startswith("pcs:"):
+                space = tok[4:]
+            elif tok.startswith("impute:"):
+                fill = tok[7:]
+            elif tok.startswith("cols:") or not tok:
+                continue
+            elif "|" in tok:
+                view = tok
+        mine = set(category_blocks(P, D, want, view))
         if not mine:
-            raise SystemExit("no blocks for category %r" % want)
-        names = [n for n in LB.config_blocks(D, "all combined | RNA centred")
+            raise SystemExit("no blocks for category %r under %r" % (want, view))
+        names = [n for n in LB.config_blocks(D, view)
                  if n not in P.INTERACTION_BLOCKS and ((n in mine) != drop)]
         if not names:
             raise SystemExit("category %r leaves nothing" % want)
@@ -328,14 +369,11 @@ def embed(P, D, cfg, extra=None, pos=None):
         # column filter every other arm goes through, so "without PTM" ran on 1,199 columns while
         # "all data" ran on 1,133 and the bars differed by the filter as well as by the category.
         Dc = P.select_columns(D, names, "dedup95")
-        # a category arm may also carry an impute token; the only:/without: branch does not go
-        # through P.embedding, so the token is applied here instead (Einar 2026-12-22, panel L:
-        # what imputation costs where data is ACTUALLY missing, e.g. MS abundance at 63 %).
-        for tok in cfg.split("&&"):
-            tok = tok.strip()
-            if tok.startswith("impute:"):
-                Dc = P.impute(Dc, names, tok.split(":", 1)[1])
-        E = P.reduced(Dc, names, "all")
+        if prep is not None:
+            Dc = P.prepare(Dc, names, prep)
+        if fill is not None:
+            Dc = P.impute(Dc, names, fill)
+        E = P.reduced(Dc, names, space)
         return np.nan_to_num(np.asarray(E, np.float64))
     if extra in ("ms_plant_large", "ms_plant_small"):
         D = plant_in_ms(D, pos)
@@ -472,7 +510,9 @@ def main() -> int:
             if str(extra).endswith("|ms"):
                 on = ms_covered(D, scored)
             elif str(extra).endswith("|covered"):
-                on = covered_pairs(P, D, extra.split(":", 1)[1].split("|")[0], scored)
+                on = covered_pairs(P, D, extra.split(":", 1)[1].split("|")[0], scored,
+                                   next((t.strip() for t in cfg.split("&&")
+                                         if "|" in t), "all combined | RNA centred"))
             else:
                 on = scored
             if not on:
