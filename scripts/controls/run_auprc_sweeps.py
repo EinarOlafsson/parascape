@@ -227,10 +227,12 @@ MS_LARGE, MS_SMALL = 100.0, 0.01
 MS_PLANT = 1.5          # the planted relation, in standard deviations of the MS columns
 
 #: panel H: neighbours considered, then the Leiden resolution, scored by co-clustering frequency
-# Einar 2026-12-22: five times the range on both axes, so the panel shows where the
-# result stops moving rather than only the corner the pipeline sits in.
-KNN = (10, 30, 90, 250)
-RES = (0.005, 0.05, 0.5, 2.5)
+# Einar 2026-12-22, twice: five times the RANGE on both axes, and then five times as many VALUES
+# on each. Twenty by twenty, spaced geometrically, so the panel shows the whole surface rather
+# than four corners of it.
+KNN = (5, 6, 8, 9, 11, 14, 17, 21, 26, 32, 39, 48, 59, 73, 89, 110, 135, 166, 203, 250)
+RES = (0.002, 0.00291, 0.00424, 0.00617, 0.00897, 0.0131, 0.019, 0.0277, 0.0403, 0.0586,
+       0.0853, 0.124, 0.181, 0.263, 0.383, 0.557, 0.811, 1.18, 1.72, 2.5)
 CONSENSUS = 5
 
 
