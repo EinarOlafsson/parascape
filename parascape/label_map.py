@@ -235,7 +235,7 @@ class WebData:
         self.index = {g: i for i, g in enumerate(self.ids)}
         n = len(self.ids)
         meta = nodes.get("meta", {})
-        for lid, xs, ys, name in (("1a", "x", "y", "ParaScape map: 30 neighbours, first 50 PCs"),
+        for lid, xs, ys, name in (("1a", "x", "y", "ParaScape map: 30 neighbours, 99 % of the variance"),
                                   ("alt", "x2", "y2", "UMAP, 15 neighbours, default settings")):
             if xs in c:
                 x = np.array([np.nan if v is None else float(v) for v in c[xs]])

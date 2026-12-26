@@ -24,7 +24,8 @@ Spec (every key optional except none; unknown keys and values are rejected, `val
   views              "all" or a list of view names (a view kind such as "transcript" takes its RNA-seq run views)
   exclude_studies    studies whose columns are left out (study ids of the export, `studies`)
   weights            {view: weight 0-4} over the paper weights
-  feature_step       profile the clusters and neighbours are computed on (a_whitened424 = the paper)
+  feature_step       profile the clusters and neighbours are computed on (b_pca99 = the page default,
+                     chosen by figure 2; a_whitened424 is the first published network)
   algorithm          leiden | leiden_cpm | louvain | hdbscan | infomap (where installed; resolution = Markov time)
   k, resolution, consensus, seed    graph methods (paper: 15, 0.005, 5, 0)
   min_cluster_size, min_samples     hdbscan
@@ -79,14 +80,40 @@ MAP_PARAMS = {
 }
 MAP_MODULES = {"UMAP": "umap", "densMAP": "umap", "PaCMAP": "pacmap", "TriMap": "trimap", "MDE": "pymde",
                "PHATE": "phate", "none": None}
-#: the paper clustering and map (cluster_fig_v14: Leiden-CPM 0.005, k 15, 5-seed consensus on the whitened
-#: profile; map d_top50 UMAP n_neighbors 30, min_dist 0.1)
-PAPER_SPEC = {"views": "all", "exclude_studies": [], "weights": {}, "feature_step": "a_whitened424",
-              "algorithm": "leiden_cpm", "k": 15, "resolution": 0.005, "consensus": 5, "seed": 0,
-              "map_method": "UMAP", "map_params": {"n_neighbors": 30, "min_dist": 0.1}, "map_feature_step": "d_top50",
-              "knn": 10}
+#: The page default, and every value in it comes from the stepwise result of figure 2 of the paper
+#: (Einar 2026-12-26: "All of these default values should be based on the stepwise results in
+#: figure 2"), read from the cascade of /media/carruthers/mnt2/parascape/controls:
+#:
+#:   profile      b_pca99, the components keeping 99 % of the variance, NOT whitened: 249 components
+#:                on the current corpus, normalised AUPRC 66.5 against 49.1 for the same components
+#:                whitened, which is what the page used before. Keeping every axis (551) scores the
+#:                same 66.5, so the reduction is taken at the point the score stops moving.
+#:   map          the same profile. The map ran on the first 50 components before this, and 50 is
+#:                below the range the sweep found flat (100 scored 49.9 and 20 scored 48.6 against
+#:                57.1 for no reduction on the sweep that tested them).
+#:   clustering   Leiden on modularity, k 30, resolution 0.2 -- the chain the cascade carries
+#:                (cascade_choice.json "chain"), in place of Leiden-CPM at 0.005 with k 15.
+#:
+#: The clusters and the map the page shows must be rebuilt when this changes, or the published
+#: layout and these settings no longer describe each other. The settings the first published
+#: network was built with, for reproducing it: feature_step a_whitened424, map_feature_step
+#: d_top50, leiden_cpm, k 15, resolution 0.005, consensus 5, knn 10.
+PAPER_SPEC = {"views": "all", "exclude_studies": [], "weights": {}, "feature_step": "b_pca99",
+              "algorithm": "leiden", "k": 30, "resolution": 0.2, "consensus": 5, "seed": 0,
+              "map_method": "UMAP", "map_params": {"n_neighbors": 30, "min_dist": 0.1}, "map_feature_step": "b_pca99",
+              "knn": 30}
+#: The settings the FIRST published network was built with (cluster_fig_v14: Leiden-CPM 0.005, k 15,
+#: 5-seed consensus on the whitened profile; map on the first 50 components). Kept so that published
+#: layout can still be reproduced exactly after PAPER_SPEC moved to the figure-2 answer.
+PUBLISHED_V1_SPEC = {"views": "all", "exclude_studies": [], "weights": {}, "feature_step": "a_whitened424",
+                     "algorithm": "leiden_cpm", "k": 15, "resolution": 0.005, "consensus": 5, "seed": 0,
+                     "map_method": "UMAP", "map_params": {"n_neighbors": 30, "min_dist": 0.1},
+                     "map_feature_step": "d_top50", "knn": 10}
+#: The neighbours and resolution each algorithm starts at. Leiden on modularity takes the figure-2
+#: values from PAPER_SPEC, because that is the pair of settings the figure swept and kept (k 30,
+#: resolution 0.2), and a page that defaults to Leiden must default to the swept setting as well.
 GRAPH_DEFAULTS = {"leiden_cpm": {"k": CA.default_knn("leiden_cpm"), "resolution": CA.RESOLUTION["leiden_cpm"]},
-                  "leiden": {"k": CA.default_knn("leiden"), "resolution": CA.RESOLUTION["leiden"]},
+                  "leiden": {"k": PAPER_SPEC["k"], "resolution": PAPER_SPEC["resolution"]},
                   "louvain": {"k": CA.default_knn("louvain"), "resolution": CA.RESOLUTION["louvain"]},
                   "infomap": {"k": 15, "resolution": 1.0}}
 HDBSCAN_DEFAULTS = {"min_cluster_size": 20, "min_samples": 0}

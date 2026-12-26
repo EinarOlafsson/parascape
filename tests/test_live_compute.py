@@ -63,9 +63,11 @@ def test_spec_is_strict(inp, spec, words):
 
 def test_defaults_are_the_paper_settings(inp):
     s = LC.validate({}, inp)
+    # the figure-2 stepwise answer (Einar 2026-12-26), not the first published network
     assert (s["algorithm"], s["k"], s["resolution"], s["consensus"], s["feature_step"]) == \
-        ("leiden_cpm", 15, 0.005, 5, "a_whitened424")
-    assert LC.spec_key(s) == LC.spec_key(LC.validate({"k": 15}, inp))
+        ("leiden", 30, 0.2, 5, "b_pca99")
+    assert s["map_feature_step"] == "b_pca99"
+    assert LC.spec_key(s) == LC.spec_key(LC.validate({"k": 30}, inp))
 
 
 def test_compute_recovers_groups_and_shapes(inp):
@@ -106,7 +108,10 @@ def test_map_rescaled(inp):
 
 
 def test_paper_partition_reproduced():
-    """The paper settings on every view reproduce the published clusters (cluster_fig_v14 genes.csv)."""
+    """The first published settings on every view reproduce the published clusters (cluster_fig_v14 genes.csv).
+
+    Against PUBLISHED_V1_SPEC, not PAPER_SPEC: the page default moved to the figure-2 answer on
+    2026-12-26, so the frozen partition is reproduced by the settings it was built with."""
     if not os.path.exists(os.path.join(EXPORT, "manifest.json")):
         pytest.skip(f"the live-inputs export is not here ({EXPORT}); it is private data on Hugging Face")
     if not os.path.exists(PAPER_GENES):
@@ -118,7 +123,7 @@ def test_paper_partition_reproduced():
         # where it differs from the frozen paper result, and only an export that matches it can reproduce it
         pytest.skip(f"the export is of current data, not the paper data (differs in "
                     f"{', '.join(inputs.manifest.get('differs_from_paper') or [])})")
-    spec = {**LC.PAPER_SPEC, "map_method": "none", "map_params": {}, "knn": 0}
+    spec = {**LC.PUBLISHED_V1_SPEC, "map_method": "none", "map_params": {}, "knn": 0}
     spec.pop("map_feature_step")
     r = LC.compute(spec, inputs)
     paper = pd.read_csv(PAPER_GENES).set_index("gene_id")["cluster"].reindex(inputs.genes).to_numpy()
@@ -128,11 +133,11 @@ def test_paper_partition_reproduced():
 
 
 def test_cache_key_is_canonical_and_versioned(inp):
-    a = LC.validate({"views": ["sequence", "translation"], "exclude_studies": ["S2", "S1"], "resolution": 0.0050}, inp)
-    b = LC.validate({"exclude_studies": ["S1", "S2"], "views": ["translation", "sequence"], "resolution": 5e-3,
-                     "k": 15.0}, inp)
+    a = LC.validate({"views": ["sequence", "translation"], "exclude_studies": ["S2", "S1"], "resolution": 0.2}, inp)
+    b = LC.validate({"exclude_studies": ["S1", "S2"], "views": ["translation", "sequence"], "resolution": 0.20,
+                     "k": 30.0}, inp)
     assert LC.spec_key(a, "v1") == LC.spec_key(b, "v1") != LC.spec_key(a, "v2")
-    assert LC.spec_key(a, "v1") != LC.spec_key(LC.validate({"resolution": 0.006}, inp), "v1")
+    assert LC.spec_key(a, "v1") != LC.spec_key(LC.validate({"resolution": 0.25}, inp), "v1")
 
 
 def test_cached_compute_loads_instead_of_recomputing(inp, tmp_path, monkeypatch):
