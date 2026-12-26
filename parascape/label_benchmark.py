@@ -68,6 +68,13 @@ TYPES = {
     "lineage breadth": (("lineage",), (), ()),
     "sequence / structure": (("sequence", "structure_computed", "structure_measured", "domain"), (),
                              ("esm", "secondary_structure", "3di")),
+    # The two kinds only P. falciparum has: microarrays (6,972 columns over 150 studies) and
+    # published processed gene tables (78 over 4). They are not columns of a gene table and not
+    # views of it, so they carry no entry here; `parascape.pf_blocks` supplies the blocks and this
+    # entry only makes the kind EXIST, so "all combined" reaches them. For T. gondii both are
+    # empty and nothing about the benchmark changes (`tests/test_label_benchmark.py`).
+    "microarray": ((), (), ()),
+    "published gene tables": ((), (), ()),
 }
 #: label columns never allowed among the features
 FORBIDDEN = ("lit_", "n_papers", "string_", "corum", "kegg", "ortholopit", "compartment", "lopit",
@@ -351,7 +358,7 @@ def build_inputs(ctx: "IB.BenchmarkContext", log=print) -> dict:
 
 def configs(D: dict) -> dict:
     """{configuration: block names}: all combined and RNA-seq alone per representation, each data type alone."""
-    allt = [n for t in TYPES for n in D["members"][t]]
+    allt = [n for t in TYPES for n in D["members"].get(t, [])]
     out = {}
     arms = [k for k in ("b", "c", "d", "m") if all(n in D["blocks"] for n in RNA[k])]
     arms += [k for k in (*_E23_ARMS, *_E24_ARMS) if all(n in D["blocks"] for n in RNA[k])]
@@ -359,7 +366,7 @@ def configs(D: dict) -> dict:
         out[f"all combined | RNA {RNA_NAMES[k]}"] = allt + RNA[k]
         out[f"RNA-seq only | {RNA_NAMES[k]}"] = RNA[k]
     for t in TYPES:
-        if D["members"][t]:
+        if D["members"].get(t):
             out[f"{t} only"] = D["members"][t]
     return out
 
