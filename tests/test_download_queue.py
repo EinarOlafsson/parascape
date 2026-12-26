@@ -94,6 +94,14 @@ def test_a_strategy_the_preparation_cannot_take_is_not_wanted():
     assert "rnaseq" in reason
 
 
+def test_strand_specific_and_non_coding_rna_runs_are_wanted():
+    """ERP165485 (ssRNA-seq) and SRP087723 (ncRNA-Seq) were recorded as having no runs."""
+    for strategy in ("ssRNA-seq", "ncRNA-Seq"):
+        run = {"scientific_name": "Toxoplasma gondii", "library_strategy": strategy,
+               "fastq_ftp": "x"}
+        assert DQ.wanted(run, "toxoplasma", "rnaseq") == "", strategy
+
+
 def test_a_strategy_is_matched_whatever_its_capitals():
     run = {"scientific_name": "Toxoplasma gondii", "library_strategy": "ATAC-seq",
            "fastq_ftp": "x"}

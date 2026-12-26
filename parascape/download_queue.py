@@ -46,10 +46,16 @@ SCIENTIFIC_NAME = {"toxoplasma": "Toxoplasma", "plasmodium": "Plasmodium",
 REFERENCES = {"toxoplasma": ("ME49", "ME49_host"), "plasmodium": ("Pf3D7", "Pf3D7_host"),
               "cryptosporidium": ("CpIOWA",)}
 #: Library strategies each preparation can take, matched without regard to case: the repositories
-#: write the same strategy as ``ATAC-Seq`` and as ``ATAC-seq``. A blank strategy is kept, because
-#: they leave it empty often enough that dropping it would lose real runs, and the preparation
+#: write the same strategy as ``ATAC-Seq`` and as ``ATAC-seq``. ``ssRNA-seq`` is
+#: strand-specific messenger RNA sequencing, so it is quantified in the same columns as
+#: ``RNA-Seq``; ``ncRNA-Seq`` measures non-coding transcripts and is quantified against the
+#: same transcriptome, so the abundance it reports is of the non-coding fraction and is read
+#: as its own measurement (Einar 2026-12-26: both admitted, after ERP165485 and SRP087723
+#: were recorded as having no runs because neither strategy was listed).
+#: A blank strategy is kept, because they leave it empty often enough that dropping it would
+#: lose real runs, and the preparation
 #: itself reports a run whose reads do not map.
-STRATEGIES = {"rnaseq": ("RNA-Seq", "OTHER", "Ribo-Seq", ""),
+STRATEGIES = {"rnaseq": ("RNA-Seq", "ssRNA-seq", "ncRNA-Seq", "OTHER", "Ribo-Seq", ""),
               "chromatin": ("ChIP-Seq", "ATAC-Seq", "Hi-C", "MNase-Seq", "DNase-Hypersensitivity",
                             "FAIRE-seq", "Bisulfite-Seq", "OTHER", "")}
 #: Preparations whose input is sequencing runs. Everything else is fetched as files, not runs.
