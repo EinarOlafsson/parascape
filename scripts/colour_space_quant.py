@@ -282,19 +282,30 @@ def _get(url: str, headers: dict | None = None, tries: int = 6) -> bytes:
 
 def sniff(url: str, records: int = 200) -> str:
     """'colour' or 'base' for the first reads of a (gzipped) FASTQ on ENA."""
+    import zlib
     bare = re.sub(r"^[a-z]+://", "", url)
-    raw = b""
+    text = ""
     for attempt in range(6):                          # first 2 MB; HTTPS and FTP alternately (see download)
         source = ("https://" if attempt % 2 == 0 else "ftp://") + bare
         got = subprocess.run(["curl", "-sS", "-L", "-r", "0-2000000", source], capture_output=True)
-        if got.returncode == 0 and got.stdout:
-            raw = got.stdout
+        raw = got.stdout if got.returncode == 0 else b""
+        # curl can return 0 with a body that is not the file: an HTML or FTP error page, or a
+        # truncated start. Decompressing that raised zlib "incorrect header check" and killed the
+        # run (six SOLiD runs, 2026-12-28). The body is checked here instead, and a bad one is
+        # another attempt rather than a crash. A few ENA submitted files are not compressed at
+        # all, so plain text is accepted as it stands.
+        if raw[:2] == b"\x1f\x8b":
+            try:
+                text = zlib.decompressobj(31).decompress(raw).decode("ascii", "replace")
+            except zlib.error:
+                text = ""
+        elif raw[:1] == b"@":
+            text = raw.decode("ascii", "replace")
+        if text:
             break
         time.sleep(20 * (attempt + 1))
-    if not raw:
+    if not text:
         raise RuntimeError(f"could not read the first reads of {bare}")
-    import zlib
-    text = zlib.decompressobj(31).decompress(raw).decode("ascii", "replace")
     seqs = text.split("\n")[1::4][:records]
     seqs = [s for s in seqs if s]
     if not seqs:
