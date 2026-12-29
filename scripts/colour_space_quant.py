@@ -329,16 +329,26 @@ def download(url: str, dest: Path, md5: str | None = None, tries: int = 8) -> Pa
     bare = re.sub(r"^[a-z]+://", "", url)
     if md5 and dest.exists() and _md5(dest) == md5:
         return dest                                   # complete from an earlier attempt
-    for attempt in range(tries):
+    # ENA closes a large transfer part way through ("transfer closed with N bytes remaining"),
+    # over and over: three SOLiD runs used up a fixed eight attempts that way and were recorded as
+    # failures although every attempt had brought the file closer (2026-12-28). An attempt that
+    # made the file grow does not count against the limit, so a download gives up only when it
+    # stops making progress; `attempts` caps the total so a truly dead URL still ends.
+    stalled, attempt, attempts = 0, 0, 200
+    while stalled < tries and attempt < attempts:
         # ENA refuses HTTPS connections now and then while FTP still answers: alternate the two.
         source = ("https://" if attempt % 2 == 0 else "ftp://") + bare
+        before = dest.stat().st_size if dest.exists() else 0
         rc = subprocess.run(["curl", "-sS", "-L", "--fail", "-C", "-", "--retry", "5", "--retry-connrefused",
                              "-o", str(dest), source]).returncode
+        attempt += 1
         if rc == 0:
             break
         if rc == 33:                                  # range not satisfiable: restart from scratch
             dest.unlink(missing_ok=True)
-        time.sleep(30 * (attempt + 1))
+        after = dest.stat().st_size if dest.exists() else 0
+        stalled = 0 if after > before else stalled + 1
+        time.sleep(30 * (stalled + 1))
     else:
         raise RuntimeError(f"download failed: {bare}")
     if md5 and _md5(dest) != md5:
