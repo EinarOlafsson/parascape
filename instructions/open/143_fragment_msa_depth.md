@@ -43,6 +43,15 @@ not establish anything, for three reasons, each sufficient on its own:
 So what 143 may claim is the premise — the alignments are catastrophically shallow — and nothing
 about what depth does.
 
+**And there is nothing to be gained by mining the existing corpus harder, because the variation is
+not merely small, it is zero.** Verified both ways on 2026-12-30: the accessions whose `msa_A` varies
+are *precisely* the 30 with more than one fragment, identical sets with no exception in either
+direction, and the maximum number of distinct depths within a single fragment is **1**. Alignment
+depth is deterministic per fragment — the same fragment always yields the same depth — so no amount
+of further folding of existing fragments creates any within-fragment variation to learn from. The
+only way this question can be answered is to generate the variation deliberately, which is what this
+instruction does. The cheaper-looking alternative does not exist.
+
 ## THE MECHANISM IS NOT "SMALLER MEANS DEEPER", AND THE DATA SAY SO
 
 Within these 157 fragments, depth correlates with fragment length at Spearman **+0.541**: the longer

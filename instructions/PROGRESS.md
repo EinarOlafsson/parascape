@@ -369,7 +369,14 @@ Measured 2026-11-18 19:30. Each was pushed on repeatedly and has no hidden task 
   chains that differ by 1,000-fold (bait +0.172, host +0.440), the sign flips across fragment-length
   quartiles (-0.148, -0.274, -0.139, +0.115 against interface pLDDT), and decisively `msa_A` varies
   across its pairs for only **30 of 93** baits, so depth is a per-bait constant and the effective
-  sample is about 93 baits rather than 1,571 rows. **The mechanism is not "smaller is deeper"**: depth rises with fragment length (+0.54), so
+  sample is about 93 baits rather than 1,571 rows. **Nor can the existing corpus be mined harder**:
+  the accessions whose `msa_A` varies are precisely the 30 with more than one fragment (identical
+  sets, no exception either way) and the maximum number of distinct depths within one fragment is
+  **1**, so depth is deterministic per fragment and the within-fragment variation is zero by
+  construction. The variation has to be generated deliberately, which is what this instruction is
+  for. The 1,000-fold gap between the two chains of one job is also the cleanest statement of why
+  the screen is hard: AlphaFold is asked to predict an interface where one partner has 2,592
+  homologues to learn from and the other has 6. **The mechanism is not "smaller is deeper"**: depth rises with fragment length (+0.54), so
   a test built on that expectation would fail. What is real is that fragments **of the same protein**
   differ in depth by a median factor of **4**, a third quartile of 17 and a maximum of **4,422** —
   a conserved domain embedded in lineage-specific low-complexity sequence never collects its own hits
