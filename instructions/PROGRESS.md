@@ -314,13 +314,28 @@ Measured 2026-11-18 19:30. Each was pushed on repeatedly and has no hidden task 
   nothing and one regime is genuinely untested — these screens fold fragments down to 30 residues,
   below the 58-residue minimum here — but it is never presented as the answer to the length confound.
 
-  **One real improvement, from a paired bootstrap I ran on the scored file (2,000 resamples,
-  2026-12-30):** `pdockq2max` beats `pdockq2` by +0.0130 [+0.0011, +0.0252] overall and +0.0158
-  [+0.0016, +0.0309] among acceptable models, so the interval excludes zero in both regimes and
-  `pdockq2max` replaces `pdockq2`. Two apparent improvements do not survive: `if_plddt_heavy4` has
-  the best AUROC at the 0.80 threshold (0.975) but is not a better ranker (-0.0185 [-0.0455,
-  +0.0036]), and `if_plddt` against `pdockq2max` is not distinguishable (+0.0153 [-0.0165, +0.0492]).
-  **Plain `if_plddt` remains the column to sort on.** **Pinc and actifpTM are listed from abstracts and secondary
+  **Paired bootstrap, run twice with different seeds and agreeing to the third decimal** (2,000
+  resamples; durable scored file `reports/dockq_benchmark_extended.csv`, 408 rows): `pdockq2max`
+  against `pdockq2` is +0.0130 [+0.0007, +0.0258] overall and +0.0158 [+0.0010, +0.0328] among
+  acceptable models. Pairing is what made it visible, but the lower bound touches zero, the one-sided
+  p is about 0.018 before correction, about twelve metrics and four paired comparisons were screened
+  on this one set (Bonferroni over the four puts it near 0.07), and +0.013 is 2.5 % of what
+  `if_plddt` already carries. So **`pdockq2max` is no worse and probably trivially better: prefer it
+  because it is free, and do not call it a finding.** Nothing is refolded or re-ranked on 0.013.
+  `if_plddt_heavy4` has the best AUROC at the 0.80 threshold (0.975) but is not a better ranker
+  (-0.0185 [-0.0439, +0.0041]), and `if_plddt` against `pdockq2max` is not distinguishable
+  (+0.0153 [-0.0157, +0.0515]). **Plain `if_plddt` remains the column to sort on.**
+
+  **The result that matters: only interface-derived metrics rank.** Computed from the interface
+  itself — `if_plddt` +0.502, the pDockQ2 family +0.473 to +0.486, interface PAE -0.585, contact
+  count -0.519 — these rank. Derived from the model own global confidence — ipTM, ipSAE at every d0,
+  iLIS — these sit inside a **0.02 band** and are **anti-correlated** among already-acceptable
+  models. It survived three d0 definitions and a direction split, so no better variant will fix it.
+  Both screens therefore **record the global-confidence metrics as detectors of total failure and
+  rank on the interface metrics**. It also predicts **ipSAE2, Pinc and actifpTM will not help much**,
+  all three being global-confidence derivatives (actifpTM explicitly, being ipTM restricted to the
+  confident interface), which drops `foldmetrics` down the list for Einar: the expected gain is small
+  and the unread equations are no longer the only reason to leave them alone. **Pinc and actifpTM are listed from abstracts and secondary
   citations; their exact equations have not been read** (bioRxiv rate-limited every request on
   2026-12-30 and both publisher pages refused), and a guessed sigmoid is worse than no column.
 

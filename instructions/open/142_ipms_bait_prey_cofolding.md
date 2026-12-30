@@ -235,14 +235,41 @@ costs nothing, and one regime really is untested: these screens fold fragments d
 below the 58-residue minimum on this benchmark, against full host domains. Nobody should expect it
 to rank.
 
-**One improvement is real, checked by a paired bootstrap** (2,000 resamples on the same pairs, run
-2026-12-30): `pdockq2max` beats `pdockq2` by **+0.0130 [+0.0011, +0.0252]** over all pairs and
-**+0.0158 [+0.0016, +0.0309]** among acceptable models — small, but the interval excludes zero in
-both regimes, so **sort on `pdockq2max`, not `pdockq2`**. Two things that looked like improvements
-are not: `if_plddt_heavy4` has the best AUROC at the 0.80 threshold (0.975) but is **not** a better
-ranker than plain `if_plddt` (-0.0185 [-0.0455, +0.0036], if anything slightly worse), and
-`if_plddt` against `pdockq2max` is not distinguishable (+0.0153 [-0.0165, +0.0492]). **Plain
-`if_plddt` remains the column to sort on.**
+**What the paired bootstrap says** (2,000 resamples on the same pairs, run twice on 2026-12-30 by
+two sessions with different seeds, agreeing to the third decimal in both directions; scored file
+`reports/dockq_benchmark_extended.csv`, 408 rows). `pdockq2max` against `pdockq2` is
+**+0.0130 [+0.0007, +0.0258]** over all pairs and **+0.0158 [+0.0010, +0.0328]** among acceptable
+models. Pairing on the same pairs is what made that visible at all, and it should still be written
+down honestly: the lower bound is touching zero, the one-sided p is about 0.018 before any
+correction, roughly twelve metrics and four paired comparisons were screened on this one 408-pair
+set (Bonferroni over the four alone puts it near 0.07), and +0.013 is about 2.5 % of the signal
+`if_plddt` already carries at +0.502. So **`pdockq2max` is no worse than `pdockq2` and probably
+trivially better: prefer it because it is free, and do not record it as a finding.** Nothing is
+refolded or re-ranked on the strength of 0.013.
+
+Two things that looked like improvements are not: `if_plddt_heavy4` has the best AUROC at the 0.80
+threshold (0.975) but is **not** a better ranker than plain `if_plddt`
+(-0.0185 [-0.0439, +0.0041], if anything slightly worse), and `if_plddt` against `pdockq2max` is not
+distinguishable (+0.0153 [-0.0157, +0.0515]). **Plain `if_plddt` remains the column to sort on**, on
+the ground that it is no worse and simpler.
+
+### The result that matters: only interface-derived metrics rank
+
+This is the finding to carry out of all of it, and it is a statement about what each quantity
+measures rather than about anyone implementation.
+
+* **Computed from the interface itself — these rank.** `if_plddt` +0.502, the pDockQ2 family +0.473
+  to +0.486, interface PAE -0.585, contact count -0.519.
+* **Derived from the model own global confidence estimate — these do not.** ipTM, ipSAE at every d0,
+  iLIS: all inside a **0.02 band**, and **anti-correlated** among already-acceptable models.
+
+It survived three independent d0 definitions and a direction split, so it will not be fixed by a
+better variant. For both screens: **record the global-confidence metrics as detectors of total
+failure, rank on the interface metrics**, and do not expect a new ipTM variant from the literature to
+change that. It also predicts that **ipSAE2, Pinc and actifpTM will not help much**, since all three
+are global-confidence derivatives — actifpTM explicitly so, being ipTM restricted to the confident
+interface — which lowers the value of installing `foldmetrics` for them. They stay unimplemented, and
+the reason is now a measurement rather than only the unread equations.
 
 **Equally, do not quote the AUROCs as evidence the metrics are good.** The DockQ distribution here
 is median 0.923 with a first quartile of 0.839 and only 26 of 408 below 0.23, and the failures are
@@ -314,7 +341,8 @@ from bad, Spearman whether it orders them, and ipSAE answers the first well and 
 all. So ipSAE and ipTM stay in the table as **detectors**, interface pLDDT and pDockQ2 are the
 **rankers**, and a decision says which of the two questions it is asking before it picks a column.
 
-**Implementation.** `foldmetrics` 0.2.2 (PyPI, 4 Nov 2026, `github.com/ChiaChunL/foldmetrics`,
+**Implementation** (and see the families result above, which lowers the expected gain from all of
+this). `foldmetrics` 0.2.2 (PyPI, 4 Nov 2026, `github.com/ChiaChunL/foldmetrics`,
 BSD-3) computes ipSAE, ipSAE2, pDockQ, pDockQ2 in both variants, LIS, ipLDDT, iPAE and DockQ in one
 pass, and reports that it matches `ipsae.py` digit for digit at cut-offs 10/10, ColabFold to 1e-5,
 the official DockQ v2 package to 1e-4 and the IPSAE2 reference to 1e-12 on 326 real models. That
