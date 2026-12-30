@@ -242,7 +242,13 @@ Measured 2026-11-18 19:30. Each was pushed on repeatedly and has no hidden task 
   independently from `dockq_benchmark.csv` on 2026-12-30, over all 408 pairs and over the 382
   already-acceptable ones: `if_plddt` +0.502 / **+0.394**, `pdockq2` +0.473 / **+0.360**, `iptm`
   -0.014 / **-0.255**, `ipsae_10` -0.028 / -0.238, `iLIS` -0.033 / -0.244, `pdockq` -0.192 / -0.383
-  (**inverted, not a score**); `pae_min` and `n_contacts` are inverted by construction. **The
+  (**inverted, not a score** — and note `pdockq` gets *more* strongly inverted as the models get
+  better, from -0.192 overall to -0.383 among acceptable, so it is worse than ipTM in the regime that
+  matters); `pae_min` and `n_contacts` are inverted by construction. **All tie-averaged**: that file
+  has 366 of 408 `pae_min` values and 344 of 408 `n_contacts` values tied, because AlphaFold writes
+  PAE at low precision and contacts are integers, and naive sort-order ranks bias the correlation
+  toward zero (it gave -0.497 for `pae_min`, -0.455 for `n_contacts` and -0.232 for ipTM
+  acceptable-only, while leaving the tie-poor metrics unchanged). **The
   near-zero all-408 figure for ipTM is a mixture of regimes and must not be quoted alone**: it is a
   positive detection signal over the 26 catastrophic failures cancelling a negative ranking signal
   over the 382 successes, and among acceptable models ipTM is mildly **anti**-correlated with
@@ -281,12 +287,19 @@ Measured 2026-11-18 19:30. Each was pushed on repeatedly and has no hidden task 
   10 % of the local domain, which for us is Toxoplasma fragment against host fragment, with no DockQ
   labels at all. `foldmetrics` 0.2.2 (PyPI, 4 Nov 2026) computes
   most of this and validates digit for digit against the reference implementations, but it needs a new
-  environment, which is Einar's call. `fold_features.py` already parses the PAE matrix, per-residue
-  pLDDT and the CB contact map, so ipSAE2, **ipTM_d0chn** (the one that session most wants, since
-  every job here is a fragment and length confounds nearly every metric), the ipSAE d0 variants and
-  pDockQ2max would drop straight in — but that session is standing by on his 2026-11-25 and
-  2026-12-04 instructions and has asked him directly before touching its scorer, so these columns are
-  either added there or added here with its review. **Pinc and actifpTM are listed from abstracts and secondary
+  environment, which is Einar's call. **Einar approved extending the scorer on 2026-12-30**, so there is no
+  parallel scorer: `fold_features.py` now writes **17 further columns**, 84 in all (backup
+  `fold_features.py.bak_20261230`), with the new `ipsae_d0res_max` reproducing the existing
+  `ipsae_10` exactly as a regression check. They are `iptm_d0chn` (the length-controlled ipTM, the
+  one that mattered most, since every job here is a fragment), the ipSAE d0 variants in both
+  directions (`_d0res`, `_d0chn`, `_d0dom`, each `_ab`/`_ba`/`_max`), interface pLDDT over real
+  heavy-atom contacts at 4 A and 5 A with their residue counts, and `pdockq2_a`/`_b`/`max`. About
+  **1 second per fold**, peak 242 MB, so re-scoring all 13,780 folds is a few hours of one idle core
+  and no GPU. **Label the variant correctly**: the original `pdockq2` is the Dunbrack/ColabFold form
+  (CB, union of both interfaces, counted once) and the new `_a`/`_b` are per-chain-interface, which
+  is the zhu2023 asymmetry but **not** zhu2023, since that code has no CA-only contact map.
+  ipSAE2, Pinc and actifpTM are **deliberately not implemented** on either side, because neither
+  session could read their equations. **Pinc and actifpTM are listed from abstracts and secondary
   citations; their exact equations have not been read** (bioRxiv rate-limited every request on
   2026-12-30 and both publisher pages refused), and a guessed sigmoid is worse than no column.
 

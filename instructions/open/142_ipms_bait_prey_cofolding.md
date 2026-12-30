@@ -120,7 +120,7 @@ AF3_OUT=/path/to/your_output python3 fold_features.py <queue.csv> <out.csv>
 It takes a queue CSV with a `job` column (the output directory name) and writes **one row per pair**,
 not per seed; `AF3_OUT` is overridable precisely so another session can score folds written
 elsewhere. Reference output: `reports/features_master.csv`, **67 columns x 1,571 rows** (verified
-2026-12-30). The scoring thresholds, decoy FDR, positive-control recovery and the
+2026-12-30), now **84** with the 17 columns added on 2026-12-30 (below). The scoring thresholds, decoy FDR, positive-control recovery and the
 compartment-matched decoy pool live in `parascape/cofold_screen.py`, driven by
 `scripts/run_cofold_screen.py` (build / run / score, each resumable behind DONE markers). Both
 screens use these; a second scorer would break "one operation, one implementation" and produce
@@ -176,6 +176,18 @@ AUROC at the three CAPRI thresholds:
 
 `pae_min` and `n_contacts` are inverted by construction, which is why their AUROC is near zero and
 their Spearman negative; read their sign, not their magnitude.
+
+**`pdockq` is worse than ipTM in the regime that matters.** It is -0.192 over all 408 pairs but
+**-0.383 among acceptable models**, so it gets *more* strongly inverted as the models get better.
+It is not a score here under any reading.
+
+**All of these are tie-averaged rank correlations, and that is not a detail.** `dockq_benchmark.csv`
+is full of ties — 366 of 408 `pae_min` values and 344 of 408 `n_contacts` values — because AlphaFold
+writes PAE at low precision and contact counts are integers. Ranking by sort order and giving tied
+values distinct ranks biases the correlation toward zero: it put `pae_min` at -0.497 instead of
+-0.585, `n_contacts` at -0.455 instead of -0.519, and ipTM acceptable-only at -0.232 instead of
+-0.255, while leaving the tie-poor metrics unmoved to three decimals. Any recomputation of this
+table averages tied ranks.
 
 **The all-408 figure for ipTM is a mixture of two regimes and must not be quoted on its own.** The
 near-zero -0.014 is a positive detection signal across the 26 catastrophic failures cancelling a
@@ -261,15 +273,25 @@ the official DockQ v2 package to 1e-4 and the IPSAE2 reference to 1e-12 on 326 r
 makes it the cheapest route to most of this table, but it needs a Python environment, and new
 environments are Einar's call ([[conda-env-constraints]]) — so either ask, or vendor the formulas
 into `cofold_screen.py`, which is the safer option for the ones already validated there. The
-AlphaFold session confirmed that `fold_features.py` already parses the PAE matrix, per-residue pLDDT
-and the CB contact map, so ipSAE2, ipTM_d0chn, the ipSAE d0 variants and pDockQ2max would drop
-straight in, and named **ipTM_d0chn** as the one it most wants, for the reason above: every job in
-these screens is a fragment and length confounds nearly every interface metric, so a
-length-controlled ipTM is the missing control. It has **not** written it: Einar told it on
-2026-11-25 to stand by and on 2026-12-04 to report findings and start nothing, and a request relayed
-through another session is not his instruction, so it has asked him directly whether to extend the
-scorer. If he says no, these columns are added here and that session reviews them rather than
-duplicating the work. **Do not re-derive a formula from memory**: Pinc and actifpTM are in this table from their abstracts and from
+**most of this is already done — Einar approved extending the scorer on 2026-12-30, so do not write a
+parallel one.** `fold_features.py` now writes **17 further columns** (backup
+`fold_features.py.bak_20261230`), and the regression check is clean: the new `ipsae_d0res_max`
+reproduces the existing `ipsae_10` exactly. They are `iptm_d0chn` (the length-controlled ipTM, and
+the reason to want it: every job in these screens is a fragment and length confounds nearly every
+interface metric); `ipsae_d0res_ab/_ba/_max`, `ipsae_d0chn_ab/_ba/_max` and
+`ipsae_d0dom_ab/_ba/_max`, exposing both directions and all three d0 choices;
+`if_plddt_heavy4`/`n_if_res_heavy4` and `if_plddt_heavy5`/`n_if_res_heavy5`, interface pLDDT over
+real heavy-atom contacts at 4 A and 5 A; and `pdockq2_a`/`pdockq2_b`/`pdockq2max`. Cost measured at
+about **1 second per fold**, peak 242 MB, heavy-atom contacts chunked at 2,048 atoms, so re-scoring
+all 13,780 existing folds is a few hours of one idle core and no GPU at all.
+
+**Label the pDockQ2 variant correctly.** The existing `pdockq2` column is the Dunbrack/ColabFold
+form: CB, the union of both interfaces, each contact counted once. The new `_a`/`_b` columns score
+one chain interface at a time, which is the asymmetry the `zhu2023` form introduces, but they are
+**not** zhu2023, because that code has no CA-only contact map. Do not call them zhu2023 anywhere.
+
+**ipSAE2, Pinc and actifpTM are deliberately NOT implemented**, in that scorer or here, and the code
+says so. **Do not re-derive a formula from memory**: Pinc and actifpTM are in this table from their abstracts and from
 secondary citations, their exact equations have not yet been read (bioRxiv rate-limited every
 request on 2026-12-30 and both publisher pages refused), and a guessed sigmoid is worse than no
 column.
