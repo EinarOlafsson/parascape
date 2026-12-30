@@ -192,6 +192,17 @@ Measured 2026-11-18 19:30. Each was pushed on repeatedly and has no hidden task 
   uniform MS re-search) included in the run. Folding itself also needs his word, because he stopped
   the large run on 2026-11-25.
 
+* **142 — co-fold every IP-MS bait with its partners (Einar 2026-12-30).** Two sets, measured
+  2026-12-30 on `ms_enrichment`: **1,094 unique pairs** significantly enriched (z >= 2; 24 projects,
+  51 conditions, 31 baits, 932 preys) and **7,060 unique pairs** present with the tagged protein but
+  not the control (283 baits, 2,940 preys); they share only **171** pairs, union **7,983**. The
+  control-based set is **9.3-fold** over the same-bait random-prey control, the enriched set has a
+  **0.000** share of STRING measured pairs, which is settled before it is folded. Cost measured, not
+  guessed: ~**1,600 GPU hours** unfiltered and ~**400 GB** of output (684 GB over 13,780 past folds,
+  about 50 MB each) against **55 GB free on mnt1**, so disk binds before the card. Fold in waves,
+  each with the known complexes and a same-bait random-prey negative control. Folding itself waits
+  for his word, as the stopped run does.
+
 ## Waiting on Einar
 * Which figure to build first — figure 2 (control comparability) is the recommendation.
 * The download disk, above.
