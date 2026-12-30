@@ -346,7 +346,12 @@ Measured 2026-11-18 19:30. Each was pushed on repeatedly and has no hidden task 
   **worst average precision of the ten at 0.403**, so it is a diagnostic rather than a ranker and
   spread alone would have promoted it wrongly. That support is **30 positives and 102 negatives
   across 11 baits**, one supplying 7, crosslink-derived, so the effective sample is 11 clusters not
-  132 rows, and it is always quoted with that size. Also **the pdockq2max preference is withdrawn**: the +0.013 was real on the
+  132 rows, and it is always quoted with that size. **The sample cannot resolve which
+  feature is best**: single-feature AUC runs 0.68 to 0.81 across all ten with overlapping intervals,
+  and the paired bootstrap on this same data gave an average-precision difference of -0.046
+  [-0.149, +0.035], not distinguishable. `if_plddt` is a reasonable default because it is top on both
+  populations and keeps its spread, not because the corpus shows it beating the alternatives — LIS at
+  0.753/0.567 is 0.05 behind with overlapping intervals. Also **the pdockq2max preference is withdrawn**: the +0.013 was real on the
   benchmark and irrelevant on the corpus. The general lesson is that the two regimes are not the same
   population, so any value fitted on solved complexes is checked against the corpus distribution
   first — **and a fitted TRANSFORM fails differently from a fitted THRESHOLD**: a transform destroys

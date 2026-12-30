@@ -284,9 +284,15 @@ average precision: `if_plddt` **0.807 / 0.579**, LIS 0.753 / 0.567, iLIS 0.751 /
 than 132 rows, and the labels are crosslink-derived — a crosslink shows two lysines were close, not
 that the proteins interact. Note too that `pdockq2` scores 0.741 on this subset while being a
 near-constant corpus-wide, which is either small-sample noise or a subset that happens to span a
-usable part of the range, and is a further reason to distrust any figure from 30 positives. **So the
-honest state is: `if_plddt` is the best-supported ranker on both populations, that support is 30 noisy
-positives across 11 baits, and nothing else has on-corpus support worth the name.**
+usable part of the range, and is a further reason to distrust any figure from 30 positives. **And the
+sample cannot resolve which feature is best.** On-corpus single-feature AUC runs **0.68 to 0.81 across
+all ten with overlapping intervals at 30 positives**; `if_plddt` is top on both AUC and average
+precision but **not distinguishably so** — the paired bootstrap on this same data gave a difference in
+average precision of -0.046 with an interval of -0.149 to +0.035, explicitly not distinguishable at
+this size, and that applies to ranking one single feature above another just as much as to ranking
+models. So `if_plddt` is a **reasonable default because it is top on both populations and keeps its
+spread, not because the corpus shows it beating the alternatives**: the runner-up (LIS, 0.753 / 0.567)
+is 0.05 away with overlapping intervals, not far behind. Anyone choosing a column should know that.
 
 **The two regimes are not the same population, and that is the general lesson.** Benchmark interfaces
 are median 98.1 pLDDT, the corpus 62.9. Any value fitted on solved complexes is checked against the
