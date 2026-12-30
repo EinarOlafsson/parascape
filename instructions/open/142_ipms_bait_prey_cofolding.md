@@ -50,8 +50,9 @@ whether set (a) is worth a single GPU hour.
 3. **Fold in waves, each with its controls.** Wave 1: the pairs with published structural or
    crosslink support, as calibration. Wave 2: the reproducible novel pairs. Wave 3: the rest, only
    if the first two waves show the screen separates true from false.
-4. **Keep only what is read.** Per pair: the top-ranked model, ipTM, pTM, PAE at the interface, and
-   the contact list. Discard the rest of the output tree, or the 400 GB above becomes real.
+4. **Keep only what is read.** Per pair: the ranked model and the 50 scored fields of
+   `parascape/cofold_screen.py` (below), then discard the output tree, or the 400 GB above becomes
+   real.
 5. **Run it through `mnt2/af3_queue`** with the MSA on the CPU and the fold on the GPU at a priority
    below spaCR, as the queue already does.
 
@@ -71,6 +72,45 @@ abundance is not ready, and that random-prey set is the negative control to fold
   are the thing to carry forward, because they are what an experiment can test.
 * Einar stopped the large folding run on 2026-11-25 and says himself when folding restarts
   ([[af3-folding-run-control]]). This instruction prepares the queue; it does not start it.
+
+## SCORING: USE THE EXISTING SCREEN, DO NOT WRITE A SECOND ONE
+
+**Einar, 2026-12-30: consult the AlphaFold session, which already saves far more than ipTM, pTM and
+interface PAE.** It does. The scorer is `parascape/cofold_screen.py`, driven by
+`scripts/run_cofold_screen.py` (build / run / score, each resumable behind DONE markers). It writes
+**50 fields per prediction** — the header of
+`/media/carruthers/mnt1/af3/host_cofold_output/af3_session_scored_2folds.csv`:
+
+* complex confidence: `iptm`, `ptm`, `ranking`, `chain_pair_iptm`, `fraction_disordered`, `has_clash`
+* **predicted DockQ**: `pdockq`, `pdockq2` — and `pdockq2` is the **primary call**
+  (`cofold_screen.PRIMARY_SCORE`), not ipTM
+* interface PAE: `pae_min`, `pae_mean`, `pae_median`, `pae_frac_lt5`, `pae_frac_lt12`, `pae_asym`
+* local interaction scores: `LIA`, `LIA_frac`, `LIS`, `LIR`, `cLIA`, `cLIS`, `cLIR`, `iLIS`
+* ipSAE at two cut-offs: `ipsae_10`, `ipsae_15`
+* interface geometry and chemistry: `n_contacts`, `n_if_res`, `contact_density`, `if_plddt`,
+  `if_hydrophobic`, `if_charged`, `salt_bridges`, `bsa`, `bsa_per_res`
+* per-chain confidence: `plddt_A`, `plddt_B`, `plddt_mean`, `plddt_if_minus_bulk`
+* seed spread: `iptm_sample_mean`, `iptm_sample_sd`, `iptm_sample_max`, `n_samples`
+* inputs, so a weak call can be read against its evidence: `msa_A`, `msa_B`, `msa_min`,
+  `msa_log_ratio`, `len_A`, `len_B`, `len_total`, `len_min`
+
+Both screens call that module. Writing a second scorer would break "one operation, one
+implementation" and would produce numbers that cannot be compared with the folds already done.
+
+**Its thresholds are published, not fitted on our data** (`cofold_screen.THRESHOLDS`): ipTM 0.80
+confident and below 0.60 likely wrong (Evans et al. 2021), pDockQ 0.23 acceptable and 0.50 usually
+correct (Bryant et al. 2022), pDockQ2 scaled to DockQ so the 0.23 line holds (Zhu et al. 2023),
+minimum inter-chain PAE below 15 A (Humphreys et al. 2021), LIS >= 0.073 separating interacting from
+non-interacting (Kim et al. 2024). Keep it that way: a cut-off fitted on our own screen would make
+the false discovery rate meaningless.
+
+It also already carries the calibration machinery these two screens were going to need:
+`empirical_fdr` from decoy arms, `passes`, `sensitivity` and positive-control recovery, with a
+compartment-matched decoy pool and a wrong-complex arm. Use those rather than inventing controls.
+
+**What this means for storage.** Keeping these 50 fields plus the ranked model is small; it is the
+rest of the AlphaFold output tree that is 50 MB a pair. Score on completion, keep the row and the
+ranked model, delete the tree.
 
 ## HOW A PROTEIN IS CUT INTO WHAT IS ACTUALLY FOLDED
 

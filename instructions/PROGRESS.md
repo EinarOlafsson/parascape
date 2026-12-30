@@ -213,6 +213,18 @@ Measured 2026-11-18 19:30. Each was pushed on repeatedly and has no hidden task 
   segment table serves both screens, and a pair fold names segment ids rather than accessions so a
   fragment result is never read as a full-length interaction.
 
+* **141 / 142 — scoring comes from the existing co-folding screen (Einar 2026-12-30).** Not ipTM
+  and interface PAE, as I first wrote: `parascape/cofold_screen.py` (run by
+  `scripts/run_cofold_screen.py`) already writes **50 fields per prediction**, including **pDockQ and
+  pDockQ2 — and pDockQ2 is the primary call, not ipTM** — the LIS/LIA/LIR family, ipSAE at two
+  cut-offs, interface composition and buried surface, per-chain pLDDT, the spread over seeds, and the
+  MSA depths and lengths so a weak call can be read against its evidence. Its cut-offs are published
+  rather than fitted here (Evans 2021, Bryant 2022, Zhu 2023, Humphreys 2021, Kim 2024), and it
+  carries decoy-based empirical FDR, positive-control recovery and a compartment-matched decoy pool.
+  Both screens call it; a second scorer would break one-operation-one-implementation and produce
+  numbers incomparable with the folds already done. Storage follows: score on completion, keep the
+  row and the ranked model, delete the output tree.
+
 ## Waiting on Einar
 * Which figure to build first — figure 2 (control comparability) is the recommendation.
 * The download disk, above.
