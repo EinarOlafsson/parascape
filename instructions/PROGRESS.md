@@ -203,6 +203,16 @@ Measured 2026-11-18 19:30. Each was pushed on repeatedly and has no hidden task 
   each with the known complexes and a same-bait random-prey negative control. Folding itself waits
   for his word, as the stopped run does.
 
+  **Where it starts (Einar, 2026-12-30):** the **10 most enriched** proteins in each screen, and the
+  **top 10 % or top 10, whichever gives more targets**, of those that come down with the bait and not
+  with the control — per project x condition x bait. Measured: **398** unique pairs from set (a) over
+  51 conditions and 31 baits, **2,687** from set (b) over 321 conditions and 258 baits, union
+  **3,037 pairs over 1,591 chains**, which is 38 % of the pairs and about half the MSA work. Two
+  honest notes: the 10 % branch fires in only **2 of 321** conditions, because the median pull-down
+  has 14 preys past the control and 103 conditions have 10 or fewer, so the rule mostly caps the few
+  very large pull-downs; and the conditions whose own name marks them an untagged control (589 rows)
+  are excluded from set (b).
+
 * **141 / 142 — how a protein is cut for folding (Einar 2026-12-30).** One rule, identical in both
   files. DeepTMHMM locates the membrane spans and decides nothing else: **both termini are folded
   whatever side it calls cytoplasmic**, and with more than one span **every region between two spans
@@ -213,17 +223,72 @@ Measured 2026-11-18 19:30. Each was pushed on repeatedly and has no hidden task 
   segment table serves both screens, and a pair fold names segment ids rather than accessions so a
   fragment result is never read as a full-length interaction.
 
-* **141 / 142 — scoring comes from the existing co-folding screen (Einar 2026-12-30).** Not ipTM
-  and interface PAE, as I first wrote: `parascape/cofold_screen.py` (run by
-  `scripts/run_cofold_screen.py`) already writes **50 fields per prediction**, including **pDockQ and
-  pDockQ2 — and pDockQ2 is the primary call, not ipTM** — the LIS/LIA/LIR family, ipSAE at two
-  cut-offs, interface composition and buried surface, per-chain pLDDT, the spread over seeds, and the
-  MSA depths and lengths so a weak call can be read against its evidence. Its cut-offs are published
-  rather than fitted here (Evans 2021, Bryant 2022, Zhu 2023, Humphreys 2021, Kim 2024), and it
-  carries decoy-based empirical FDR, positive-control recovery and a compartment-matched decoy pool.
-  Both screens call it; a second scorer would break one-operation-one-implementation and produce
-  numbers incomparable with the folds already done. Storage follows: score on completion, keep the
-  row and the ranked model, delete the output tree.
+* **141 / 142 — scoring, confirmed with the AlphaFold session (Einar 2026-12-30).** Not ipTM and
+  interface PAE, as I first wrote, and not 50 fields either: the writer is **`fold_features.py`** in
+  `toxoplasma_projects/af3_folding`, which writes **67 columns per PAIR** (reference output
+  `reports/features_master.csv`, 67 x 1,571), with `cofold_screen.py` supplying the published
+  thresholds (Evans 2021, Bryant 2022, Zhu 2023, Humphreys 2021, Kim 2024), the decoy-based empirical
+  FDR and the compartment-matched decoy pool. Both screens call these; a second scorer would break
+  one-operation-one-implementation and produce numbers incomparable with the 6,162 folds already
+  done.
+
+  **DockQ is not available to a screen.** He asked for "docQ and docQ1". DockQ, Fnat, iRMS and LRMS
+  need an **experimental reference structure**; they exist only for the 408-pair RCSB redocking
+  benchmark (`reports/dockq_benchmark.csv`, written by `dockq.py`), where a native exists by
+  construction. For a binding screen they are undefined, so they are not fields to record — but that
+  benchmark is the only **labelled** set either screen has, and it is what calibration is fitted on.
+
+  **ipTM cannot rank; interface pLDDT can.** Spearman against true DockQ on those 408 pairs:
+  `if_plddt` **+0.503**, `pae_min` **-0.497**, `pdockq2` +0.474, `n_contacts` -0.455, `pdockq`
+  **-0.193 (inverted, not a score)**, `iptm` **-0.012**, `iLIS` -0.036, `ipsae_10` -0.029. ipTM, iLIS
+  and ipSAE saturate — 353 of 408 pairs sit between 0.88 and 0.96 — so they detect (ipTM reaches AUC
+  0.832 bound versus unbound) but cannot order. The fitted ranker
+  (`reports/screen_calibration.json`, interface pLDDT weight 0.975) reaches AUC 0.807 and
+  precision@10 0.80 in leak-free nested cross-validation, against 0.806 and 0.60 for interface pLDDT
+  alone, a difference not distinguishable at this size. It is a **ranker**, not a per-pair
+  probability: 30 positives from 11 baits against 102 negatives, and the positives are
+  crosslink-derived.
+
+  **Add the 2025-2026 metrics — all of them (Einar, 2026-12-30: "it doesn't take time to calculate
+  these").** Every one is a function of the PAE matrix, pLDDT and coordinates, so each costs
+  milliseconds once a fold exists: **ipSAE2** (Dunbrack 2026, bioRxiv 10.64898/2026.11.02.763449),
+  **ipSAE_d0chn / ipSAE_d0dom and both directions with their max**, **ipTM_d0chn** (a
+  length-controlled ipTM, which a fragment screen needs), **actifpTM** (Varga et al., Bioinformatics
+  41(3) btaf107 2025 — ipTM restricted to the confident interface, so unstructured flanks stop
+  dragging it down), **Pinc** (Badonyi and Toth-Petroczy, Protein Science 2026, 10.1002/pro.70760 —
+  mean contact probability, length-independent by construction), **RL-ipTM** and **I-pLDDT at 4 A**
+  (bioRxiv 10.64898/2026.07.04.736425, which found both beat ipTM and model confidence on TCR-pMHC),
+  **pDockQ2max** with the variant recorded, **mpDockQ** for any >2-chain fold, and the
+  **isotonic-calibrated P(DockQ >= 0.23 / 0.49 / 0.80)** of Sagadinov, Viliuga and Elofsson (arXiv
+  2610.17108, 12 Oct 2026). The calibration is the one to build first, because the 408 labelled pairs
+  are exactly what it needs; their warning applies to us, that a frozen mapping transfers badly and
+  must be refitted on about 10 % of the local domain. `foldmetrics` 0.2.2 (PyPI, 4 Nov 2026) computes
+  most of this and validates digit for digit against the reference implementations, but it needs a new
+  environment, which is Einar's call. **Pinc and actifpTM are listed from abstracts and secondary
+  citations; their exact equations have not been read** (bioRxiv rate-limited every request on
+  2026-12-30 and both publisher pages refused), and a guessed sigmoid is worse than no column.
+
+  **One contradiction kept in view:** on an external set ipSAEmax gave the strongest AUROC of every
+  score tested (0.911 / 0.894 / 0.892), while on our 408 pairs `ipsae_10` has a Spearman of -0.03.
+  Both can hold — AUROC asks whether a score separates, Spearman whether it orders — so ipSAE stays
+  as a detector, interface pLDDT remains the ranker, and the local benchmark decides which column a
+  decision is taken on. And a bound on all of them: an oligomeric-state study found ipSAE, pDockQ,
+  pDockQ2 and LIS do not improve that call, and a 2026 co-folding benchmark found every model keeps
+  some high-confidence decoys after a non-cognate swap. The decoy arm is not optional.
+
+  **Storage, which binds before the card.** One typical pair is 33 MB: the MSA `_data.json` 9.5 MB,
+  six `confidences.json` 22.3 MB, six `model.cif` 2.6 MB — and there is **no pruning script anywhere
+  in that tree**, which is how `af_output` reached 684 GB over 13,780 entries against 53 GB free.
+  Keep the top `model.cif` **and the top `confidences.json`** (4.1 MB a pair, so 8,000 pairs is 33 GB
+  rather than 400 GB): the PAE matrix is what every metric above is computed from, and without it
+  nothing can be added later without refolding. Cache MSAs **once per chain** outside the per-pair
+  directory before deleting them, and **score before pruning**, because `iptm_sample_sd` needs all
+  five samples.
+
+  **Do not refold what is folded.** `reports/computed_pairs.csv` lists **6,162 pairs** (247 bait
+  fragments from 137 accessions against 185 host fragments). Both sides are **fragments with residue
+  ranges**, so a full-length screen will not deduplicate by accession. There are **zero
+  Toxoplasma-versus-Toxoplasma pairs**: 141 overlaps heavily, 142 overlaps with nothing.
 
 ## Waiting on Einar
 * Which figure to build first — figure 2 (control comparability) is the recommendation.
