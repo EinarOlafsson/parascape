@@ -203,6 +203,16 @@ Measured 2026-11-18 19:30. Each was pushed on repeatedly and has no hidden task 
   each with the known complexes and a same-bait random-prey negative control. Folding itself waits
   for his word, as the stopped run does.
 
+* **141 / 142 — how a protein is cut for folding (Einar 2026-12-30).** One rule, identical in both
+  files. DeepTMHMM locates the membrane spans and decides nothing else: **both termini are folded
+  whatever side it calls cytoplasmic**, and with more than one span **every region between two spans
+  longer than 30 residues** is folded too, because a short loop carries no binding surface while a
+  long inter-span region is often a real domain. Segments removed before the protein meets the host
+  are removed before folding — the signal peptide always, maturation propeptides, and for *T. gondii*
+  the ASP5 (TEXEL, RRLxx) cut on translocated GRA proteins — each recorded with its evidence. One
+  segment table serves both screens, and a pair fold names segment ids rather than accessions so a
+  fragment result is never read as a full-length interaction.
+
 ## Waiting on Einar
 * Which figure to build first — figure 2 (control comparability) is the recommendation.
 * The download disk, above.

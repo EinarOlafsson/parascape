@@ -71,3 +71,40 @@ abundance is not ready, and that random-prey set is the negative control to fold
   are the thing to carry forward, because they are what an experiment can test.
 * Einar stopped the large folding run on 2026-11-25 and says himself when folding restarts
   ([[af3-folding-run-control]]). This instruction prepares the queue; it does not start it.
+
+## HOW A PROTEIN IS CUT INTO WHAT IS ACTUALLY FOLDED
+
+**Einar, 2026-12-30.** This rule is the same in instruction 141 and instruction 142; change it in
+both or in neither. Nothing is folded as a bare full-length sequence when the protein crosses a
+membrane or carries a cleaved segment.
+
+**Membrane proteins.** DeepTMHMM locates the membrane spans and nothing else. It does **not** decide
+which part is worth folding: a span called cytoplasmic is folded all the same, because the
+orientation call is a prediction and the cost of believing a wrong one is a missed interaction.
+
+* One membrane span: fold the **N-terminal** segment and the **C-terminal** segment, both of them,
+  whatever side DeepTMHMM assigns to each.
+* More than one span: fold the **N-terminal** segment, the **C-terminal** segment, and **every
+  segment between two spans that is longer than 30 residues**. The threshold is there because a
+  short connecting loop carries no binding surface, while a long inter-span region is often a real
+  domain; 30 is the starting value and is recorded with the run so it can be moved.
+* Each segment keeps a few residues of the flanking span, so a domain boundary is not cut flush
+  against the membrane.
+* A segment shorter than the threshold is still recorded as skipped, with its length, so a later
+  reader can tell a loop that was judged too short from a region nobody looked at.
+
+**Segments removed before the protein meets the host.** Fold the form that actually reaches the
+host, not the form the gene encodes:
+
+* the **signal peptide**, always;
+* **propeptides** cleaved during maturation (the micronemal and rhoptry propeptides among them);
+* any other segment known to be removed before the protein reaches the host cytoplasm.
+
+For *T. gondii* specifically, the **ASP5 (TEXEL, RRLxx) cleavage** applies to the GRA proteins that
+are translocated into the host cell: where a protein carries that motif, the fragment folded is the
+one on the host side of the cut, not the full chain. Each removal is recorded per protein with the
+evidence for it (a database annotation, a motif, or a paper), so no segment is silently dropped.
+
+**Both screens use the same segment table**, written once per protein and reused: the segments, their
+coordinates, what was removed and why. A pair fold then names the two segment ids rather than two
+accessions, so a result can never be read as a full-length interaction when it was a fragment pair.
