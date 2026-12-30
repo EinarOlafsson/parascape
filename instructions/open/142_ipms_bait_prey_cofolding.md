@@ -386,6 +386,19 @@ benchmark of open-source co-folding models found that every model keeps some **h
 decoys** after the antigen is swapped for a non-cognate one. The decoy arm is therefore not optional
 in either screen, however many metrics the table grows.
 
+### What is NOT done behind these numbers (stated 2026-12-30, so nobody reads them as complete)
+
+Every figure above is measured, but the data under them is partial, and four instruction files now
+cite it:
+
+* The main co-folding screen stands at **4,724 of 40,675 pairs**, with 13,780 fold directories on
+  disk.
+* The **17 new columns exist only on the 408-pair benchmark.** The re-score of all 13,780 folds has
+  **not** been run — it is about 6 hours of one idle core, no GPU, and nothing waits on it.
+* The 684 GB retention problem is **diagnosed, not fixed**: nothing has been pruned and mnt1 is still
+  at 99 % with 53 GB free.
+* **293 of 8,140 TGME49 genes still have no structure**, 209 of them unreachable by accession.
+
 ### Storage, which is what actually binds
 
 The AlphaFold session measured one typical pair at **33 MB**: `_data.json` (the MSA) 9.5 MB (29 %),
