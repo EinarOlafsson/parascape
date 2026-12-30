@@ -339,12 +339,21 @@ Measured 2026-11-18 19:30. Each was pushed on repeatedly and has no hidden task 
   centred at 84.733, and that input has a median of 96.7 on the benchmark against **11.9** on the
   screen, with 96.9 % of folds more than 40 units below the centre — because interface pLDDT itself
   is median **98.1** on solved complexes against **62.9** on the corpus. It is a calibrated score used
-  70+ units outside its calibration. **So rank on `if_plddt` with `pae_min` second** — both keep their
-  spread on real data and `if_plddt` is also the benchmark best ranker, so it is the only column that
-  holds in both regimes — and **the pdockq2max preference is withdrawn**: the +0.013 was real on the
+  70+ units outside its calibration. **So rank on `if_plddt` — and NOT on `pae_min`.** On the corpus
+  population (`calibration_model_comparison.json`, fitted on screen folds) `if_plddt` is the best
+  single feature at **AUC 0.807, AP 0.579**, ahead of LIS 0.753/0.567, `pdockq2` 0.741/0.568 and
+  `iptm` 0.698/0.490 — but `pae_min`, which has the widest spread of anything at 0.332, has the
+  **worst average precision of the ten at 0.403**, so it is a diagnostic rather than a ranker and
+  spread alone would have promoted it wrongly. That support is **30 positives and 102 negatives
+  across 11 baits**, one supplying 7, crosslink-derived, so the effective sample is 11 clusters not
+  132 rows, and it is always quoted with that size. Also **the pdockq2max preference is withdrawn**: the +0.013 was real on the
   benchmark and irrelevant on the corpus. The general lesson is that the two regimes are not the same
-  population, so anything calibrated, fitted or thresholded on the benchmark is checked against the
-  corpus distribution first, **including every published cut-off**. It still predicts ipSAE2, Pinc and
+  population, so any value fitted on solved complexes is checked against the corpus distribution
+  first — **and a fitted TRANSFORM fails differently from a fitted THRESHOLD**: a transform destroys
+  ordering outside its range (no cut-off recovers it, so presume unusable until the input range is
+  confirmed — pDockQ and pDockQ2 are here), while a threshold on a raw measurement only misplaces the
+  cut (the ordering survives, so presume misplaced and refittable). The published cut-offs are
+  therefore not all in question the same way. It still predicts ipSAE2, Pinc and
   actifpTM will not help: ipSAE2 is in the 0.014 family, and the other two are fitted composites of
   exactly the kind that collapsed.
 

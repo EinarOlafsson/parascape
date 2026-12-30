@@ -298,14 +298,41 @@ scores**, not interface against global:
   family it belongs to: pDockQ, pDockQ2, and the ipSAE family at 0.014, which cannot order the corpus
   either.
 
-**Rank on `if_plddt`, with `pae_min` as the second column.** Both keep their spread on real data, and
-`if_plddt` is also the best ranker on the benchmark, so it is the one column that holds in both
-regimes.
+**Rank on `if_plddt`. Do NOT rank on `pae_min`.** `if_plddt` is the best single feature on the
+benchmark *and* on the corpus population, and it is the one column supported in both regimes.
+`pae_min` has the widest spread of anything (0.332) and the **worst average precision of the ten
+features** on the corpus (0.403 against 0.579), so it is a **diagnostic, not a ranker** — a case where
+spread is not merely insufficient but actively misleading.
+
+**What on-corpus support actually exists** (`reports/calibration_model_comparison.json`, fitted on
+screen folds rather than on the redocking benchmark; verified independently). Single-feature AUC and
+average precision: `if_plddt` **0.807 / 0.579**, LIS 0.753 / 0.567, iLIS 0.751 / 0.548, `pdockq2`
+0.741 / 0.568, `pae_min` 0.738 / **0.403**, cLIS 0.737 / 0.489, `plddt_if_minus_bulk` 0.722 / 0.498,
+`ipsae_10` 0.705 / 0.565, `iptm` 0.698 / 0.490, `LIA_frac` 0.677 / 0.452.
+
+**It is weak support and must always be quoted with its size**: 30 positives and 102 negatives across
+**11 baits**, one bait supplying 7, grouped by bait, so the effective sample is 11 clusters rather
+than 132 rows, and the labels are crosslink-derived — a crosslink shows two lysines were close, not
+that the proteins interact. Note too that `pdockq2` scores 0.741 on this subset while being a
+near-constant corpus-wide, which is either small-sample noise or a subset that happens to span a
+usable part of the range, and is a further reason to distrust any figure from 30 positives. **So the
+honest state is: `if_plddt` is the best-supported ranker on both populations, that support is 30 noisy
+positives across 11 baits, and nothing else has on-corpus support worth the name.**
 
 **The two regimes are not the same population, and that is the general lesson.** Benchmark interfaces
-are median 98.1 pLDDT, the corpus 62.9. Anything calibrated, fitted or thresholded on the benchmark
-is checked against the corpus distribution before it is used — that now includes every published
-cut-off in this instruction. It also still predicts that **ipSAE2, Pinc and actifpTM will not help
+are median 98.1 pLDDT, the corpus 62.9. Any value fitted on solved complexes is checked against the
+corpus distribution before use — **and a fitted transform fails differently from a fitted threshold,
+so they get different treatment**:
+
+* **A fitted TRANSFORM destroys ordering outside its range.** Every input maps to the same output and
+  no cut-off anywhere recovers the information. Presume it **unusable** until the range of its input
+  on this corpus is confirmed. pDockQ and pDockQ2 are in this category and are unusable here.
+* **A fitted THRESHOLD on a raw measurement only misplaces the cut.** The score still orders
+  correctly, the line is simply in the wrong place. Presume it **misplaced and refittable** on local
+  data; the ranking was never lost.
+
+So the published cut-offs in this instruction are not all in question the same way: those that publish
+a transform are out, those that publish a line on a raw measurement stay in with the line moved. It also still predicts that **ipSAE2, Pinc and actifpTM will not help
 much**: ipSAE2 is in the family that sits at 0.014 here, and Pinc and actifpTM are both fitted
 composites of exactly the kind that collapsed. They stay unimplemented, and installing `foldmetrics`
 for them has lower value than this morning.
