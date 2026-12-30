@@ -120,7 +120,8 @@ AF3_OUT=/path/to/your_output python3 fold_features.py <queue.csv> <out.csv>
 It takes a queue CSV with a `job` column (the output directory name) and writes **one row per pair**,
 not per seed; `AF3_OUT` is overridable precisely so another session can score folds written
 elsewhere. Reference output: `reports/features_master.csv`, **67 columns x 1,571 rows** (verified
-2026-12-30), now **84** with the 17 columns added on 2026-12-30 (below). The scoring thresholds, decoy FDR, positive-control recovery and the
+2026-12-30). `fold_features.py` emits **66 feature columns** plus whatever metadata the queue
+carries, so the width of the file depends on the queue — do not quote a single total. The scoring thresholds, decoy FDR, positive-control recovery and the
 compartment-matched decoy pool live in `parascape/cofold_screen.py`, driven by
 `scripts/run_cofold_screen.py` (build / run / score, each resumable behind DONE markers). Both
 screens use these; a second scorer would break "one operation, one implementation" and produce
@@ -195,6 +196,53 @@ negative ranking signal across the 382 successes. Among models that are already 
 not merely uninformative but **mildly anti-correlated with quality at -0.26**, and ipSAE and iLIS
 behave the same way. `if_plddt` and `pdockq2` are the only families that stay **positive in both
 regimes**, and that, rather than the mixed correlation, is the reason they are the ranker.
+
+### The length-controlled ipTM does not work, and the reason is saturation
+
+All 408 pairs were re-scored with the new columns on 2026-12-30. Tie-averaged Spearman, and AUROC at
+the hardest threshold:
+
+| metric | rho, all | rho, acceptable | AUROC >=0.80 |
+|---|---|---|---|
+| `if_plddt` | **+0.502** | **+0.394** | 0.971 |
+| `if_plddt_heavy5` | +0.489 | +0.380 | 0.970 |
+| `pdockq2max` | +0.486 | +0.375 | 0.972 |
+| `if_plddt_heavy4` | +0.483 | +0.372 | **0.975** |
+| `pdockq2` | +0.473 | +0.360 | 0.974 |
+| `ipsae_d0dom_max` | -0.035 | -0.246 | 0.832 |
+| `iptm_d0chn` | -0.034 | -0.246 | 0.830 |
+| `ipsae_d0chn_max` | -0.030 | -0.242 | 0.834 |
+| `ipsae_10` / `ipsae_d0res_max` | -0.028 | -0.238 | 0.831 |
+| `iptm` | -0.014 | -0.255 | 0.832 |
+
+**`iptm_d0chn` gives no gain over ipTM — a clean negative, not an untestable one.** I first argued
+that this benchmark might lack the length spread the column was built for. It does not, and three
+checks settle it: `len_total` runs 141 to 768 with a median of 566 and `len_min` 58 to 384 with a
+median of 258; the confound is present, at Spearman(`len_total`, `iptm`) = **-0.265**; and the
+control is doing its job, since Spearman(`iptm`, `iptm_d0chn`) = **+0.893**, not 1.0, so removing the
+length dependence genuinely reorders the pairs. The confound exists, the control removes it, the
+ranking changes, and quality prediction does not improve. **So ipTM failing to rank is not a length
+artefact — it is saturation, and removing the length dependence does not un-saturate it.** Write it
+that way.
+
+Every d0 variant lands within 0.02 of plain ipTM on all three measures: what d0 is derived from —
+chain length, interface domain, or the residues passing the cutoff — changes nothing. The ipSAE
+direction split is near-dead too: the median |`_ab` - `_ba`| is 0.034 and it exceeds 0.05 in only 18
+of 408 pairs, so the asymmetry is not where the missing signal is either.
+
+**Keep `iptm_d0chn` in the schema anyway, but never as the answer to the length confound.** It now
+costs nothing, and one regime really is untested: these screens fold fragments down to 30 residues,
+below the 58-residue minimum on this benchmark, against full host domains. Nobody should expect it
+to rank.
+
+**One improvement is real, checked by a paired bootstrap** (2,000 resamples on the same pairs, run
+2026-12-30): `pdockq2max` beats `pdockq2` by **+0.0130 [+0.0011, +0.0252]** over all pairs and
+**+0.0158 [+0.0016, +0.0309]** among acceptable models — small, but the interval excludes zero in
+both regimes, so **sort on `pdockq2max`, not `pdockq2`**. Two things that looked like improvements
+are not: `if_plddt_heavy4` has the best AUROC at the 0.80 threshold (0.975) but is **not** a better
+ranker than plain `if_plddt` (-0.0185 [-0.0455, +0.0036], if anything slightly worse), and
+`if_plddt` against `pdockq2max` is not distinguishable (+0.0153 [-0.0165, +0.0492]). **Plain
+`if_plddt` remains the column to sort on.**
 
 **Equally, do not quote the AUROCs as evidence the metrics are good.** The DockQ distribution here
 is median 0.923 with a first quartile of 0.839 and only 26 of 408 below 0.23, and the failures are
@@ -282,8 +330,9 @@ interface metric); `ipsae_d0res_ab/_ba/_max`, `ipsae_d0chn_ab/_ba/_max` and
 `ipsae_d0dom_ab/_ba/_max`, exposing both directions and all three d0 choices;
 `if_plddt_heavy4`/`n_if_res_heavy4` and `if_plddt_heavy5`/`n_if_res_heavy5`, interface pLDDT over
 real heavy-atom contacts at 4 A and 5 A; and `pdockq2_a`/`pdockq2_b`/`pdockq2max`. Cost measured at
-about **1 second per fold**, peak 242 MB, heavy-atom contacts chunked at 2,048 atoms, so re-scoring
-all 13,780 existing folds is a few hours of one idle core and no GPU at all.
+about **1 to 1.5 seconds per fold** (1 s on 400-residue crosslink pairs, nearer 1.5 s on the
+benchmark), peak 242 MB, heavy-atom contacts chunked at 2,048 atoms, so re-scoring all 13,780
+existing folds is about **6 hours** of one idle core and no GPU at all.
 
 **Label the pDockQ2 variant correctly.** The existing `pdockq2` column is the Dunbrack/ColabFold
 form: CB, the union of both interfaces, each contact counted once. The new `_a`/`_b` columns score

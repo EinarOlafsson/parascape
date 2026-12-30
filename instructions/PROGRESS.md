@@ -288,18 +288,39 @@ Measured 2026-11-18 19:30. Each was pushed on repeatedly and has no hidden task 
   labels at all. `foldmetrics` 0.2.2 (PyPI, 4 Nov 2026) computes
   most of this and validates digit for digit against the reference implementations, but it needs a new
   environment, which is Einar's call. **Einar approved extending the scorer on 2026-12-30**, so there is no
-  parallel scorer: `fold_features.py` now writes **17 further columns**, 84 in all (backup
-  `fold_features.py.bak_20261230`), with the new `ipsae_d0res_max` reproducing the existing
-  `ipsae_10` exactly as a regression check. They are `iptm_d0chn` (the length-controlled ipTM, the
+  parallel scorer: `fold_features.py` now writes **17 further columns**, **66 feature columns** plus
+  whatever metadata the queue carries (backup `fold_features.py.bak_20261230`), with the new
+  `ipsae_d0res_max` reproducing the existing `ipsae_10` exactly as a regression check. They are `iptm_d0chn` (the length-controlled ipTM, the
   one that mattered most, since every job here is a fragment), the ipSAE d0 variants in both
   directions (`_d0res`, `_d0chn`, `_d0dom`, each `_ab`/`_ba`/`_max`), interface pLDDT over real
   heavy-atom contacts at 4 A and 5 A with their residue counts, and `pdockq2_a`/`_b`/`max`. About
-  **1 second per fold**, peak 242 MB, so re-scoring all 13,780 folds is a few hours of one idle core
-  and no GPU. **Label the variant correctly**: the original `pdockq2` is the Dunbrack/ColabFold form
+  **1 to 1.5 seconds per fold**, peak 242 MB, so re-scoring all 13,780 folds is about **6 hours** of
+  one idle core and no GPU. **Label the variant correctly**: the original `pdockq2` is the Dunbrack/ColabFold form
   (CB, union of both interfaces, counted once) and the new `_a`/`_b` are per-chain-interface, which
   is the zhu2023 asymmetry but **not** zhu2023, since that code has no CA-only contact map.
   ipSAE2, Pinc and actifpTM are **deliberately not implemented** on either side, because neither
-  session could read their equations. **Pinc and actifpTM are listed from abstracts and secondary
+  session could read their equations.
+
+  **The column that mattered most is a clean negative (re-score of all 408 finished 2026-12-30).**
+  `iptm_d0chn` gives no gain over ipTM: -0.034 overall and -0.246 among acceptable models against
+  -0.014 and -0.255, and AUROC 0.830 against 0.832. My suggestion that the benchmark might lack the
+  length spread the column was built for is **refuted**, by three checks: `len_total` runs 141 to 768
+  (median 566) and `len_min` 58 to 384 (median 258); the confound is present at
+  Spearman(`len_total`, `iptm`) = -0.265; and Spearman(`iptm`, `iptm_d0chn`) = +0.893, so the control
+  genuinely reorders the pairs. The confound exists, the control removes it, the ranking changes, and
+  prediction does not improve — **so ipTM failing to rank is saturation, not a length artefact**.
+  Every d0 variant sits within 0.02 of plain ipTM, and the ipSAE direction split is near-dead (median
+  |ab - ba| 0.034, above 0.05 in 18 of 408). `iptm_d0chn` stays in the schema because it now costs
+  nothing and one regime is genuinely untested — these screens fold fragments down to 30 residues,
+  below the 58-residue minimum here — but it is never presented as the answer to the length confound.
+
+  **One real improvement, from a paired bootstrap I ran on the scored file (2,000 resamples,
+  2026-12-30):** `pdockq2max` beats `pdockq2` by +0.0130 [+0.0011, +0.0252] overall and +0.0158
+  [+0.0016, +0.0309] among acceptable models, so the interval excludes zero in both regimes and
+  `pdockq2max` replaces `pdockq2`. Two apparent improvements do not survive: `if_plddt_heavy4` has
+  the best AUROC at the 0.80 threshold (0.975) but is not a better ranker (-0.0185 [-0.0455,
+  +0.0036]), and `if_plddt` against `pdockq2max` is not distinguishable (+0.0153 [-0.0165, +0.0492]).
+  **Plain `if_plddt` remains the column to sort on.** **Pinc and actifpTM are listed from abstracts and secondary
   citations; their exact equations have not been read** (bioRxiv rate-limited every request on
   2026-12-30 and both publisher pages refused), and a guessed sigmoid is worse than no column.
 
