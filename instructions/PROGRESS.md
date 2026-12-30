@@ -238,11 +238,21 @@ Measured 2026-11-18 19:30. Each was pushed on repeatedly and has no hidden task 
   construction. For a binding screen they are undefined, so they are not fields to record — but that
   benchmark is the only **labelled** set either screen has, and it is what calibration is fitted on.
 
-  **ipTM cannot rank; interface pLDDT can.** Spearman against true DockQ on those 408 pairs:
-  `if_plddt` **+0.503**, `pae_min` **-0.497**, `pdockq2` +0.474, `n_contacts` -0.455, `pdockq`
-  **-0.193 (inverted, not a score)**, `iptm` **-0.012**, `iLIS` -0.036, `ipsae_10` -0.029. ipTM, iLIS
-  and ipSAE saturate — 353 of 408 pairs sit between 0.88 and 0.96 — so they detect (ipTM reaches AUC
-  0.832 bound versus unbound) but cannot order. The fitted ranker
+  **ipTM cannot rank; interface pLDDT can — and the two regimes must be read apart.** Recomputed
+  independently from `dockq_benchmark.csv` on 2026-12-30, over all 408 pairs and over the 382
+  already-acceptable ones: `if_plddt` +0.502 / **+0.394**, `pdockq2` +0.473 / **+0.360**, `iptm`
+  -0.014 / **-0.255**, `ipsae_10` -0.028 / -0.238, `iLIS` -0.033 / -0.244, `pdockq` -0.192 / -0.383
+  (**inverted, not a score**); `pae_min` and `n_contacts` are inverted by construction. **The
+  near-zero all-408 figure for ipTM is a mixture of regimes and must not be quoted alone**: it is a
+  positive detection signal over the 26 catastrophic failures cancelling a negative ranking signal
+  over the 382 successes, and among acceptable models ipTM is mildly **anti**-correlated with
+  quality. Interface pLDDT and pDockQ2 are the only families positive in **both** regimes, which is
+  the real reason they are the ranker. The high AUROCs (0.97-0.99) are not evidence the metrics are
+  good: DockQ here has a median of 0.923 and only 26 pairs below 0.23, with failures so catastrophic
+  that anything separates them — an easier task than a screen faces. The apparent conflict with the
+  external result where ipSAEmax had the strongest AUROC therefore **resolves**: ipSAE and ipTM are
+  detectors, interface pLDDT and pDockQ2 are rankers, and a decision states which question it is
+  asking. The fitted ranker
   (`reports/screen_calibration.json`, interface pLDDT weight 0.975) reaches AUC 0.807 and
   precision@10 0.80 in leak-free nested cross-validation, against 0.806 and 0.60 for interface pLDDT
   alone, a difference not distinguishable at this size. It is a **ranker**, not a per-pair
@@ -260,19 +270,27 @@ Measured 2026-11-18 19:30. Each was pushed on repeatedly and has no hidden task 
   (bioRxiv 10.64898/2026.07.04.736425, which found both beat ipTM and model confidence on TCR-pMHC),
   **pDockQ2max** with the variant recorded, **mpDockQ** for any >2-chain fold, and the
   **isotonic-calibrated P(DockQ >= 0.23 / 0.49 / 0.80)** of Sagadinov, Viliuga and Elofsson (arXiv
-  2610.17108, 12 Oct 2026). The calibration is the one to build first, because the 408 labelled pairs
-  are exactly what it needs; their warning applies to us, that a frozen mapping transfers badly and
-  must be refitted on about 10 % of the local domain. `foldmetrics` 0.2.2 (PyPI, 4 Nov 2026) computes
+  2610.17108, 12 Oct 2026). The calibration is **listed but not planned**: I first wrote it
+  should be built first, and the AlphaFold session showed the 408-pair set is the wrong shape for it
+  — 382 of 408 are positive at DockQ >= 0.23, 378 at 0.49 and 362 at 0.80, so it would fit a
+  near-constant base rate and the advertised calibration error is reachable by learning nothing. A
+  redocking benchmark of solved complexes is mostly successes by construction. The decoys that would
+  fix it (160 decoy peptides, 112 + 248 hard negatives) carry **no DockQ label**, having no native
+  structure, so the labelled axis and the negative-rich axis are disjoint here; and the Elofsson
+  warning bites the same way, since a frozen mapping transferred badly and needed refitting on about
+  10 % of the local domain, which for us is Toxoplasma fragment against host fragment, with no DockQ
+  labels at all. `foldmetrics` 0.2.2 (PyPI, 4 Nov 2026) computes
   most of this and validates digit for digit against the reference implementations, but it needs a new
-  environment, which is Einar's call. **Pinc and actifpTM are listed from abstracts and secondary
+  environment, which is Einar's call. `fold_features.py` already parses the PAE matrix, per-residue
+  pLDDT and the CB contact map, so ipSAE2, **ipTM_d0chn** (the one that session most wants, since
+  every job here is a fragment and length confounds nearly every metric), the ipSAE d0 variants and
+  pDockQ2max would drop straight in — but that session is standing by on his 2026-11-25 and
+  2026-12-04 instructions and has asked him directly before touching its scorer, so these columns are
+  either added there or added here with its review. **Pinc and actifpTM are listed from abstracts and secondary
   citations; their exact equations have not been read** (bioRxiv rate-limited every request on
   2026-12-30 and both publisher pages refused), and a guessed sigmoid is worse than no column.
 
-  **One contradiction kept in view:** on an external set ipSAEmax gave the strongest AUROC of every
-  score tested (0.911 / 0.894 / 0.892), while on our 408 pairs `ipsae_10` has a Spearman of -0.03.
-  Both can hold — AUROC asks whether a score separates, Spearman whether it orders — so ipSAE stays
-  as a detector, interface pLDDT remains the ranker, and the local benchmark decides which column a
-  decision is taken on. And a bound on all of them: an oligomeric-state study found ipSAE, pDockQ,
+  **A bound on all of them:** an oligomeric-state study found ipSAE, pDockQ,
   pDockQ2 and LIS do not improve that call, and a 2026 co-folding benchmark found every model keeps
   some high-confidence decoys after a non-cognate swap. The decoy arm is not optional.
 

@@ -126,25 +126,39 @@ two screens and are not fields to record. (There is no "DockQ1"; that is DockQ p
 What the 408-pair redocking benchmark is for is **calibration**: it is the only labelled set either
 screen has, and it is how we learn which computable metric tracks interface quality.
 
-### ipTM cannot rank. Interface pLDDT can.
+### ipTM cannot rank. Interface pLDDT can. And the two regimes must be read apart.
 
-Spearman against true DockQ on those 408 pairs, recomputed 2026-12-30:
+Recomputed independently from `reports/dockq_benchmark.csv` on 2026-12-30. Spearman against true
+DockQ over all 408 pairs, then over only the **382 already-acceptable** models (DockQ >= 0.23), and
+AUROC at the three CAPRI thresholds:
 
-| metric | rho |
-|---|---|
-| `if_plddt` | **+0.503** |
-| `pae_min` | **-0.497** (negative is correct: low PAE is good) |
-| `pdockq2` | +0.474 |
-| `n_contacts` | -0.455 |
-| `pdockq` | -0.193 — **inverted; do not use it as a score** |
-| `iptm` | -0.012 |
-| `iLIS` | -0.036 |
-| `ipsae_10` | -0.029 |
+| metric | rho, all 408 | rho, acceptable only | AUROC >=0.23 | >=0.49 | >=0.80 |
+|---|---|---|---|---|---|
+| `if_plddt` | **+0.502** | **+0.394** | 0.991 | 0.989 | 0.971 |
+| `pdockq2` | **+0.473** | **+0.360** | 0.994 | 0.990 | 0.974 |
+| `iptm` | -0.014 | **-0.255** | 0.984 | 0.984 | 0.832 |
+| `ipsae_10` | -0.028 | -0.238 | 0.970 | 0.971 | 0.831 |
+| `iLIS` | -0.033 | -0.244 | 0.968 | 0.894 | 0.804 |
+| `pdockq` | -0.192 | -0.383 | 0.864 | 0.785 | 0.583 |
+| `pae_min` | -0.585 | -0.478 | 0.004 | 0.044 | 0.176 |
+| `n_contacts` | -0.519 | -0.478 | 0.264 | 0.240 | 0.193 |
 
-ipTM, iLIS and ipSAE have essentially **zero rank correlation** with interface quality on this data
-because they saturate: 353 of 408 pairs sit between 0.88 and 0.96. They still work as a yes/no
-detector (ipTM reaches AUC 0.832 on bound versus unbound) but they cannot order candidates. A screen
-that records only ipTM and interface PAE therefore has one metric that cannot rank and one that can.
+`pae_min` and `n_contacts` are inverted by construction, which is why their AUROC is near zero and
+their Spearman negative; read their sign, not their magnitude.
+
+**The all-408 figure for ipTM is a mixture of two regimes and must not be quoted on its own.** The
+near-zero -0.014 is a positive detection signal across the 26 catastrophic failures cancelling a
+negative ranking signal across the 382 successes. Among models that are already acceptable, ipTM is
+not merely uninformative but **mildly anti-correlated with quality at -0.26**, and ipSAE and iLIS
+behave the same way. `if_plddt` and `pdockq2` are the only families that stay **positive in both
+regimes**, and that, rather than the mixed correlation, is the reason they are the ranker.
+
+**Equally, do not quote the AUROCs as evidence the metrics are good.** The DockQ distribution here
+is median 0.923 with a first quartile of 0.839 and only 26 of 408 below 0.23, and the failures are
+catastrophic (ipTM around 0.15-0.21), so almost anything separates them. These AUROCs measure
+separation of catastrophic failures from everything else, which is an easy task and **not the task
+either screen faces**: a screen is asked to order plausible candidates, which is the
+acceptable-only column.
 
 The fitted ranker is `reports/screen_calibration.json`: logistic regression on 10 standardised
 features with isotonic calibration, interface pLDDT carrying by far the largest weight (0.975).
@@ -182,23 +196,32 @@ added later without refolding.
 | **mpDockQ** | the >2-chain form, needed only if a bait is ever folded with two partners at once | Bryant 2022 |
 | **calibrated P(DockQ >= 0.23 / 0.49 / 0.80)** | threshold-specific **isotonic regression** of any one score onto the probability that the interface reaches each CAPRI level. Barely changes AUROC but cuts expected calibration error to about 0.01-0.03, and lets a selected set carry an **estimated number of correct interfaces** rather than a rank | Sagadinov, Viliuga and Elofsson, arXiv 2610.17108, 12 Oct 2026 (ML4Molecules) |
 
-The last row is the one to build first, because **we already hold the only thing it needs**: 408
-pairs with real DockQ. Fit `g_t(s) = P(DockQ >= t | s)` per threshold t in {0.23, 0.49, 0.80} with
-any monotone isotonic fit, and the screen reports a calibrated probability instead of a bare score.
-Two warnings from that paper, both of which apply to us: a **frozen** mapping transfers badly across
-domains (theirs was worse than raw ipTM at the two lower thresholds on an external set), and
-recalibrating on about 10 % of the local domain fixed it — so the mapping must be refitted on
-Toxoplasma pairs before it is trusted on them, and on Ab-Ag their fit was already beating raw ipTM
-at 50 models and saturated by 500-1,000. They also refit pDockQ2 on their own domain
-(L = 2.0, k = 0.0195, x0 = 40.22, b = -0.659 against the published 1.31 / 0.075 / 84.733 / 0.005),
-which is the same lesson: the sigmoid parameters are domain-specific.
+**The last row is listed, NOT planned, and here is why it cannot be fitted yet.** I first wrote that
+it should be built first, since `dockq_benchmark.csv` is the only labelled set either project has.
+The AlphaFold session showed that set is the wrong **shape** for it, and the counts confirm it: 382
+of 408 pairs are positive at DockQ >= 0.23, 378 at >= 0.49 and 362 at >= 0.80. Fitting
+P(DockQ >= 0.23) therefore means fitting a near-constant 0.94 against 26 negatives, and the
+advertised calibration error of 0.01-0.03 is reachable by predicting the base rate and learning
+nothing. A redocking benchmark built from solved complexes is, by construction, mostly successes, so
+it cannot calibrate a probability of success. What it would need is decoys spanning the failure
+range: there are 160 decoy-peptide jobs and 112 plus 248 hard negatives in
+`reports/features_hardneg.csv` and `features_hardneg2.csv`, but **none carries a DockQ label**,
+because none has a native structure. The labelled axis and the negative-rich axis are disjoint in
+this project. So the calibration waits on a labelled set that does not exist — and the Elofsson
+warning cuts the same way, since a frozen mapping transferred badly and needed refitting on about
+10 % of the local domain, and our local domain is Toxoplasma fragment against host fragment, where
+there are **no DockQ labels at all**. They also refit pDockQ2 on their own domain (L = 2.0,
+k = 0.0195, x0 = 40.22, b = -0.659 against the published 1.31 / 0.075 / 84.733 / 0.005), which is
+the same lesson in miniature: the sigmoid parameters are domain-specific, so none of the published
+cut-offs should be assumed to hold here without a labelled check.
 
-**One contradiction to keep in view rather than resolve by preference.** On their external set
-ipSAEmax gave the **strongest** AUROC of every score tested (0.911, 0.894, 0.892 at the three
-thresholds); on our own 408 pairs `ipsae_10` has a Spearman of -0.03. Both can be true, because
-AUROC asks whether a score separates good from bad and Spearman asks whether it orders them. It
-means ipSAE stays in the table as a **detector** and interface pLDDT remains the **ranker**, and
-that the local benchmark, not the literature, decides which column a decision is taken on.
+**The apparent contradiction with the literature resolves, and is worth stating so nobody reopens
+it.** On an external set ipSAEmax gave the strongest AUROC of every score tested (0.911, 0.894,
+0.892); on our own benchmark `ipsae_10` reaches AUROC 0.970 at the acceptable threshold while its
+Spearman among acceptable models is -0.24. These agree. AUROC asks whether a score separates good
+from bad, Spearman whether it orders them, and ipSAE answers the first well and the second not at
+all. So ipSAE and ipTM stay in the table as **detectors**, interface pLDDT and pDockQ2 are the
+**rankers**, and a decision says which of the two questions it is asking before it picks a column.
 
 **Implementation.** `foldmetrics` 0.2.2 (PyPI, 4 Nov 2026, `github.com/ChiaChunL/foldmetrics`,
 BSD-3) computes ipSAE, ipSAE2, pDockQ, pDockQ2 in both variants, LIS, ipLDDT, iPAE and DockQ in one
@@ -206,8 +229,16 @@ pass, and reports that it matches `ipsae.py` digit for digit at cut-offs 10/10, 
 the official DockQ v2 package to 1e-4 and the IPSAE2 reference to 1e-12 on 326 real models. That
 makes it the cheapest route to most of this table, but it needs a Python environment, and new
 environments are Einar's call ([[conda-env-constraints]]) — so either ask, or vendor the formulas
-into `cofold_screen.py`, which is the safer option for the ones already validated there. **Do not
-re-derive a formula from memory**: Pinc and actifpTM are in this table from their abstracts and from
+into `cofold_screen.py`, which is the safer option for the ones already validated there. The
+AlphaFold session confirmed that `fold_features.py` already parses the PAE matrix, per-residue pLDDT
+and the CB contact map, so ipSAE2, ipTM_d0chn, the ipSAE d0 variants and pDockQ2max would drop
+straight in, and named **ipTM_d0chn** as the one it most wants, for the reason above: every job in
+these screens is a fragment and length confounds nearly every interface metric, so a
+length-controlled ipTM is the missing control. It has **not** written it: Einar told it on
+2026-11-25 to stand by and on 2026-12-04 to report findings and start nothing, and a request relayed
+through another session is not his instruction, so it has asked him directly whether to extend the
+scorer. If he says no, these columns are added here and that session reviews them rather than
+duplicating the work. **Do not re-derive a formula from memory**: Pinc and actifpTM are in this table from their abstracts and from
 secondary citations, their exact equations have not yet been read (bioRxiv rate-limited every
 request on 2026-12-30 and both publisher pages refused), and a guessed sigmoid is worse than no
 column.
