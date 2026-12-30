@@ -9,21 +9,39 @@ searching the whole protein, giving more depth and therefore better folds.
 Measured 2026-12-30 on the 157 distinct bait fragments (93 accessions) in
 `toxoplasma_projects/af3_folding/reports/features_master.csv`:
 
-| alignment depth of a Toxoplasma bait chain | sequences |
-|---|---|
-| median | **9** |
-| first quartile | 4 |
-| third quartile | 16 |
-| range | 1 to 17,689 |
+| unit counted | n | median depth | below 30 | below 100 |
+|---|---|---|---|---|
+| per distinct bait fragment | 157 | **9** | 83 % | 93 % |
+| per fold, as the screen meets them | 1,571 | **6** | 95 % | 98 % |
+| per accession, its shallowest fragment | 93 | **6** | 88 % | 98 % |
 
-**93 % of these chains are below 100 sequences and 83 % are below 30.** AlphaFold is running close to
-single-sequence mode on most of the parasite side of every fold in both screens. Anything that moves
-this is worth more than any scoring column in instruction 141 or 142.
+**Both numbers are right and they answer different questions**: 9 is the typical fragment, 6 is the
+typical fold, because a bait appearing in many pairs is counted many times. Name the unit whenever
+either is quoted. The host side for comparison has a median of **2,592** sequences — three orders of
+magnitude more. AlphaFold is running close to single-sequence mode on the parasite side of
+essentially every fold in both screens, and anything that moves this is worth more than any scoring
+column in instruction 141 or 142.
 
-**Depth does buy fold quality, but not obviously interface quality.** Spearman of alignment depth
-against the per-chain pLDDT of that chain is **+0.353**; against interface pLDDT it is **-0.045**.
-So a deeper alignment folds the chain better, and whether that carries into the interface is exactly
-what this test has to settle rather than assume.
+**The effect of depth on quality is UNKNOWN from existing data, and must not be quoted from it.** I
+first wrote that depth buys chain quality (+0.35) but not interface quality (-0.05). Those figures do
+not establish anything, for three reasons, each sufficient on its own:
+
+1. **They pool two chains that differ by three orders of magnitude.** Split, bait depth against bait
+   chain pLDDT is +0.172 and host depth against host chain pLDDT is +0.440; the pooled +0.35 sits
+   between them and is dominated by the host. The host figure says nothing about deepening a *bait*
+   alignment, which is what this instruction is about.
+2. **The sign flips with fragment length**, so there is no single effect to quote. Bait depth against
+   interface pLDDT by quartile of bait fragment length: -0.148, -0.274, -0.139, **+0.115**; against
+   bait chain pLDDT: -0.046, -0.027, +0.217, **+0.500**.
+3. **Decisively, depth is a per-bait constant.** `msa_A` varies across its pairs for only **30 of 93**
+   baits — the same 30 that have more than one fragment. So the effective sample is about **93
+   baits, not 1,571 rows**, the correlation is almost entirely *between* baits, and it is confounded
+   by everything else that differs between them. This is the same shape of fault as naive tied ranks:
+   a number that looks precise because the row count is large when the real sample is two orders of
+   magnitude smaller.
+
+So what 143 may claim is the premise — the alignments are catastrophically shallow — and nothing
+about what depth does.
 
 ## THE MECHANISM IS NOT "SMALLER MEANS DEEPER", AND THE DATA SAY SO
 
@@ -66,10 +84,18 @@ protein: the full-length alignment, the fragment alignments, and a fold scored b
    the search; Neff at a sequence identity cut-off (80 % is the usual choice) is what AlphaFold
    actually benefits from. Record both, and the coverage of the query each alignment achieves.
 4. **Then fold, because depth is not the readout.** Refold a subset both ways and compare `plddt_A`,
-   `if_plddt`, `pdockq2` and the seed spread with `fold_features.py`. **A deeper alignment that does
-   not fold better is a negative result and is reported as one.** It is a real possibility: a
-   fragment search can recruit distant and partial homologues that add noise rather than signal.
-5. **Watch the memory.** Stock HMMER has no `--seq_limit` and a single jackhmmer run reached 118 GB
+   `if_plddt`, `pdockq2max` and the seed spread with `fold_features.py` (`msa_A`, `msa_B`, `msa_min`
+   and `msa_log_ratio` are already in that schema, so no new columns are needed). **A deeper
+   alignment that does not fold better is a negative result and is reported as one.** It is a real
+   possibility: a fragment search can recruit distant and partial homologues that add noise rather
+   than signal.
+5. **The design is PAIRED AND WITHIN BAIT, and that is the whole point.** Pair on the **identical
+   bait fragment against the identical partner**, change only how the alignment was built, and
+   compare the paired differences. Do **not** correlate depth against quality across the corpus
+   again: that is the between-bait comparison which reason 3 above shows is meaningless. Any
+   uncertainty on the result comes from a **cluster bootstrap over baits**, never over rows, because
+   the effective sample is the number of baits.
+6. **Watch the memory.** Stock HMMER has no `--seq_limit` and a single jackhmmer run reached 118 GB
    here ([[af3-jackhmmer-oom-hazard]]). Fragment searches multiply the number of runs, so each goes
    under `ulimit -v` and MSAs are cached once per chain or segment.
 

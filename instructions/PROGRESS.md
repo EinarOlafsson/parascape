@@ -360,12 +360,16 @@ Measured 2026-11-18 19:30. Each was pushed on repeatedly and has no hidden task 
 * **143 — fragment the shallow parasite proteins and search each piece (Einar 2026-12-30).** He
   asked whether cutting a protein up and aligning each fragment recruits more homologues than
   searching the whole protein, for more depth and better folds. **The premise measures worse than he
-  put it, which is the argument for doing it**: across the 157 distinct bait fragments in
-  `features_master.csv` the median alignment is **9 sequences**, the first quartile 4, with **93 %
-  under 100 and 83 % under 30** — AlphaFold runs close to single-sequence on the parasite side of
-  every fold in 141 and 142. Depth tracks that chain own pLDDT at **+0.35** but interface pLDDT at
-  **-0.05**, so whether depth carries into the interface is what the test settles rather than
-  assumes. **The mechanism is not "smaller is deeper"**: depth rises with fragment length (+0.54), so
+  put it, which is the argument for doing it**: the median alignment is **9 sequences** per distinct
+  bait fragment (157) and **6** per fold as the screen meets them (1,571), with 93 % and 98 %
+  respectively under 100 sequences, against a host-side median of **2,592** — three orders of
+  magnitude. Both figures are right for their unit and the unit must be named. AlphaFold runs close
+  to single-sequence on the parasite side of every fold in 141 and 142. **What depth DOES is unknown
+  from existing data and is not quoted**: my earlier +0.35 chain / -0.05 interface pairing pooled two
+  chains that differ by 1,000-fold (bait +0.172, host +0.440), the sign flips across fragment-length
+  quartiles (-0.148, -0.274, -0.139, +0.115 against interface pLDDT), and decisively `msa_A` varies
+  across its pairs for only **30 of 93** baits, so depth is a per-bait constant and the effective
+  sample is about 93 baits rather than 1,571 rows. **The mechanism is not "smaller is deeper"**: depth rises with fragment length (+0.54), so
   a test built on that expectation would fail. What is real is that fragments **of the same protein**
   differ in depth by a median factor of **4**, a third quartile of 17 and a maximum of **4,422** —
   a conserved domain embedded in lineage-specific low-complexity sequence never collects its own hits
@@ -373,8 +377,12 @@ Measured 2026-11-18 19:30. Each was pushed on repeatedly and has no hidden task 
   Plan: about 40 proteins from the shallow end spanning the segment types, plus deep proteins as
   negative controls; search full length, by the shared segment table, and by a sliding window
   independent of it; report **effective depth (Neff at 80 %)** and query coverage, not raw hit
-  counts; then **refold and compare `plddt_A`, `if_plddt`, `pdockq2` and the seed spread**, because a
-  deeper alignment that does not fold better is a negative result and is reported as one. Each search
+  counts; then **refold and compare `plddt_A`, `if_plddt`, `pdockq2max` and the seed spread**, because a
+  deeper alignment that does not fold better is a negative result and is reported as one. **The
+  design is paired and within bait**: the same bait fragment against the same partner, changing only
+  how the alignment was built, compared as paired differences, with any uncertainty from a **cluster
+  bootstrap over baits** rather than rows. Correlating depth against quality across the corpus is the
+  between-bait comparison that is already known to be meaningless. Each search
   under `ulimit -v` ([[af3-jackhmmer-oom-hazard]]). The deliverable is a rule for which proteins to
   fragment, from a property knowable in advance.
 
