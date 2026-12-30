@@ -326,16 +326,32 @@ Measured 2026-11-18 19:30. Each was pushed on repeatedly and has no hidden task 
   (-0.0185 [-0.0439, +0.0041]), and `if_plddt` against `pdockq2max` is not distinguishable
   (+0.0153 [-0.0157, +0.0515]). **Plain `if_plddt` remains the column to sort on.**
 
-  **The result that matters: only interface-derived metrics rank.** Computed from the interface
-  itself — `if_plddt` +0.502, the pDockQ2 family +0.473 to +0.486, interface PAE -0.585, contact
-  count -0.519 — these rank. Derived from the model own global confidence — ipTM, ipSAE at every d0,
-  iLIS — these sit inside a **0.02 band** and are **anti-correlated** among already-acceptable
-  models. It survived three d0 definitions and a direction split, so no better variant will fix it.
-  Both screens therefore **record the global-confidence metrics as detectors of total failure and
-  rank on the interface metrics**. It also predicts **ipSAE2, Pinc and actifpTM will not help much**,
-  all three being global-confidence derivatives (actifpTM explicitly, being ipTM restricted to the
-  confident interface), which drops `foldmetrics` down the list for Einar: the expected gain is small
-  and the unread equations are no longer the only reason to leave them alone. **Pinc and actifpTM are listed from abstracts and secondary
+  **The result that matters, after the full re-score REVERSED the morning conclusion: raw
+  measurements keep their resolution, fitted composite scores do not.** The interface-derived versus
+  global-confidence split held on the 408-pair benchmark and does **not** transfer. All 7,995
+  two-chain folds re-scored 2026-12-30 (`reports/features_all_extended.csv`, 6,446 of them screen
+  folds); on the screen folds, interquartile spread as a fraction of each score own range:
+  `pae_min` **0.332**, `iptm` 0.174, `if_plddt_heavy4` 0.135, `n_contacts` 0.133, `if_plddt` 0.133,
+  `contact_density` 0.106, `iLIS` 0.087, `iptm_d0chn` 0.083, the ipSAE family **0.014**, `pdockq2max`
+  0.007, `pdockq2` **0.006** with **97 % of the corpus in the bottom decile**. pDockQ2 is
+  interface-derived and collapses hardest of anything measured, which is what kills the split.
+  **Mechanism confirmed, not inferred:** pDockQ2 pushes `if_plddt x pae_norm` through a sigmoid
+  centred at 84.733, and that input has a median of 96.7 on the benchmark against **11.9** on the
+  screen, with 96.9 % of folds more than 40 units below the centre — because interface pLDDT itself
+  is median **98.1** on solved complexes against **62.9** on the corpus. It is a calibrated score used
+  70+ units outside its calibration. **So rank on `if_plddt` with `pae_min` second** — both keep their
+  spread on real data and `if_plddt` is also the benchmark best ranker, so it is the only column that
+  holds in both regimes — and **the pdockq2max preference is withdrawn**: the +0.013 was real on the
+  benchmark and irrelevant on the corpus. The general lesson is that the two regimes are not the same
+  population, so anything calibrated, fitted or thresholded on the benchmark is checked against the
+  corpus distribution first, **including every published cut-off**. It still predicts ipSAE2, Pinc and
+  actifpTM will not help: ipSAE2 is in the 0.014 family, and the other two are fitted composites of
+  exactly the kind that collapsed.
+
+  **One test run and discarded (2026-12-30):** screen folds against the 160 decoy peptides, best
+  AUROC 0.595 with several below 0.5. Bad design and the numbers are not to be used — the screen set
+  is not a positive class but mostly unknowns and probably mostly non-binders, and the decoy peptides
+  differ systematically in length and composition from bait-against-host-fragment pairs. **Pinc and actifpTM are listed from abstracts and secondary
   citations; their exact equations have not been read** (bioRxiv rate-limited every request on
   2026-12-30 and both publisher pages refused), and a guessed sigmoid is worse than no column.
 

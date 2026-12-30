@@ -243,9 +243,9 @@ models. Pairing on the same pairs is what made that visible at all, and it shoul
 down honestly: the lower bound is touching zero, the one-sided p is about 0.018 before any
 correction, roughly twelve metrics and four paired comparisons were screened on this one 408-pair
 set (Bonferroni over the four alone puts it near 0.07), and +0.013 is about 2.5 % of the signal
-`if_plddt` already carries at +0.502. So **`pdockq2max` is no worse than `pdockq2` and probably
-trivially better: prefer it because it is free, and do not record it as a finding.** Nothing is
-refolded or re-ranked on the strength of 0.013.
+`if_plddt` already carries at +0.502. `pdockq2max` is therefore no worse than `pdockq2` and
+probably trivially better **on the benchmark**. **Do NOT act on that: the full re-score below shows
+both columns are constants on the real corpus, so the gain was real and irrelevant.**
 
 Two things that looked like improvements are not: `if_plddt_heavy4` has the best AUROC at the 0.80
 threshold (0.975) but is **not** a better ranker than plain `if_plddt`
@@ -253,23 +253,62 @@ threshold (0.975) but is **not** a better ranker than plain `if_plddt`
 distinguishable (+0.0153 [-0.0157, +0.0515]). **Plain `if_plddt` remains the column to sort on**, on
 the ground that it is no worse and simpler.
 
-### The result that matters: only interface-derived metrics rank
+### The result that matters: raw measurements keep their resolution, fitted composite scores do not
 
-This is the finding to carry out of all of it, and it is a statement about what each quantity
-measures rather than about anyone implementation.
+**This supersedes the earlier "interface-derived versus global-confidence" split, which held on the
+408-pair benchmark and does NOT transfer to the real corpus.** All 7,995 two-chain folds were
+re-scored on 2026-12-30 (`reports/features_all_extended.csv`: 6,446 screen folds, 414 benchmark, 176
+crosslink, 160 decoy peptide, 799 other). On the 6,446 screen folds — the share of folds crowded into
+the bottom tenth of each score own range, and the interquartile spread as a fraction of that range,
+verified independently:
 
-* **Computed from the interface itself — these rank.** `if_plddt` +0.502, the pDockQ2 family +0.473
-  to +0.486, interface PAE -0.585, contact count -0.519.
-* **Derived from the model own global confidence estimate — these do not.** ipTM, ipSAE at every d0,
-  iLIS: all inside a **0.02 band**, and **anti-correlated** among already-acceptable models.
+| column | share at the bottom | IQR / range |
+|---|---|---|
+| `pae_min` | 0.052 | **0.332** |
+| `iptm` | 0.125 | 0.174 |
+| `if_plddt_heavy4` | 0.012 | 0.135 |
+| `n_contacts` | 0.264 | 0.133 |
+| `if_plddt` | **0.013** | 0.133 |
+| `contact_density` | 0.013 | 0.106 |
+| `iLIS` | 0.765 | 0.087 |
+| `iptm_d0chn` | 0.471 | 0.083 |
+| `ipsae_10`, `ipsae_d0dom_max` | 0.79-0.89 | 0.014 |
+| `pdockq2max` | 0.967 | 0.007 |
+| `pdockq2` | **0.975** | **0.006** |
 
-It survived three independent d0 definitions and a direction split, so it will not be fixed by a
-better variant. For both screens: **record the global-confidence metrics as detectors of total
-failure, rank on the interface metrics**, and do not expect a new ipTM variant from the literature to
-change that. It also predicts that **ipSAE2, Pinc and actifpTM will not help much**, since all three
-are global-confidence derivatives — actifpTM explicitly so, being ipTM restricted to the confident
-interface — which lowers the value of installing `foldmetrics` for them. They stay unimplemented, and
-the reason is now a measurement rather than only the unread equations.
+**`pdockq2` and `pdockq2max` put 97 % of the corpus in the bottom decile with an interquartile spread
+of 0.006. They are constants here.** pdockq2 is interface-derived and it collapses harder than
+anything else measured, which is what kills the earlier split.
+
+**The mechanism is confirmed rather than inferred, and it is not a bug.** pDockQ2 pushes
+`if_plddt x pae_norm` through a sigmoid centred at 84.733. That input has a median of **96.7** on the
+benchmark — sitting on the centre of the curve — and **11.9** on the screen, with 96.9 % of folds
+more than 40 units below the centre. The upstream cause is interface pLDDT itself: median **98.1** on
+the benchmark against **62.9** on the screen, because the benchmark is built from solved complexes
+whose interfaces are near-perfect and the screen interfaces are not. pDockQ2 is being evaluated 70+
+units outside the range it was fitted on, where its output is pinned regardless of input. **A
+calibrated score used outside its calibration.**
+
+So the distinction that survives on real data is **raw measurements against squashed composite
+scores**, not interface against global:
+
+* **Keep their resolution — direct readings.** `pae_min` (the widest spread of anything at 0.332),
+  `if_plddt`, `contact_density`, `n_contacts`.
+* **Lose the information — anything pushed through a curve fitted on solved complexes**, whichever
+  family it belongs to: pDockQ, pDockQ2, and the ipSAE family at 0.014, which cannot order the corpus
+  either.
+
+**Rank on `if_plddt`, with `pae_min` as the second column.** Both keep their spread on real data, and
+`if_plddt` is also the best ranker on the benchmark, so it is the one column that holds in both
+regimes.
+
+**The two regimes are not the same population, and that is the general lesson.** Benchmark interfaces
+are median 98.1 pLDDT, the corpus 62.9. Anything calibrated, fitted or thresholded on the benchmark
+is checked against the corpus distribution before it is used — that now includes every published
+cut-off in this instruction. It also still predicts that **ipSAE2, Pinc and actifpTM will not help
+much**: ipSAE2 is in the family that sits at 0.014 here, and Pinc and actifpTM are both fitted
+composites of exactly the kind that collapsed. They stay unimplemented, and installing `foldmetrics`
+for them has lower value than this morning.
 
 **Equally, do not quote the AUROCs as evidence the metrics are good.** The DockQ distribution here
 is median 0.923 with a first quartile of 0.839 and only 26 of 408 below 0.23, and the failures are
@@ -386,6 +425,16 @@ benchmark of open-source co-folding models found that every model keeps some **h
 decoys** after the antigen is swapped for a non-cognate one. The decoy arm is therefore not optional
 in either screen, however many metrics the table grows.
 
+### One test that was run and must NOT be used
+
+A detection check comparing the screen folds against the 160 decoy peptides was run on 2026-12-30
+and is **discarded as a bad design**, with its numbers (best AUROC 0.595, several below 0.5) recorded
+here only so nobody re-derives them and believes them. Two faults, either sufficient: the screen set
+is **not a positive class** — it is mostly unknowns and probably mostly non-binders — so this was
+never positives against negatives; and the decoy peptides differ systematically from
+bait-against-host-fragment pairs in length and composition, so any separation could be that instead.
+It says nothing in either direction.
+
 ### What is NOT done behind these numbers (stated 2026-12-30, so nobody reads them as complete)
 
 Every figure above is measured, but the data under them is partial, and four instruction files now
@@ -393,8 +442,9 @@ cite it:
 
 * The main co-folding screen stands at **4,724 of 40,675 pairs**, with 13,780 fold directories on
   disk.
-* The **17 new columns exist only on the 408-pair benchmark.** The re-score of all 13,780 folds has
-  **not** been run — it is about 6 hours of one idle core, no GPU, and nothing waits on it.
+* The re-score **has** now been run (2026-12-30): all **7,995 two-chain folds** carry the 17 new
+  columns in `reports/features_all_extended.csv`, and it is what overturned the pDockQ2 conclusion
+  above. The remaining fold directories are not two-chain jobs and are unscored.
 * The 684 GB retention problem is **diagnosed, not fixed**: nothing has been pruned and mnt1 is still
   at 99 % with 53 GB free.
 * **293 of 8,140 TGME49 genes still have no structure**, 209 of them unreachable by accession.
