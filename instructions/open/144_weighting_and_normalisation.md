@@ -163,8 +163,50 @@ scaling and the view weights), `default_weights()`; the arms live in `cluster_se
 in `scripts/infer_bench/f2_staircase.py` (`column_weight`, `block_weight`, `comparable`,
 `preprocessing`).
 
+## The readout was measured before anything else was changed (2026-12-31)
+
+Einar: "first we need to make sure that our readout is sensitive enough and captures the correct
+information ... prove to me at each step that the readout is sensitive enough, and make graphs."
+Measured on the stored arm scores of the labels staircase, on the quantity every decision was taken
+on: `(auprc - chance) / (1 - chance)`, in points. Figure, scripts, data and stats:
+`parascape-paper/figures/readout_sensitivity/` (commit 4bbccc2).
+
+Three results, none of them comfortable.
+
+1. **Five of the eight levels that compare anything were decided by a difference smaller than the
+   difference the test can detect** at 80 % power: entry (2.7 observed against 4.3 detectable),
+   columns (9.6 / 22.0), comparable (2.3 / 8.3), block weight (1.7 / 4.0), whitening (4.1 / 10.1).
+   Only preprocessing (2.3 / 2.0), components (27.9 / 26.0) and map method (46.1 / 20.0) were
+   decided by a difference the design could see.
+2. **`column_weight` is inert**, confirmed again on the normalised score: its four arms are
+   bit-identical, because the rank-within-study transform chosen one level earlier removes the
+   column weighting exactly. That level compared nothing.
+3. **The paired test does not keep its nominal error rate.** Simulating the same cluster bootstrap
+   over label types with a true difference of zero, it rejects 12-34 % of the time, not 5 %. So a
+   "significant" difference anywhere in the staircase is not safe either.
+
+**How many label types it would take.** Drawing larger datasets from the real per-label differences:
+the false-positive rate only reaches 5 % at about 20 label types; power at a 1-point difference is
+0.23 at 5 types, 0.45 at 100 and 0.55 at 200. 200 label types still do not give 80 % power at
+1 point. So a 66.52-against-66.51 tie cannot be settled by adding label types at all: the label type
+is the wrong unit for differences of that size.
+
+**What this means for the order of work.** Normalisation and weighting cannot be decided on this
+readout as it stands. Before any arm is re-run:
+  a. score per gene and compare the arms paired over genes (thousands of units, no new compute
+     beyond keeping the per-gene scores);
+  b. report the detectable difference beside every arm difference, always;
+  c. keep the label-type cluster bootstrap as the generalisation check, but with a bias-corrected
+     interval or a t interval on the label means, not the percentile interval, which is what is
+     rejecting too often at n = 5;
+  d. add label types (the catalogue work of instruction on the Infer tab) to lift the honest floor;
+  e. only then run the planted-signal sweeps designed above, and read them as a dose-response
+     rather than as a winner.
+
 ## Status
 
-OPEN, not started. The figure 2 battery is stopped while the spaCR PERISCOPE plates run (agreed
+OPEN. The readout itself has now been measured (section above) and is not sensitive enough for
+the weighting and normalisation levels; the per-gene scoring and the interval fix come first. The
+figure 2 battery is stopped while the spaCR PERISCOPE plates run (agreed
 2026-12-31, `/media/carruthers/mnt3/claude/disk_shares.md`); these sweeps queue through sched at P3
 behind it.
