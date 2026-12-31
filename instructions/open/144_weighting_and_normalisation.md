@@ -54,6 +54,50 @@ the same as evidence that they are right.
 6. Until 1-5 are done, the paper and the website say the weighting is the current setting and that the
    arms tie, and do NOT claim it was chosen because it won.
 
+## Planted signal: the positive control that gives the sweeps their power
+
+**Einar, 2026-12-31:** "For weighting also try planting signal at different strengths and in
+differently sized studies with different numbers of features."
+
+This is what the held-out label score cannot do. With planted signal the truth is known, so a
+weighting can be scored on whether it RECOVERS a signal we put there, and the answer comes as a
+dose-response curve instead of one number that ties with every other number.
+
+**The grid.** Plant one group of genes that differs from the rest, and vary three things
+independently:
+
+| Varied | Values | What it tests |
+|---|---|---|
+| strength | the group separation in units of the within-group spread: 0 (negative control), 0.25, 0.5, 1, 2, 4 | the weakest signal each weighting can still recover — the smallest detectable effect, in the field term |
+| size of the study the signal sits in | conditions per study: 2, 5, 20, 60 | whether a signal in a small study survives next to a large one |
+| features of that study | columns: 1, 3, 10, 50, 200 | whether 1/sqrt(columns) is the right correction, over- or under-corrects |
+
+Plant the same signal in a SMALL study and in a LARGE one in the same run, so the question "does the
+big study outvote the small one" is answered directly rather than inferred.
+
+**How to score it.** Recovery of the planted group (adjusted Rand, or precision and recall of its
+members in one cluster) against strength, one curve per weighting arm. The useful readouts:
+
+1. the strength at which recovery passes a fixed level — lower is better, and the gap between arms
+   is interpretable in a way that 66.5 against 66.4 is not;
+2. whether an arm recovers the signal planted in the 2-condition study as readily as the one planted
+   in the 60-condition study (if not, the study scaling is not doing its job);
+3. **the strength-0 arm is the negative control**: any arm that "recovers" a group that was never
+   planted is finding structure in the weighting itself, and that is disqualifying however well it
+   scores elsewhere.
+
+**Where to plant.** Into the real weighted blocks, not a synthetic matrix: take the actual corpus,
+add the planted columns as a study of the chosen size, and run the real pipeline. A fully synthetic
+matrix would answer a question about Gaussians rather than about this corpus. The existing `planted`
+fixture in `tests/test_cluster_all.py` is the shape of the idea but far too easy — three well
+separated groups, almost no noise columns — so it is a starting point for the code, not for the
+design.
+
+**Note on the profile change.** With no PCA and no whitening (2026-12-31), noise columns no longer
+each get a direction scaled up to the spread of the signal, so the weighting arms may separate
+differently than they did when the staircase ran. That is another reason the empty winners of
+`column_weight` and `block_weight` have to be re-measured rather than carried over.
+
 ## Where it is decided in the code
 
 `parascape/cluster_all.py`: `block()` (per-column scaling), `weighted()` (the 1/sqrt(columns) study

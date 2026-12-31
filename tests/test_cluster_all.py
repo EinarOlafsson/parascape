@@ -50,8 +50,9 @@ def test_view_choices():
 def planted(monkeypatch):
     """300 genes in three groups that differ in the 'transcript' view only; 'translation' is noise.
 
-    The embedding is whitened, so every kept direction counts the same: noise columns are few here, or
-    they would drown two directions of signal (as they would in real data)."""
+    Noise columns are few here. Since 2026-12-31 the profile does no PCA and no whitening, so a noise
+    column no longer gets a direction of its own scaled up to the spread of the signal; planting signal
+    at several strengths against studies of different sizes is instruction 144, not this fixture."""
     monkeypatch.setattr(CA, "_view_of", lambda c: c.split("__")[0] if "__" in c else None)
     rng = np.random.default_rng(1)
     n, g = 300, np.repeat([0, 1, 2], 100)
