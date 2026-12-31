@@ -160,8 +160,8 @@ def default_clustering(ids: list) -> tuple:
     meta = {"id": "parascape", "name": "ParaScape clusters", "input": "ParaScape", "algorithm": "ParaScape",
             "input_name": "ParaScape", "algorithm_name": "ParaScape",
             "setting": f"paper settings, {DEFAULT_CONSENSUS}-seed consensus",
-            "settings": f"the paper clustering recipe (Leiden-CPM 0.005, 15 neighbours, on the components "
-                        f"holding 99 % of the variance, not whitened) as a {DEFAULT_CONSENSUS}-seed consensus, "
+            "settings": f"the paper clustering recipe (Leiden-CPM 0.005, 15 neighbours, on the profile "
+                        f"of every weighted column, no PCA) as a {DEFAULT_CONSENSUS}-seed consensus, "
                         f"the seed count the paper uses",
             "consensus": DEFAULT_CONSENSUS, "default": True}
     return cl, {str(k): v for k, v in d["names"].items()}, meta
