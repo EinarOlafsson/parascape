@@ -98,9 +98,15 @@ MAP_MODULES = {"UMAP": "umap", "densMAP": "umap", "PaCMAP": "pacmap", "TriMap": 
 #: layout and these settings no longer describe each other. The settings the first published
 #: network was built with, for reproducing it: feature_step a_whitened424, map_feature_step
 #: d_top50, leiden_cpm, k 15, resolution 0.005, consensus 5, knn 10.
-PAPER_SPEC = {"views": "all", "exclude_studies": [], "weights": {}, "feature_step": "b_pca99",
+#: The step name `cluster_all.embed` builds under the current defaults, so that the profile the app
+#: clusters on is never filed under the name of a profile it is not (Einar 2026-12-31: no PCA, every
+#: column). `test_live_compute.test_paper_partition_reproduced` holds the v1 build reproducible.
+DEFAULT_FEATURE_STEP = ("e_features" if CA.COMPONENTS is None
+                        else ("a_whitened424" if CA.WHITEN else "b_pca99"))
+PAPER_SPEC = {"views": "all", "exclude_studies": [], "weights": {}, "feature_step": DEFAULT_FEATURE_STEP,
               "algorithm": "leiden", "k": 30, "resolution": 0.2, "consensus": 5, "seed": 0,
-              "map_method": "UMAP", "map_params": {"n_neighbors": 30, "min_dist": 0.1}, "map_feature_step": "b_pca99",
+              "map_method": "UMAP", "map_params": {"n_neighbors": 30, "min_dist": 0.1},
+              "map_feature_step": DEFAULT_FEATURE_STEP,
               "knn": 30}
 #: The settings the FIRST published network was built with (cluster_fig_v14: Leiden-CPM 0.005, k 15,
 #: 5-seed consensus on the whitened profile; map on the first 50 components). Kept so that published
@@ -683,11 +689,12 @@ def profile(spec: dict, inputs: LiveInputs):
     if X.shape[1] <= 2:
         raise SpecError("the chosen information has too few columns to build a profile")
     steps, _evr = CS.profile_inputs(X)
-    # the whitened profile in float64 exactly as cluster_all clusters it (profile_inputs keeps float32)
+    # the profile in float64 exactly as cluster_all clusters it (profile_inputs keeps float32), under the
+    # step name the current defaults produce: no PCA since 2026-12-31, the whitened PCA before that.
     E, rows_e = CA.embed(blocks, w)
     if not np.array_equal(rows_e, rows):
         raise AssertionError("cluster_all.embed and cluster_search.weighted_blocks cover different genes")
-    steps["a_whitened424"] = E
+    steps[DEFAULT_FEATURE_STEP] = E
     return blocks, w, rows, steps, {v: ncols[v] for v in chosen}
 
 

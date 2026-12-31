@@ -63,10 +63,11 @@ def test_spec_is_strict(inp, spec, words):
 
 def test_defaults_are_the_paper_settings(inp):
     s = LC.validate({}, inp)
-    # the figure-2 stepwise answer (Einar 2026-12-26), not the first published network
+    # the figure-2 stepwise answer (Einar 2026-12-26), not the first published network, on the profile
+    # the current defaults build: every column, no PCA (Einar 2026-12-31)
     assert (s["algorithm"], s["k"], s["resolution"], s["consensus"], s["feature_step"]) == \
-        ("leiden", 30, 0.2, 5, "b_pca99")
-    assert s["map_feature_step"] == "b_pca99"
+        ("leiden", 30, 0.2, 5, "e_features")
+    assert s["map_feature_step"] == "e_features" == LC.DEFAULT_FEATURE_STEP
     assert LC.spec_key(s) == LC.spec_key(LC.validate({"k": 30}, inp))
 
 

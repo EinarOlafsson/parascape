@@ -196,20 +196,24 @@ def test_leiden_cpm_is_the_default_and_finds_the_planted_groups(planted):
         CA.consensus_partition(np.random.default_rng(0).normal(size=(30, 3)), method="nonsense")
 
 
-def test_the_profile_keeps_99_percent_of_the_variance_and_is_not_whitened():
-    """Einar 2026-12-31: the profile is the components holding 99 % of the variance, NOT whitened, and
-    that is the default. Whitening scored 49.1 against 66.5 for the same components unwhitened, so it
-    survives only as an option that reproduces the first published build (`a_whitened424`)."""
+def test_the_profile_is_every_column_no_pca_and_not_whitened():
+    """Einar 2026-12-31: no PCA is as good as PCA, so the profile keeps every weighted column and does
+    no PCA at all, and that is the default (every column 66.52 against 66.51 for the 99 % PCA, a tie).
+    PCA survives as an option: components=0.99 gives the former profile, with whiten=True the first
+    published build (`a_whitened424`); whitening scored 49.1 against 66.5."""
     rng = np.random.default_rng(0)
-    X = rng.normal(size=(60, 12)) @ np.diag([9.0, 6.0, 3.0] + [0.2] * 9)
+    # 12 columns carrying only 3 real directions, so a 99 % PCA keeps fewer columns than it is given
+    X = rng.normal(size=(60, 3)) @ rng.normal(size=(3, 12)) + 0.01 * rng.normal(size=(60, 12))
     blocks = {"transcript": CA.block(X)}
     w = {"transcript": 1.0}
-    assert CA.WHITEN is False
-    E, rows = CA.embed(blocks, w)
-    W, rows_w = CA.embed(blocks, w, whiten=True)
-    assert len(rows) == len(rows_w) == len(X) and E.shape == W.shape
-    sd = E.std(axis=0)
-    # unwhitened: the first component carries much more spread than the last
-    assert sd[0] > 2 * sd[-1]
-    # whitened: every component is scaled to the same spread
-    assert np.allclose(W.std(axis=0), W.std(axis=0)[0], rtol=0.05)
+    assert CA.WHITEN is False and CA.COMPONENTS is None
+    E, rows = CA.embed(blocks, w)                                   # the default: no PCA
+    P, rows_p = CA.embed(blocks, w, components=0.99)                # PCA, unwhitened
+    W, rows_w = CA.embed(blocks, w, components=0.99, whiten=True)   # the first published build
+    assert len(rows) == len(rows_p) == len(rows_w) == len(X)
+    # no PCA: as many columns as the weighted blocks have, and the values are those columns
+    assert E.shape[1] == blocks["transcript"].shape[1]
+    assert P.shape[1] < E.shape[1] and P.shape == W.shape
+    # unwhitened: the components keep their own spreads; whitened: every one is scaled alike
+    spread = lambda A: float(np.ptp(A.std(axis=0)) / A.std(axis=0).mean())
+    assert spread(P) > 0.1 and spread(W) < 0.01

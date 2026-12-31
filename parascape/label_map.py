@@ -49,7 +49,8 @@ CLUSTERS = "__cl__"
 #: the calling thresholds of `site_inference.infer_label`, as the web page uses them
 DEFAULT_CALLING = {"min_known": 3, "min_calibration": 20, "enrich": 3.0}
 
-INPUT_NAME = {"a_whitened424": "PCA 99 %, whitened", "b_pca99": "PCA 99 %", "c_tvn": "typical-variation normalisation",
+INPUT_NAME = {"e_features": "every column (no PCA)",
+              "a_whitened424": "PCA 99 %, whitened", "b_pca99": "PCA 99 %", "c_tvn": "typical-variation normalisation",
               "d_top50": "first 50 PCs", "d_top50w": "first 50 PCs, whitened"}
 ALGO_NAME = {"leiden": "Leiden (modularity)", "leiden_cpm": "Leiden (CPM)", "louvain": "Louvain",
              "infomap": "Infomap", "nsbm": "nested SBM", "leiden_phate": "Leiden on the PHATE graph",

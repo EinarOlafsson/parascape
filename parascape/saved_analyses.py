@@ -32,7 +32,8 @@ SUFFIX = ".parascape.json.gz"
 #: display names, as the page's precomputed clusterings name them
 ALGORITHM_NAMES = {"leiden_cpm": "Leiden (CPM)", "leiden": "Leiden (modularity)", "louvain": "Louvain",
                    "hdbscan": "HDBSCAN", "infomap": "Infomap"}
-FEATURE_NAMES = {"a_whitened424": "PCA 99 %, whitened", "b_pca99": "PCA 99 %", "d_top50": "first 50 PCs",
+FEATURE_NAMES = {"e_features": "every column (no PCA)",
+                 "a_whitened424": "PCA 99 %, whitened", "b_pca99": "PCA 99 %", "d_top50": "first 50 PCs",
                  "d_top50w": "first 50 PCs, whitened"}
 
 

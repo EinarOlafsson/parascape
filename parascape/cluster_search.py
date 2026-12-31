@@ -7,7 +7,8 @@ paper figures (figure 2 and the hyperparameter supplement): one implementation (
 in all figures is naturally generated as the output of a parascape module").
 
 Inputs (`profile_inputs`): the weighted blocks of `cluster_all`, before its PCA, give
-  a_whitened424  PCA keeping 99 % of the variance, whitened (= `cluster_all.embed`, checked);
+  e_features     every weighted column, no PCA (= `cluster_all.embed` since 2026-12-31, checked);
+  a_whitened424  PCA keeping 99 % of the variance, whitened (the first published build);
   b_pca99        the same components, not whitened (Brieflow align.py);
   c_tvn          Brieflow typical-variation normalisation with every gene as the reference (a rotation of a);
   d_top50        the first 50 components, not whitened; d_top50w the same, whitened.
@@ -47,7 +48,7 @@ import pandas as pd
 from . import cluster_all as CA
 from .infer_benchmark import PAIR_SETS
 
-INPUTS = ("a_whitened424", "b_pca99", "d_top50", "d_top50w")
+INPUTS = ("e_features", "a_whitened424", "b_pca99", "d_top50", "d_top50w")
 KNNS = (10, 15, 30)
 RES_MOD = (0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0)
 RES_CPM = (0.005, 0.01, 0.02, 0.05, 0.1, 0.2)
@@ -98,19 +99,30 @@ def _load_input(d, inp):
 def profile_inputs(X: np.ndarray, E: np.ndarray | None = None) -> tuple:
     """The search inputs from the weighted blocks side by side (genes x columns, NaN filled).
 
-    Returns ({input name: genes x components float32}, explained variance ratio of the 99 % PCA)."""
+    Returns ({input name: genes x components float32}, explained variance ratio of the 99 % PCA).
+
+    `e_features` is the weighted columns themselves, no PCA: since 2026-12-31 that is what
+    `cluster_all.embed` builds by default (`cluster_all.COMPONENTS` None). `E`, when given, is the
+    profile `cluster_all` actually built, and it must be one of the inputs here, whichever profile the
+    current defaults produce; the check catches a search that scores a profile the app does not use."""
     from sklearn.decomposition import PCA
     pca = PCA(n_components=0.99, random_state=0).fit(X)
     S = pca.transform(X)
     W = PCA(n_components=0.99, whiten=True, random_state=0).fit_transform(X)
-    if E is not None and not np.allclose(np.abs(W), np.abs(E), atol=1e-6):
-        raise AssertionError("whitened PCA differs from cluster_all.embed")
     Z = (S - S.mean(0)) / S.std(0)                          # Brieflow TVN, every gene the reference
     Z = PCA(random_state=0).fit(Z).transform(Z)
     tvn = (Z - Z.mean(0)) / Z.std(0)
-    inputs = {"a_whitened424": (W if E is None else E).astype(np.float32), "b_pca99": S.astype(np.float32),
+    inputs = {"a_whitened424": W.astype(np.float32), "b_pca99": S.astype(np.float32),
               "c_tvn": tvn.astype(np.float32), "d_top50": S[:, :50].astype(np.float32),
-              "d_top50w": W[:, :50].astype(np.float32)}
+              "d_top50w": W[:, :50].astype(np.float32), "e_features": X.astype(np.float32)}
+    if E is not None:
+        E = np.asarray(E)
+        same = [n for n, A in inputs.items()
+                if A.shape == E.shape and np.allclose(np.abs(A), np.abs(E), atol=1e-6)]
+        if not same:
+            raise AssertionError("cluster_all.embed built a profile none of the search inputs match "
+                                 f"(embedding {E.shape}, inputs {{{', '.join(f'{n} {A.shape}' for n, A in inputs.items())}}})")
+        inputs[same[0]] = E.astype(np.float32)
     return inputs, pca.explained_variance_ratio_
 
 
