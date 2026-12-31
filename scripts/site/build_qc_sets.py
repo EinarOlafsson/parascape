@@ -59,8 +59,10 @@ from parascape import qc_exclusion as Q  # noqa: E402
 V14 = "/media/carruthers/mnt2/parascape/cluster_fig_v14"
 E24 = "/media/carruthers/mnt2/parascape/infer_bench/E24_v14_2026_12_02/run"
 #: the page default clustering and map (assets/sealed paths) that a set changing nothing points at
-DEFAULT_FILES = ("clusterings/parascape.json.gz", "maps/d_top50__UMAP__n_neighbors30_min_dist0.1.json.gz")
-MAP = ("d_top50", "UMAP", {"n_neighbors": 30, "min_dist": 0.1})
+#: Einar 2026-12-31: the map is drawn on the same profile as the clustering, the components holding 99 %
+#: of the variance (`b_pca99`), not the first 50 (`d_top50`) the first published build used.
+DEFAULT_FILES = ("clusterings/parascape.json.gz", "maps/b_pca99__UMAP__n_neighbors30_min_dist0.1.json.gz")
+MAP = ("b_pca99", "UMAP", {"n_neighbors": 30, "min_dist": 0.1})
 IDENTITY = os.path.join(ROOT, "parascape", "data", "toxodb_identity.tsv")
 #: seeds of the T. gondii consensus (2026-12-10: 500 as the paper clustering p1208c500)
 TG_CONSENSUS = 500
@@ -216,12 +218,13 @@ def stage_one(out: str, organism: str, k: str, consensus: int = TG_CONSENSUS) ->
             "input": "ParaScape", "algorithm": "ParaScape", "input_name": "ParaScape", "algorithm_name": "ParaScape",
             "setting": f"paper settings, {consensus}-seed consensus"
                        + (", flagged RNA-seq runs excluded" if k else ""),
-            "settings": f"the paper clustering recipe (cluster figure v14, {consensus}-seed consensus) with the "
+            "settings": f"the paper clustering recipe (Leiden-CPM 0.005, 15 neighbours, PCA 99 % not whitened; "
+                        f"{consensus}-seed consensus) with the "
                         "RNA-seq runs carrying the "
                         f"active Data quality flags left out ({k or 'none'})", "default": False, "qc_key": k}
     with gzip.open(os.path.join(d, "clustering.json.gz"), "wt") as fh:
         json.dump({"meta": meta, "cl": part.tolist(), "names": names}, fh, separators=(",", ":"))
-    mmeta = {"id": f"qc-{sl}", "input": MAP[0], "input_name": "first 50 PCs", "method": MAP[1],
+    mmeta = {"id": f"qc-{sl}", "input": MAP[0], "input_name": "PCA 99 %", "method": MAP[1],
              "setting": "neighbours 30, min. distance 0.1", "qc_key": k}
     with gzip.open(os.path.join(d, "map.json.gz"), "wt") as fh:
         json.dump({"meta": mmeta, "x": x, "y": y}, fh, separators=(",", ":"))
