@@ -451,7 +451,7 @@ def main(argv=None) -> int:
             emb[np.asarray(r.rows)] = r.embedding
             emb_rows = np.asarray(r.rows)
             print(json.dumps({"weights": {v: w for v, w in r.weights.items() if w > 0},
-                              "settings": {k: r.settings.get(k) for k in ("genes_clustered", "whitened_components")}},
+                              "settings": {k: r.settings.get(k) for k in ("genes_clustered", "components", "whitened")}},
                              default=str), flush=True)
     json.dump(index, open(os.path.join(sealed, "clusterings", "index.json"), "w"), separators=(",", ":"))
 

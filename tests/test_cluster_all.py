@@ -194,3 +194,22 @@ def test_leiden_cpm_is_the_default_and_finds_the_planted_groups(planted):
     assert lv.settings["method"] == "louvain" and adjusted_rand_score(g, lv.partition) > 0.9
     with pytest.raises(ValueError):
         CA.consensus_partition(np.random.default_rng(0).normal(size=(30, 3)), method="nonsense")
+
+
+def test_the_profile_keeps_99_percent_of_the_variance_and_is_not_whitened():
+    """Einar 2026-12-31: the profile is the components holding 99 % of the variance, NOT whitened, and
+    that is the default. Whitening scored 49.1 against 66.5 for the same components unwhitened, so it
+    survives only as an option that reproduces the first published build (`a_whitened424`)."""
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(60, 12)) @ np.diag([9.0, 6.0, 3.0] + [0.2] * 9)
+    blocks = {"transcript": CA.block(X)}
+    w = {"transcript": 1.0}
+    assert CA.WHITEN is False
+    E, rows = CA.embed(blocks, w)
+    W, rows_w = CA.embed(blocks, w, whiten=True)
+    assert len(rows) == len(rows_w) == len(X) and E.shape == W.shape
+    sd = E.std(axis=0)
+    # unwhitened: the first component carries much more spread than the last
+    assert sd[0] > 2 * sd[-1]
+    # whitened: every component is scaled to the same spread
+    assert np.allclose(W.std(axis=0), W.std(axis=0)[0], rtol=0.05)

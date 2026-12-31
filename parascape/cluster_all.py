@@ -9,7 +9,8 @@ genes it had never seen (E15, `scripts/infer_bench/e15_global_search.py`, 2026-1
 * one block per kind of information: median fill inside the genes the block covers (half its
   columns measured), z-scored, then scaled by ``weight / sqrt(columns)`` so a kind with many
   columns does not outvote one with few;
-* the blocks side by side, PCA-whitened to 99 % of the variance;
+* the blocks side by side, cut by PCA to the components holding 99 % of the variance, not
+  whitened (`WHITEN`);
 * a cosine k-nearest-neighbour graph, community detection with 5 seeds, and the consensus cut from
   the co-association of the seeds (average linkage on 1 - co-association). The default
   (`DEFAULT_METHOD`) is Leiden CPM at resolution 0.005 on 15 neighbours, chosen by the
@@ -77,6 +78,12 @@ E15_WEIGHTS = {"transcript": 2.0, "translation": 2.0, "chromatin": 0.0, "protein
 E15_KNN = 10
 E15_RESOLUTION = 3.972487570387013
 E15_CONSENSUS = 5
+#: Scale every principal component to the same spread (Einar, 2026-12-31: the profile takes the components
+#: holding 99 % of the variance, NOT whitened, and that is the default). Whitening scored a normalised AUPRC
+#: of 49.1 against 66.5 for the same components unwhitened (controls/auprc_components.jsonl); the network page
+#: has not offered a whitened arm since 2026-12-30, and `live_compute.PAPER_SPEC` already reads `b_pca99`.
+#: `PUBLISHED_V1_SPEC` (feature step `a_whitened424`) is the build that used True.
+WHITEN = False
 #: Weight of a view E15 did not test.
 #: Weight of a view E15 did not test (modification, domain, measured structure, host response, phenotype,
 #: place). 0.5 was chosen on development genes by cluster_all_select.py (2026-11-30; 1.0 before).
@@ -409,14 +416,20 @@ def weighted(blocks: dict, weights: dict, universe=None) -> tuple:
     return X, rows
 
 
-def embed(blocks: dict, weights: dict, universe=None):
-    """The weighted blocks side by side, whitened. Returns (embedding, rows it covers); `universe` as in
-    `weighted`."""
+def embed(blocks: dict, weights: dict, universe=None, whiten: bool = WHITEN):
+    """The weighted blocks side by side, cut to the components holding 99 % of the variance. Returns
+    (embedding, rows it covers); `universe` as in `weighted`.
+
+    :param whiten: scale every component to the same spread. Default False (`WHITEN`): whitening scored
+        a normalised AUPRC of 49.1 against 66.5 for the same components unwhitened
+        (controls/auprc_components.jsonl), and the staircase of figure 2 kept the unwhitened profile at
+        its representation level. True reproduces the first published build (`a_whitened424`).
+    """
     from sklearn.decomposition import PCA
     E, rows = weighted(blocks, weights, universe)
     E = np.nan_to_num(E[rows]).astype(np.float64)
     if E.shape[1] > 2:
-        E = PCA(n_components=0.99, whiten=True, random_state=0).fit_transform(E)
+        E = PCA(n_components=0.99, whiten=bool(whiten), random_state=0).fit_transform(E)
     return E, rows
 
 
@@ -440,7 +453,8 @@ def presence_views(gene_ids, log=None) -> dict:
 
 
 def _prepare(nodes, views, weights, extras, exclude, expression, min_cover, log, missing=None, presence=None,
-             universe=None, seed=0, gene_thresholds: dict | None = None, report: dict | None = None):
+             universe=None, seed=0, gene_thresholds: dict | None = None, report: dict | None = None,
+             whiten: bool = WHITEN):
     """The chosen views prepared and weighted, and the integrated embedding (shared by clustering and
     label transfer, so both read the same information). `gene_thresholds`, `report`: `cluster_all`."""
     missing = DEFAULT_MISSING if missing is None else dict(missing)
@@ -481,7 +495,7 @@ def _prepare(nodes, views, weights, extras, exclude, expression, min_cover, log,
     log(f"Preparing {len(used) + len(used_extra)} kinds of information "
         f"({sum(len(c) for c in used.values())} columns)")
     blocks = view_blocks(nodes, used, used_extra, missing, seed)
-    E, rows = embed(blocks, w, universe)
+    E, rows = embed(blocks, w, universe, whiten=whiten)
     return used, used_extra, w, blocks, E, rows
 
 
@@ -781,7 +795,7 @@ class Result:
     views: dict                              # view -> columns used (extra views: [])
     weights: dict
     settings: dict = field(default_factory=dict)
-    embedding: np.ndarray | None = None      # the whitened profile of the clustered genes (rows)
+    embedding: np.ndarray | None = None      # the PCA profile of the clustered genes (rows)
     rows: np.ndarray | None = None           # which genes the embedding rows are
     blocks: dict | None = None               # the prepared views (z-scored, NaN where not covered)
 
@@ -819,7 +833,8 @@ def cluster_all(nodes: pd.DataFrame, views="all", weights: dict | None = None, e
                 resolution: float | None = None, consensus: int = E15_CONSENSUS, shuffles: int = 20,
                 expression=None, min_cover: float | None = None, log=None, method: str | None = None,
                 missing: dict | None = None, presence: bool | None = None, universe=None,
-                gene_thresholds: dict | None = None, column_choices: dict | None = None) -> Result:
+                gene_thresholds: dict | None = None, column_choices: dict | None = None,
+                whiten: bool = WHITEN) -> Result:
     """Cluster the genes of `nodes` on all information, or the chosen views.
 
     :param views: "all", "relevant", a label name (the views useful for it), or a list of views.
@@ -853,8 +868,10 @@ def cluster_all(nodes: pd.DataFrame, views="all", weights: dict | None = None, e
     report: dict = {}
     used, used_extra, w, blocks, E, rows = _prepare(nodes, views, weights, extras, exclude, expression,
                                                      min_cover, log, missing, presence, universe, seed,
-                                                     gene_thresholds=gene_thresholds, report=report)
-    log(f"Clustering {len(rows):,} genes ({E.shape[1]} whitened components)")
+                                                     gene_thresholds=gene_thresholds, report=report,
+                                                     whiten=whiten)
+    log(f"Clustering {len(rows):,} genes ({E.shape[1]} components"
+        f"{', whitened' if whiten else ''})")
     method = method or DEFAULT_METHOD
     resolution = RESOLUTION[method] if resolution is None else resolution
     knn = default_knn(method) if knn is None else knn
@@ -872,7 +889,7 @@ def cluster_all(nodes: pd.DataFrame, views="all", weights: dict | None = None, e
     inputs = {name for name, vs in LABEL_INPUTS.items() if any(w.get(v, 0) > 0 for v in vs)}
     table = summarise(part, cohesion, enr, drv, inputs)
     settings = {"knn": knn, "method": method, "resolution": resolution, "consensus": consensus, "seed": seed,
-                "genes_clustered": int(len(rows)), "whitened_components": int(E.shape[1]),
+                "genes_clustered": int(len(rows)), "components": int(E.shape[1]), "whitened": bool(whiten),
                 "clusters": int(len(cohesion)), "labels_among_inputs": sorted(inputs),
                 "rna_gene_filter": report or None, "column_choices": choice or None,
                 "source": "Infer benchmark E15 strategy (2026-11-28), all information (2026-11-30)"}
