@@ -21,6 +21,64 @@ profile are the open ones.
 So two of the four levels that this item covers were kept only because nothing beat them, which is not
 the same as evidence that they are right.
 
+## The column-weight level is INERT, not tied (measured 2026-12-31)
+
+Before re-running anything, this has to be fixed, because the level never tested its own question.
+
+In `labels_lstair_column_weight.csv` the three arms (`cw:study`, `cw:sqrt`, `cw:cap10`) and the
+do-nothing arm sum to **19.9062282489** over the same 25 label-by-fold rows. Identical to ten decimal
+places: not a tie, the same computation.
+
+The cause is the order in `scripts/infer_bench/f2_pairs.py`: `weighted_columns` (line 409) multiplies
+each column by its weight, then `within_study` (line 413) replaces every column by the RANK of a gene
+across the conditions of its study. The ranks of *x w* are the ranks of *x* for any w > 0, so the rank
+transform erases the weighting exactly. The level was swept underneath `rank:study`, chosen at the
+PREVIOUS level, and that choice silently voided this one.
+
+So the "empty winner" at `column_weight` is not weak evidence that weighting does not help. It is no
+evidence at all.
+
+To test the question the level is meant to ask, the weighting has to survive the comparable step:
+weight after the rank transform (rank first, then scale the ranked column), or sweep the two together
+as said below, or use an arm that ranks cannot erase (dropping or duplicating columns rather than
+scaling them). Any arm that is a per-column multiplication under a rank or z-score transform is inert
+by construction, and the sweep should assert that an arm changes the embedding before scoring it.
+
+**General warning for the staircase:** a later level can be annihilated by an earlier winner, and the
+only symptom is a suspiciously empty result. Every level checks that its arms actually differ.
+
+## How sensitive the current test is (measured 2026-12-31)
+
+Cluster bootstrap over label types on the stored arm scores:
+
+| Level | Best minus worst | 95 % CI | Smallest detectable difference, 80 % power |
+|---|---|---|---|
+| block weight | +1.26 points | -0.10 to +3.45 | ~2.7 points, paired |
+| comparable | +1.28 points | -2.48 to +5.99 | ~6.0 points, paired |
+
+5 folds, but only **5 label types**, and the label type is the unit that generalises. The design can
+see a few points and nothing finer, so the 66.52 against 66.51 that closed the profile question is
+some 300 times below its resolution: that tie means "not measurable here", never "equal".
+
+Averaging AUPRC to one number per arm also discards the pairing that is already in the data (the same
+labels and folds are run under every arm); read unpaired, the same numbers give a worse detectable
+difference still.
+
+## A better test, in the order worth doing it
+
+1. **Score per gene and compare paired.** Each held-out gene gets a score under both arms (rank of the
+   correct label among the candidates, or the log-loss of its calibrated probability), and the arms are
+   compared as a paired difference with a cluster bootstrap over gene families. That is thousands of
+   paired units instead of five, costs no new compute, and is the largest single gain available.
+2. **Raise the number of label types.** Five is the ceiling on this design whatever else improves.
+3. **Planted signal as the primary readout for weighting** (next section): a dose-response curve
+   instead of one accuracy number.
+4. **Always report the smallest detectable difference** beside the result, so "no arm won" can be told
+   apart from "the design could not have seen it".
+5. **When arms genuinely tie, decide on another axis**: stability across seeds and across study
+   bootstraps, and the calibration of the confidence the app shows. Two settings that predict equally
+   well but differ in robustness are not equivalent for a tool people use.
+
 ## Why this is inconclusive rather than finished
 
 1. **The staircase cannot see a difference it has no power to measure.** The label arm scores five
