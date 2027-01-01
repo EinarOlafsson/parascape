@@ -203,10 +203,44 @@ readout as it stands. Before any arm is re-run:
   e. only then run the planted-signal sweeps designed above, and read them as a dose-response
      rather than as a winner.
 
+## The fix: score every gene (2026-12-31, built)
+
+Einar chose "per-gene paired scoring + fixed interval" when the measurement above was shown to him.
+Built and pushed the same day (nightly 7278db3a):
+
+- `scripts/infer_bench/f2_labels.py` now splits the one model fit into `out_of_fold` (the held-out
+  class probabilities), `fold_scores` (the AUPRC per held-out fold, unchanged) and `gene_scores`
+  (one row per gene: its family, fold, true class, the probability given to that class and its
+  rank). `--per-gene` writes `genes_<tag>.csv` beside `labels_<tag>.csv`. No arm has to be re-run
+  for a different readout: both come out of the same fit.
+- `scripts/infer_bench/f2_readout_power.py` compares arms on either unit, with a **t interval over
+  the clustering unit** in place of the percentile bootstrap that was rejecting 12-34 % of the time,
+  and reports the difference that unit can detect at 80 % power.
+- The per-gene quantity is the reciprocal of the rank the model gave the class the gene really has.
+  It does not move when two arms are calibrated differently, and the gene family is the cluster
+  unit, matching the family-grouped folds.
+
+**Measured on the two extreme arms of `comparable`** (`rank:study` against `rank:normal`), from the
+same fits: five label types give +2.27 points, 95 % CI -7.1 to +11.6, p = 0.54, detectable 9.4
+points -- no result. 2,455 gene families give +2.02 points, CI +1.1 to +2.9, p < 0.001, detectable
+**1.2 points**. The detectable difference falls below the observed one at about 1,000 families.
+
+**And the tie was hiding a disagreement.** Per label type the same change gains 6.1 points on
+enzymatic function (EC class) and loses 2.5 on cell-cycle phase, both with intervals clear of zero,
+while the other three label types stay undecided. One averaged number called that a tie. Any arm
+that wins on average has to be checked per label type before it is taken.
+
+Figure, scripts, data and stats: `parascape-paper/figures/readout_sensitivity/`.
+
+**Still to do before the weighting sweeps.** Re-run each staircase level with `--per-gene` and
+score it with `f2_readout_power.py` (no new clustering, the same settings strings); then the planted
+signal design below, read as a dose-response.
+
 ## Status
 
 OPEN. The readout itself has now been measured (section above) and is not sensitive enough for
-the weighting and normalisation levels; the per-gene scoring and the interval fix come first. The
+the weighting and normalisation levels on its old unit; the per-gene scoring and the t interval
+are built (section above) and the levels have to be re-scored on them. The
 figure 2 battery is stopped while the spaCR PERISCOPE plates run (agreed
 2026-12-31, `/media/carruthers/mnt3/claude/disk_shares.md`); these sweeps queue through sched at P3
 behind it.
