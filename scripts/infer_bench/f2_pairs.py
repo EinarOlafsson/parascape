@@ -311,7 +311,7 @@ def embedding(D, cfg):
     """
     from parascape import label_benchmark as LB
     method = rule = None
-    mapk = space = weights = anchor = colw = factor = ranking = prep = scram = colw2 = None
+    mapk = space = weights = anchor = colw = factor = ranking = prep = scram = colw2 = conc = None
     fill = None
     base = None
     parts = [t.strip() for t in cfg.split("&&")] if isinstance(cfg, str) else [cfg]
@@ -351,6 +351,9 @@ def embedding(D, cfg):
             # about the gene can be read from it, so its expected normalised AUPRC is zero and it
             # is the bottom of the scale the other arms are read against (Einar 2026-12-21).
             scram = t[8:]
+        elif t.startswith("conc:"):
+            # concentrate the signal of each study into fewer, stronger columns (Einar 2027-01-01)
+            conc = t[5:]
         elif t.startswith("rank:"):
             ranking = t[5:]
         elif t.startswith("prep:"):
@@ -377,6 +380,8 @@ def embedding(D, cfg):
     names = [n for n in LB.config_blocks(D, cfg) if n not in INTERACTION_BLOCKS]
     if rule and rule != "all":
         D = select_columns(D, names, rule)
+    if conc is not None:
+        D = concentrate(D, conc)
     if ranking is not None:
         D = within_study(D, ranking)
     if colw2 is not None:
@@ -1140,6 +1145,88 @@ def prepare(D, names, how):
             B = W
             ok = np.ones(B.shape, bool)
         B[~ok] = np.nan
+        E["blocks"][name] = B.astype(np.float32)
+    return E
+
+
+def concentrate(D, mode):
+    """Put the signal of a study into fewer, stronger columns, WITHOUT losing which column it was.
+
+    Einar 2027-01-01: "is there any way we could concentrate signal like this?", after noting that
+    a maximum projection over the conditions of a study would collapse two genes that peak in
+    different conditions into the same description. That is the property every mode here keeps: a
+    gene is still described by WHERE in the study it stands out, not only by how much.
+
+      pca<k>    the top k principal components of the study, fitted on its own genes. A module
+                shared by many genes loads on one or two of them while independent noise spreads
+                over all of them, so the signal concentrates by itself; the component keeps the
+                conditions it came from in its loadings. It also makes every study contribute k
+                columns instead of 3 or 750, which is the study-size imbalance as well.
+      top<m>    each gene keeps its m most extreme conditions in that study and zero elsewhere:
+                "strongly up in conditions 7 and 12", not "strongly up somewhere".
+      soft<t>   soft thresholding at t spreads: everything nearer the centre than t is pulled to
+                zero, so thousands of near-zero columns stop each adding a little noise.
+
+    A study of one column has no ordering of its own and is left alone. `pca` changes the width of
+    a block, so the column names are rebuilt as `<study>|PC<i>`; it cannot be combined with the
+    column weights, which are keyed by the original column names.
+    """
+    keys = rna_block_keys(D)
+    E = dict(D)
+    E["blocks"] = dict(D["blocks"])
+    E["rna_columns"] = dict(D["rna_columns"])
+    kind = "".join(ch for ch in mode if ch.isalpha())
+    arg = "".join(ch for ch in mode if ch.isdigit() or ch == ".")
+    if kind not in ("pca", "top", "soft") or not arg:
+        raise SystemExit(f"concentrate: unknown mode {mode!r}; use pca<k>, top<m> or soft<t>")
+    val = float(arg)
+    for name, key in keys.items():
+        B = np.asarray(D["blocks"][name], np.float64).copy()
+        cols = list(D["rna_columns"][key])
+        by = {}
+        for j, c in enumerate(cols):
+            by.setdefault(str(c).split("|")[0], []).append(j)
+        if kind == "pca":
+            pieces, names = [], []
+            for study, idx in by.items():
+                X = B[:, idx]
+                if len(idx) < 2:
+                    pieces.append(X)
+                    names.extend(cols[j] for j in idx)
+                    continue
+                ok = np.isfinite(X)
+                Xc = np.where(ok, X, np.nan)
+                mu = np.nanmean(Xc, axis=0)
+                Xc = np.where(ok, Xc - mu, 0.0)
+                k = int(min(val, len(idx) - 1, Xc.shape[0] - 1))
+                if k < 1:
+                    pieces.append(X)
+                    names.extend(cols[j] for j in idx)
+                    continue
+                U, S, Vt = np.linalg.svd(Xc, full_matrices=False)
+                pieces.append(U[:, :k] * S[:k])
+                names.extend(f"{study}|PC{i + 1}" for i in range(k))
+            B = np.hstack(pieces)
+            E["rna_columns"][key] = names
+        else:
+            for _study, idx in by.items():
+                if len(idx) < 2:
+                    continue
+                X = B[:, idx]
+                ok = np.isfinite(X)
+                mu = np.nanmean(np.where(ok, X, np.nan), axis=0)
+                sd = np.nanstd(np.where(ok, X, np.nan), axis=0)
+                sd = np.where(sd > 0, sd, 1.0)
+                Z = np.where(ok, (X - mu) / sd, 0.0)
+                if kind == "top":
+                    m = int(min(val, Z.shape[1]))
+                    keep = np.zeros(Z.shape, bool)
+                    order = np.argsort(-np.abs(Z), axis=1)[:, :m]
+                    np.put_along_axis(keep, order, True, axis=1)
+                    Z = np.where(keep, Z, 0.0)
+                else:
+                    Z = np.sign(Z) * np.maximum(np.abs(Z) - val, 0.0)
+                B[:, idx] = np.where(ok, Z, np.nan)
         E["blocks"][name] = B.astype(np.float32)
     return E
 
