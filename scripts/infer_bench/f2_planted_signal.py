@@ -198,6 +198,10 @@ def recovery(E, genes):
 
 def main(a):
     import f2_pairs as FP
+    # Settings that read a file of their own -- the column weights read column_facts.tsv -- look
+    # for it in the battery directory, which only the caller knows. Without this a cw: or cw2:
+    # arm dies in os.path.join on None (2027-01-01).
+    FP.BATTERY_DIR = a.out
     path = os.path.join(a.out, "settings", a.inputs, "inputs.pkl")
     D = pickle.load(open(path, "rb"))
     rows = []
