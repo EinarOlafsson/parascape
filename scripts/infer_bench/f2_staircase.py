@@ -129,8 +129,12 @@ def run(out, tag, settings, seeds, inputs="baseline", score=None):
     score = SCORE if score is None else score
     if score == "labels":
         def cmd_of(t, ss):
+            # --per-gene costs nothing: the per-gene rows come out of the same fits the AUPRC
+            # does, and five label types cannot resolve a difference under about four points
+            # (instruction 144, 2026-12-31). Every level the staircase finishes is therefore
+            # scoreable on the gene unit afterwards, without re-running the arm.
             return [PY, "-u", os.path.join(HERE, "f2_labels.py"), "--out", out, "--inputs", inputs,
-                    "--folds", str(seeds), "--tag", t, "--settings"] + ss
+                    "--folds", str(seeds), "--tag", t, "--per-gene", "--settings"] + ss
         print("::", inputs, "|", " ".join(settings), flush=True)
         try:
             subprocess.run(cmd_of(tag, settings), cwd=ROOT, check=True)
