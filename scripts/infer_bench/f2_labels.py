@@ -108,9 +108,15 @@ def _cluster_proba(X_train, y_train, X_test, classes, k, seed):
     return np.array([[share[int(h)][c] for c in classes] for h in hit])
 
 
-def one_label(E, y, fam, folds, seed, learner="logistic"):
-    """Weighted mean average precision over the classes of one label, and its chance level."""
-    from sklearn.metrics import average_precision_score
+def out_of_fold(E, y, fam, folds, seed, learner="logistic"):
+    """Held-out class probabilities for one label: every gene scored by a model that never saw it.
+
+    Returns a dict with the kept genes (`keep`, a mask over the rows of `E`), their true class
+    (`yk`), their fold, the classes scored, and `proba`, one out-of-fold probability per class per
+    gene. Both readouts are built from this one fit: `fold_scores` (the AUPRC of each held-out
+    fold) and `gene_scores` (one number per gene, which is the unit that makes small differences
+    measurable -- instruction 144, 2026-12-31).
+    """
     from sklearn.preprocessing import StandardScaler
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from parascape import infer_benchmark as IB
@@ -148,11 +154,21 @@ def one_label(E, y, fam, folds, seed, learner="logistic"):
         for i, c in enumerate(model.classes_):
             if c in proba:
                 proba[c][test] = p[:, i]
-    # One value per HELD-OUT FOLD. Until 2026-12-21 this pooled the out-of-fold predictions of
-    # every fold into a single number and the caller repeated the whole cross-validation five
-    # times, so the five values behind a bar were five repeats of one estimate: the spread showed
-    # how stable the random split was, not how much the estimate itself varies. Einar read the
-    # panels as "all basically the same" on error bars that could not have shown a difference.
+    return dict(proba=proba, yk=yk, keep=keep, fold=fold, classes=classes)
+
+
+def fold_scores(r, folds):
+    """Weighted mean average precision over the classes of one label, per held-out fold.
+
+    One value per HELD-OUT FOLD. Until 2026-12-21 this pooled the out-of-fold predictions of
+    every fold into a single number and the caller repeated the whole cross-validation five
+    times, so the five values behind a bar were five repeats of one estimate: the spread showed
+    how stable the random split was, not how much the estimate itself varies. Einar read the
+    panels as "all basically the same" on error bars that could not have shown a difference.
+    """
+    from sklearn.metrics import average_precision_score
+    proba, yk, classes, fold = r["proba"], r["yk"], r["classes"], r["fold"]
+
     def score(mask):
         out, chance, weight = [], [], []
         for c in classes:
@@ -172,6 +188,38 @@ def one_label(E, y, fam, folds, seed, learner="logistic"):
 
     got = [score(fold == f) for f in range(folds)]
     return [g for g in got if g is not None] or None
+
+
+def gene_scores(r, ids, fam):
+    """One number per gene: how well the held-out model ranked the class the gene really has.
+
+    `p_true` is the probability the model gave that class, and `rank_true` its position among the
+    classes, 1 being the class the model thought most likely. The reciprocal of the rank is the
+    paired quantity to compare arms on: it does not move when two arms are calibrated differently,
+    and it gives one value per gene instead of one per label type, which is the whole point --
+    five label types cannot resolve a difference under about four points (instruction 144).
+    """
+    proba, yk, keep, fold, classes = (r["proba"], r["yk"], r["keep"], r["fold"], r["classes"])
+    P = np.column_stack([proba[c] for c in classes])
+    idx = {c: i for i, c in enumerate(classes)}
+    gid = np.asarray(ids)[keep]
+    gfam = np.asarray(fam)[keep]
+    rows = []
+    for i in range(len(yk)):
+        j = idx[yk[i]]
+        p = P[i]
+        if not np.isfinite(p).all():
+            continue
+        rows.append(dict(gene=str(gid[i]), family=str(gfam[i]), fold=int(fold[i]),
+                         true_class=str(yk[i]), p_true=float(p[j]),
+                         rank_true=int(1 + (p > p[j]).sum()), classes=len(classes)))
+    return rows
+
+
+def one_label(E, y, fam, folds, seed, learner="logistic"):
+    """Weighted mean average precision over the classes of one label, per held-out fold."""
+    r = out_of_fold(E, y, fam, folds, seed, learner=learner)
+    return None if r is None else fold_scores(r, folds)
 
 
 def spiked_label(y, frac, seed=0):
@@ -205,6 +253,10 @@ def main() -> int:
                     help="POSITIVE CONTROL: put the label itself back into the embedding as "
                          "one-hot axes, mixed with noise. 1.0 is pure leakage and marks the "
                          "ceiling of the metric on this data (Einar 2026-12-21).")
+    ap.add_argument("--per-gene", action="store_true",
+                    help="also write one row per gene per fold (gene, family, true class, the "
+                         "probability given to it and its rank), so arms can be compared paired "
+                         "over genes instead of over five label types (instruction 144).")
     ap.add_argument("--learner", default="logistic",
                     help="centroid, knn, logistic, forest, boosting, or clusters:<k>")
     a = ap.parse_args()
@@ -212,7 +264,7 @@ def main() -> int:
     from parascape import label_benchmark as LB
     P.BATTERY_DIR = a.out
     D = pickle.load(open(os.path.join(a.out, "settings", a.inputs, "inputs.pkl"), "rb"))
-    rows = []
+    rows, gene_rows = [], []
     for cfg in a.settings:
         name = (f"{a.inputs}: " if a.inputs != "baseline" else "") + (cfg or "current")
         E, _n = P.embedding(D, cfg or LB.CURRENT)
@@ -224,7 +276,12 @@ def main() -> int:
             Ek = E if a.spike is None else np.hstack([E, spiked_label(y, a.spike)])
             # one value per fold: the fold is held out, so each is an independent estimate
             # one cross-validation, five values: one per held-out fold
-            got = one_label(Ek, y, D["fam"], a.folds, a.seed, learner=a.learner)
+            r = out_of_fold(Ek, y, D["fam"], a.folds, a.seed, learner=a.learner)
+            got = None if r is None else fold_scores(r, a.folds)
+            if a.per_gene and r is not None:
+                for g in gene_scores(r, D["ids"], D["fam"]):
+                    g.update(setting=name, label=lab)
+                    gene_rows.append(g)
             for f, one in enumerate(got or []):
                 auprc, chance, n, k = one
                 rows.append(dict(setting=name, label=lab, fold=f, auprc=auprc, chance=chance,
@@ -236,6 +293,10 @@ def main() -> int:
     out = os.path.join(a.out, f"labels_{a.tag}.csv")
     pd.DataFrame(rows).to_csv(out, index=False)
     print("->", out)
+    if a.per_gene:
+        gout = os.path.join(a.out, f"genes_{a.tag}.csv")
+        pd.DataFrame(gene_rows).to_csv(gout, index=False)
+        print("->", gout)
     return 0
 
 
