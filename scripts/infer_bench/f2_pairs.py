@@ -311,7 +311,7 @@ def embedding(D, cfg):
     """
     from parascape import label_benchmark as LB
     method = rule = None
-    mapk = space = weights = anchor = colw = factor = ranking = prep = scram = None
+    mapk = space = weights = anchor = colw = factor = ranking = prep = scram = colw2 = None
     fill = None
     base = None
     parts = [t.strip() for t in cfg.split("&&")] if isinstance(cfg, str) else [cfg]
@@ -327,6 +327,12 @@ def embedding(D, cfg):
             method = t[4:]
         elif t.startswith("cols:"):
             rule = t[5:]
+        elif t.startswith("cw2:"):
+            # The SAME column weighting, applied AFTER the rank transform. Applied before it (cw:)
+            # it does nothing at all: the rank of x * w is the rank of x, so every cw: arm of the
+            # staircase scored bit-identically and that level compared nothing (instruction 144,
+            # 2026-12-31). This is the order in which a weight can still be felt.
+            colw2 = t[4:]
         elif t.startswith("cw:"):
             colw = t[3:]
         elif t.startswith("anchor:"):
@@ -373,6 +379,8 @@ def embedding(D, cfg):
         D = select_columns(D, names, rule)
     if ranking is not None:
         D = within_study(D, ranking)
+    if colw2 is not None:
+        D = weighted_columns(D, colw2, BATTERY_DIR)
     if prep is not None:
         D = prepare(D, names, prep)
     if fill is not None:

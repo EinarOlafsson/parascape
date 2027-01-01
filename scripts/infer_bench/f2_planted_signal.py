@@ -21,6 +21,7 @@ Plant the SAME module at the SAME strength in different scopes and compare what 
     --scope rna          750 columns of transcript abundance
     --scope chromatin    3 columns
     --scope spread       a few columns of every data type
+    --scope rna:50       50 transcript columns, i.e. a study of that width
 
 If the corpus treated its data types fairly, a module planted in chromatin would be found about as
 well as one planted in RNA. If RNA drowns everything, the chromatin planting is invisible. That is
@@ -64,6 +65,25 @@ def block_scope(D, scope):
         for b in blocks:
             n = np.asarray(D["blocks"][b]).shape[1]
             out[b] = np.arange(min(3, n))
+    elif scope.startswith("rna:"):
+        # A study of a chosen WIDTH: `rna:50` plants into 50 transcript columns drawn at random
+        # from the RNA blocks. Einar 2026-12-31 asked for plantings in differently sized studies
+        # with different numbers of features, which is this sweep with k varied.
+        k = int(scope.split(":", 1)[1])
+        pick = np.random.default_rng(abs(hash(scope)) % 2 ** 31)
+        sizes = {b: np.asarray(D["blocks"][b]).shape[1] for b in rna}
+        total = sum(sizes.values())
+        if k > total:
+            raise SystemExit(f"scope {scope!r} asks for {k} columns; the RNA blocks hold {total}")
+        flat = pick.choice(total, k, replace=False)
+        edge, start = {}, 0
+        for b in rna:
+            edge[b] = (start, start + sizes[b])
+            start += sizes[b]
+        for b, (lo, hi) in edge.items():
+            take = flat[(flat >= lo) & (flat < hi)] - lo
+            if len(take):
+                out[b] = np.sort(take)
     else:
         for b in blocks:
             if scope.lower() in b.lower() and not b.startswith("rna"):
