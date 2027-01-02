@@ -102,3 +102,68 @@ def test_exclusion_grid_and_stability(tmp_path):
     n.write_text(json.dumps({"5": {"ari": [0.7, 0.8]}, "500": {"ari": [0.9]}}))
     s = q.stability(str(n))
     assert list(s.consensus_seeds) == [5, 5, 500]
+
+
+def test_check_rules_carries_the_thresholds_the_checks_use():
+    from parascape import strain_check as sc
+    r = q.check_rules().set_index("check")
+    assert list(r.columns) == ["panel", "counted", "positive", "undetermined", "not_positive", "reported"]
+    for name in ("mycoplasma", "virus", "host species", "parasite species", "strain"):
+        assert name in r.index
+    assert f"{sc.MYCO_CONTAMINATED:.0f}" in r.loc["mycoplasma", "positive"]
+    assert f"{sc.MYCO_TRACE:.0f}" in r.loc["mycoplasma", "positive"]
+    assert str(sc.VIRUS_MIN_READS) in r.loc["virus", "positive"]
+    assert f"{sc.VIRUS_MIN_COVERAGE:.0%}" in r.loc["virus", "positive"]
+    assert str(sc.MIN_HOST_READS) in r.loc["host species", "undetermined"]
+    assert str(sc.MIN_SPECIES_READS) in r.loc["parasite species", "positive"]
+    assert f"{sc.FIT:.0%}" in r.loc["strain", "positive"]
+    assert str(sc.MIN_SITES) in r.loc["strain", "undetermined"]
+    assert q.check_rules().attrs["k"] == sc.K
+
+
+def test_check_panels_and_sequences_read_a_panel_folder(tmp_path):
+    (tmp_path / "mycoplasma.json").write_text(json.dumps(
+        {"kind": "containment", "k": 31, "sampling": "1/1", "n_kmers": 12, "groups": ["A", "B"],
+         "kmers_per_group": {"A": 7, "B": 5}, "built": "2026-12-05T00:00:00", "version": "1",
+         "what": "mollicutes",
+         "sources": {"A": {"file": "/x/a.fna.gz", "assembly": "GCF_1", "sha256": "aa", "bytes": 10,
+                           "url": "https://example/a"},
+                     "B": {"file": "/x/b.fna.gz", "assembly": "GCF_2", "sha256": "bb", "bytes": 20,
+                           "url": "https://example/b"}}}))
+    (tmp_path / "calibration.json").write_text(json.dumps({"no": "kind key"}))
+    (tmp_path / "sources.json").write_text(json.dumps(
+        {"mycoplasma:A": {"file": "/x/a.fna.gz", "assembly": "GCF_1", "sha256": "aa"},
+         "virus:V": {"file": "/x/v.fa", "accessions": ["OZ1", "OZ2"], "sha256": "cc"}}))
+    p = q.check_panels(str(tmp_path))
+    assert list(p.panel) == ["mycoplasma.npz"] and p.kmers.iloc[0] == 12
+    assert p.kmers_smallest_group.iloc[0] == 5 and p.kmers_largest_group.iloc[0] == 7
+    s = q.panel_sequences(str(tmp_path))
+    assert list(s.group) == ["A", "B", "V"]
+    assert list(s.loc[s.group == "A", "kmers_in_panel"]) == [7]          # from the panel it went into
+    assert s.loc[s.group == "V", "accession"].iloc[0] == "OZ1, OZ2"      # not in a panel, still listed
+    assert len(s[s.file == "a.fna.gz"]) == 1                             # listed once, not twice
+
+
+def test_positive_calls_counts_the_reads_behind_each_call():
+    t = pd.DataFrame({
+        "run": ["r1", "r2", "r3"], "study": ["s", "s", "s"], "organism": ["toxoplasma"] * 3,
+        "source": ["reads", "reads", "mapping_rate"],
+        "reads_sampled": [2_000_000, 2_000_000, 2_000_000],
+        "mycoplasma_status": ["contaminated", "clean", "contaminated"],
+        "mycoplasma_rpm": [500.0, 1.0, 900.0], "mycoplasma_top": ["M. hyorhinis", None, "M. orale"],
+        "mycoplasma_confidence": [1.0, 1.0, 1.0], "mycoplasma_strain": ["MHR404", None, None],
+        "viruses_detected": [None, "Squirrel monkey retrovirus", None],
+        "virus_rpm": [None, "Squirrel monkey retrovirus=46.5", None], "virus_confidence": [None, 0.7, None],
+        "species_status": ["match", "mismatch", "match"], "species_called": [None, "Plasmodium falciparum", None],
+        "species_share": [None, 0.9, None], "species_confidence": [None, 0.8, None],
+        "strain_status": ["mismatch", "match", "match"], "label": ["II", None, None], "called": ["I", None, None],
+        "strain_confidence": [0.9, None, None], "informative_sites": [120, None, None],
+        "differs": [0.12, None, None]})
+    p = q.positive_calls(t)
+    assert set(p.run) == {"r1", "r2"}                      # the mapping-rate row is not a read check
+    myco = p[(p.run == "r1") & (p.check == "mycoplasma")].iloc[0]
+    assert myco.supported_reads == 1000                    # 500 per million of 2,000,000 reads
+    vir = p[p.check == "virus"].iloc[0]
+    assert vir.call.endswith("Squirrel monkey retrovirus") and vir.supported_reads == 93
+    assert list(p[p.check == "strain"].call) == ["labelled II, called I"]
+    assert q.positive_calls(t, runs=["r2"]).run.unique().tolist() == ["r2"]

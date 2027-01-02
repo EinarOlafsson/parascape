@@ -311,3 +311,219 @@ def stability(numbers_json: str) -> pd.DataFrame:
         for i, a in enumerate(v.get("ari", [])):
             rows.append({"consensus_seeds": int(size), "pair": i, "ari": a})
     return pd.DataFrame(rows).sort_values(["consensus_seeds", "pair"]).reset_index(drop=True)
+
+
+# --------------------------------------------------------------------------- how each read check is defined
+#: Where the read-check panels are kept. The application takes the same value from
+#: PARASCAPE_STRAIN_PANEL when it is set; `parascape.strain_check` builds and reads them there.
+def _panel_dir(panel_dir: str | None = None) -> str:
+    """The strain-panel directory: the argument, then PARASCAPE_STRAIN_PANEL, then the store."""
+    from parascape import strain_check as SC
+    return panel_dir or str(SC.PANEL_DIR)
+
+
+def check_rules() -> pd.DataFrame:
+    """One row per read check: what it counts, in which panel, and the exact rule that calls a run positive.
+
+    Every number here is read from the constants the check itself uses
+    (:mod:`parascape.strain_check`), so the table cannot drift from the code that wrote the calls.
+    Columns: `check`, `panel`, `counted`, `positive`, `undetermined`, `not_positive`, `reported`.
+    """
+    from parascape import strain_check as SC
+    read_rule = (f"a read counts for one group when at least 2 k-mers of that group are seen in it "
+                 f"and no k-mer of another group (k = {SC.K}, canonical, low-complexity k-mers removed, "
+                 f"k-mers shared between groups or with a host transcriptome removed when the panel was built)")
+    sample = f"the first {SC.MAX_READS:,} reads of the run"
+    rows = [
+        {"check": "mycoplasma", "panel": "mycoplasma.npz",
+         "counted": f"reads of 7 cell-culture mollicute genomes; {read_rule}; "
+                    f"a species counts only when its reads are spread over the genome "
+                    f"(>= {SC.MYCO_MIN_BINS} distinct 1-kb bins, or >= 20 reads outside rRNA)",
+         "positive": f"contaminated: >= {SC.MYCO_CONTAMINATED:.0f} supported reads per million sampled reads; "
+                     f"trace: >= {SC.MYCO_TRACE:.0f} and < {SC.MYCO_CONTAMINATED:.0f}",
+         "undetermined": f"fewer than {SC.MYCO_MIN_READS:,} reads sampled",
+         "not_positive": f"clean: < {SC.MYCO_TRACE:.0f} supported reads per million",
+         "reported": "mycoplasma_status, mycoplasma_rpm, mycoplasma_top, mycoplasma_strain"},
+        {"check": "virus", "panel": "viruses.npz",
+         "counted": f"reads of 5 virus genomes (2 parasite viruses, 3 cell-culture / serum viruses); {read_rule}",
+         "positive": f"detected: >= {SC.VIRUS_MIN_READS} reads AND >= {SC.VIRUS_MIN_COVERAGE:.0%} of that "
+                     f"genome panel k-mers seen at least once",
+         "undetermined": "never undetermined: absence of reads is reported as not detected",
+         "not_positive": "trace: reads seen but below either threshold (index hopping from another library of "
+                         "the same lane); not detected: no reads",
+         "reported": "viruses_detected, virus_rpm, virus_confidence"},
+        {"check": "host species", "panel": "host.npz",
+         "counted": f"reads of 10 host transcriptomes (Ensembl 116 cDNA), 1 k-mer in {2 ** 6} kept by hash; "
+                    f"{read_rule}",
+         "positive": "the top host is called when it holds >= 80 % of the host-specific reads; below that the "
+                     "run is called mixed",
+         "undetermined": f"fewer than {SC.MIN_HOST_READS} host-specific reads (a blood-stage or purified-parasite "
+                         f"sample has almost no host mRNA)",
+         "not_positive": "match / mismatch against the host the archive states, where it states one",
+         "reported": "host_species, host_status, host_confidence"},
+        {"check": "host sex", "panel": "host_sex.npz",
+         "counted": "reads of XIST / Xist and of every chrY transcript, after removing k-mers found elsewhere "
+                    "in the same transcriptome (so X-linked homologues and the pseudoautosomal copies do not count)",
+         "positive": "male: >= 10 chrY reads; female: >= 10 XIST reads and < 3 chrY reads",
+         "undetermined": "neither rule met (cell lines lose the Y chromosome or XIST)",
+         "not_positive": "not applicable when the host is not human or mouse",
+         "reported": "host_sex, sex_confidence"},
+        {"check": "parasite species", "panel": "species.npz",
+         "counted": f"reads of 26 apicomplexan reference genomes, 1 k-mer in {2 ** 5} kept by hash; {read_rule}",
+         "positive": f"called at >= {SC.MIN_SPECIES_READS} species-specific reads AND >= 100 per million sampled, "
+                     f"with the top species holding >= 80 % of them; below 80 % the run is called mixed species",
+         "undetermined": f"fewer than {SC.MIN_SPECIES_READS} species-specific reads or fewer than 100 per million "
+                         f"(k-mer noise in a host-only library)",
+         "not_positive": "mismatch when the called species is not the species the archive states",
+         "reported": "species_called, species_share, species_status, species_confidence"},
+        {"check": "strain", "panel": "toxo_strains.npz / pf_lines.npz",
+         "counted": "alleles at variant sites of single-copy, expressed transcripts, one k-mer pair per site; "
+                    "a site is informative when one allele holds >= 80 % of the reads covering it",
+         "positive": f"a strain fits when the sample differs from it at <= {SC.FIT:.0%} of the compared sites; "
+                     f"strains within {SC.WITHIN:.0%} of the closest are reported with it",
+         "undetermined": f"fewer than {SC.MIN_SITES} informative sites",
+         "not_positive": "mismatch when the clonal type called contradicts the type the publication or the "
+                         "archive states; unlabelled when there is no strain to check against",
+         "reported": "called, called_type, differs, informative_sites, strain_status, strain_confidence"},
+        {"check": "mixed infection", "panel": "toxo_strains.npz / pf_lines.npz",
+         "counted": "sites covered by >= 4 reads where a second allele holds a meaningful share",
+         "positive": f"mixed when the fraction of such sites is above the calibrated single-strain range",
+         "undetermined": "too few deeply covered sites",
+         "not_positive": "single", "reported": "mixed_infection, two_allele_fraction, minor_allele_share"},
+    ]
+    out = pd.DataFrame(rows, columns=["check", "panel", "counted", "positive", "undetermined",
+                                      "not_positive", "reported"])
+    out.attrs["read_sample"] = sample
+    out.attrs["k"] = SC.K
+    return out
+
+
+def check_panels(panel_dir: str | None = None) -> pd.DataFrame:
+    """One row per built k-mer panel: kind, k, hash sampling, groups and how many k-mers each group kept."""
+    d = _panel_dir(panel_dir)
+    rows = []
+    for path in sorted(glob.glob(os.path.join(d, "*.json"))):
+        try:
+            m = json.load(open(path))
+        except ValueError:
+            continue
+        if not isinstance(m, dict) or "kind" not in m:
+            continue
+        name = os.path.basename(path)[:-5]
+        groups = m.get("groups") or m.get("strains") or []
+        per = m.get("kmers_per_group") or {}
+        rows.append({"panel": f"{name}.npz", "kind": m.get("kind"), "k": m.get("k"),
+                     "hash_sampling": m.get("sampling") or "all k-mers",
+                     "groups": len(groups), "sites": m.get("n_sites"), "kmers": m.get("n_kmers"),
+                     "kmers_smallest_group": min(per.values()) if per else None,
+                     "kmers_largest_group": max(per.values()) if per else None,
+                     "built": m.get("built"), "version": m.get("version"),
+                     "what": (m.get("what") or m.get("genes_rule") or "")})
+    return pd.DataFrame(rows, columns=["panel", "kind", "k", "hash_sampling", "groups", "sites", "kmers",
+                                       "kmers_smallest_group", "kmers_largest_group", "built", "version", "what"])
+
+
+def panel_sequences(panel_dir: str | None = None) -> pd.DataFrame:
+    """Every reference sequence a read-check panel was built from: group, accession, checksum, k-mers kept.
+
+    Read from each panel own `<panel>.json` (its `sources` block) and from `sources.json`, so the table
+    names the exact file each call was made against.
+    """
+    d = _panel_dir(panel_dir)
+    shared = {}
+    spath = os.path.join(d, "sources.json")
+    if os.path.exists(spath):
+        shared = json.load(open(spath))
+    rows = []
+    for path in sorted(glob.glob(os.path.join(d, "*.json"))):
+        name = os.path.basename(path)[:-5]
+        try:
+            m = json.load(open(path))
+        except ValueError:
+            continue
+        if not isinstance(m, dict) or "kind" not in m:
+            continue
+        per = m.get("kmers_per_group") or {}
+        src = m.get("sources") or {}
+        acc = m.get("accessions") or {}
+        for group, rec in src.items():
+            files, assembly, sha, url, bytes_ = [], "", "", "", None
+            if isinstance(rec, str):
+                files = [rec]
+            elif isinstance(rec, list):
+                files = [str(x) for x in rec]
+            elif isinstance(rec, dict):
+                files = [rec.get("file")] if rec.get("file") else list(rec.get("files") or [])
+                assembly = rec.get("assembly") or ""
+                sha, url, bytes_ = rec.get("sha256", ""), rec.get("url", ""), rec.get("bytes")
+                if rec.get("accessions"):
+                    assembly = assembly or ", ".join(rec["accessions"])
+            if not assembly and isinstance(acc.get(group), list):
+                assembly = ", ".join(acc[group])
+            for f in files or [""]:
+                rows.append({"panel": f"{name}.npz", "group": group, "accession": assembly,
+                             "file": os.path.basename(f or ""), "sha256": sha, "bytes": bytes_,
+                             "url": url, "kmers_in_panel": per.get(group)})
+    have = {(r["group"], r["file"]) for r in rows}
+    for key, rec in shared.items():
+        kind, _, group = key.partition(":")
+        if not isinstance(rec, dict):
+            continue
+        #: a sequence already listed under the panel it went into is not repeated here
+        if (group, os.path.basename(rec.get("file") or "")) in have:
+            continue
+        rows.append({"panel": f"{kind} (downloaded, in sources.json)", "group": group,
+                     "accession": rec.get("assembly") or ", ".join(rec.get("accessions") or []),
+                     "file": os.path.basename(rec.get("file") or ""), "sha256": rec.get("sha256", ""),
+                     "bytes": rec.get("bytes"), "url": rec.get("url", ""), "kmers_in_panel": None})
+    out = pd.DataFrame(rows, columns=["panel", "group", "accession", "file", "sha256", "bytes", "url",
+                                      "kmers_in_panel"])
+    return out.drop_duplicates(["panel", "group", "file"]).sort_values(["panel", "group"]).reset_index(drop=True)
+
+
+#: A run is listed as a positive call of a check when its stored status is one of these.
+POSITIVE_STATUS = {"mycoplasma": ("contaminated", "trace"), "parasite species": ("mismatch",),
+                   "strain": ("mismatch",)}
+
+
+def positive_calls(table: pd.DataFrame, runs=None) -> pd.DataFrame:
+    """Every run a read check called positive, with the reads behind the call.
+
+    `reads_per_million` is the stored rate; `supported_reads` is that rate times the number of reads
+    sampled in the run, which is the count of reads that carried the panel k-mers. Virus rows carry the
+    rate of the detected virus; a run with two detected viruses gives two rows.
+    """
+    t = table[table["source"] == "reads"]
+    if runs is not None:
+        t = t[t["run"].isin(set(runs))]
+    rows = []
+
+    def add(r, check, call, rpm, conf, evidence):
+        n = pd.to_numeric(r.reads_sampled, errors="coerce")
+        rate = pd.to_numeric(rpm, errors="coerce")
+        rows.append({"run": r.run, "study": r.study, "organism": r.organism, "check": check, "call": call,
+                     "reads_sampled": None if pd.isna(n) else int(n),
+                     "reads_per_million": None if pd.isna(rate) else float(rate),
+                     "supported_reads": None if pd.isna(rate) or pd.isna(n) else int(round(rate * n / 1e6)),
+                     "confidence": pd.to_numeric(conf, errors="coerce"), "evidence": evidence})
+
+    for r in t.itertuples(index=False):
+        if r.mycoplasma_status in POSITIVE_STATUS["mycoplasma"]:
+            add(r, "mycoplasma", f"{r.mycoplasma_status}: {r.mycoplasma_top}", r.mycoplasma_rpm,
+                r.mycoplasma_confidence, f"strain {r.mycoplasma_strain}" if isinstance(r.mycoplasma_strain, str) else "")
+        if isinstance(r.viruses_detected, str) and r.viruses_detected not in ("", "undetermined"):
+            rates = {}
+            if isinstance(r.virus_rpm, str):
+                for part in r.virus_rpm.split(","):
+                    k, _, v = part.partition("=")
+                    rates[k.strip()] = v
+            for v in [x.strip() for x in r.viruses_detected.split(",") if x.strip()]:
+                add(r, "virus", f"detected: {v}", rates.get(v), r.virus_confidence, "")
+        if r.species_status == "mismatch":
+            add(r, "parasite species", f"called {r.species_called}", np.nan, r.species_confidence,
+                f"{r.species_share} of the species-specific reads" if pd.notna(r.species_share) else "")
+        if r.strain_status == "mismatch":
+            add(r, "strain", f"labelled {r.label or 'unlabelled'}, called {r.called}", np.nan,
+                r.strain_confidence, f"{r.informative_sites} informative sites, differs at {r.differs}")
+    return pd.DataFrame(rows, columns=["run", "study", "organism", "check", "call", "reads_sampled",
+                                       "reads_per_million", "supported_reads", "confidence", "evidence"])
